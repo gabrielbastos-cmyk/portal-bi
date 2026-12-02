@@ -2824,3 +2824,20 @@
   line-height: 1.4;
   white-space: normal;
 }
+
+
+/* Aviso de captação mínima nos cartões de cursos de Produção do mapa EaD */
+#ead-mapa-detalhes .ead-curso-dado-captacao {
+  grid-column: 1 / -1;
+  padding: 12px 14px;
+  border: 1px solid #f0d28a;
+  border-radius: 10px;
+  background: #fff8e7;
+}
+#ead-mapa-detalhes .ead-curso-dado-captacao small {
+  color: #946200;
+  font-weight: 800;
+}
+#ead-mapa-detalhes .ead-curso-dado-captacao strong {
+  color: #795000;
+}
