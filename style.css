@@ -2841,3 +2841,19 @@
 #ead-mapa-detalhes .ead-curso-dado-captacao strong {
   color: #795000;
 }
+
+
+/* Aviso de captação mínima — exclusivo dos cursos de Produção no EaD */
+#ead-mapa-detalhes .ead-curso-flag-producao {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 10px;
+  padding: 6px 11px;
+  border: 1px solid #e8d58a;
+  border-radius: 18px;
+  background: #fff8df;
+  color: #856404;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
