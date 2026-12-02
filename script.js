@@ -4221,6 +4221,9 @@
                   const dados = campos.length
                     ? campos.map(([label, value]) => `<div class="ead-curso-dado"><small>${safe(label)}</small><strong>${safe(value)}</strong></div>`).join("")
                     : `<div class="ead-curso-dado"><small>Detalhes</small><strong>Não há protocolo ou validação informado para este registro.</strong></div>`;
+                  const avisoCaptacaoProducao = normalize(item.curso || "").includes("producao")
+                    ? `<div class="ead-curso-dado ead-curso-dado-captacao"><small>ABERTURA DA TURMA</small><strong>Necessário captar 15 jovens para abertura</strong></div>`
+                    : "";
                   const documento = presencialStatusAprovado(item)
                     ? presencialDocumentoDoRegistro(item)
                     : null;
@@ -4235,7 +4238,7 @@
                       <span class="ead-curso-nome">${safe(item.curso || "Curso não informado")}</span>
                       <span class="ead-status ${statusClasse(item)}">${safe(statusTexto(item))}</span>
                     </summary>
-                    <div class="ead-curso-dados">${dados}</div>
+                    <div class="ead-curso-dados">${dados}${avisoCaptacaoProducao}</div>
                     <div class="ead-presencial-protocolo-link">${acaoProtocolo}</div>
                   </details>`;
                 }).join("");
