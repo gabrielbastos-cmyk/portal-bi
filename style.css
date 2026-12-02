@@ -2805,3 +2805,22 @@
 #ead-mapa-detalhes .ead-proximo-unidade strong {
   color: #17365d;
 }
+
+/* Aviso de captação mínima para cursos de Produção */
+#ead-mapa-detalhes .ead-presencial-flag-producao {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 7px;
+  padding: 6px 10px;
+  border: 1px solid #f0d28a;
+  border-radius: 7px;
+  background: #fff7df;
+  color: #8a5a00;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: normal;
+}
