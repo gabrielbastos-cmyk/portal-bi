@@ -3662,6 +3662,7 @@
           <article class="ead-presencial-curso">
             <div class="ead-presencial-curso-topo">
               <strong>${index + 1}. ${escaparHTML(valorTexto(row.curso, "Curso não informado"))}</strong>
+              ${normalize(row.curso || "").includes("producao") ? `<span class="ead-presencial-flag-producao">Captação mínima: 15 jovens para abertura</span>` : ""}
               <span>${escaparHTML(status)}</span>
             </div>
             <div class="ead-presencial-curso-grade">
