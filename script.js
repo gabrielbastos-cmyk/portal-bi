@@ -2401,6 +2401,11 @@
             <h5 style="margin:0 0 10px;color:#174a7e;font-size:13px">
               ${escaparHTML(tipo)}${numero}
             </h5>
+            ${normalize(tipo).includes("curso") && normalize(JSON.stringify(registro)).includes("producao") ? `
+              <div class="ead-curso-flag-producao">
+                Captação mínima: 15 jovens para abertura
+              </div>
+            ` : ""}
             <div class="ead-detalhe-grade">
               ${eadHtmlCartoesInformacoes(registro)}
             </div>
@@ -3662,7 +3667,6 @@
           <article class="ead-presencial-curso">
             <div class="ead-presencial-curso-topo">
               <strong>${index + 1}. ${escaparHTML(valorTexto(row.curso, "Curso não informado"))}</strong>
-              ${normalize(row.curso || "").includes("producao") ? `<span class="ead-presencial-flag-producao">Captação mínima: 15 jovens para abertura</span>` : ""}
               <span>${escaparHTML(status)}</span>
             </div>
             <div class="ead-presencial-curso-grade">
