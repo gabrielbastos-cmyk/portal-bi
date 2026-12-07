@@ -2888,3 +2888,57 @@
     font-size: 14px;
   }
 }
+
+/* =========================================================
+   CARTEIRA — ATINGIMENTO DA META DA SUBSEDE
+   ========================================================= */
+#carteira-consultores-section .cc-metas-painel { margin: 18px 0; }
+#carteira-consultores-section .cc-metas-topo h3 { margin: 0 0 6px; }
+#carteira-consultores-section .cc-metas-topo .muted { font-size: 12px; margin: 0 0 14px; }
+#carteira-consultores-section .cc-metas-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+#carteira-consultores-section .cc-meta-card {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border, #e3e8f0);
+  border-radius: 12px;
+  background: #f9fbfe;
+}
+#carteira-consultores-section .cc-meta-card span {
+  display: block;
+  color: var(--muted, #778397);
+  font-size: 12px;
+  font-weight: 600;
+}
+#carteira-consultores-section .cc-meta-card strong {
+  display: block;
+  margin: 6px 0 2px;
+  font-size: clamp(24px, 2.2vw, 30px);
+  line-height: 1.2;
+}
+#carteira-consultores-section .cc-meta-card small {
+  display: block;
+  margin-top: 8px;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+#carteira-consultores-section .cc-metas-tabela { min-width: 980px; }
+#carteira-consultores-section .cc-metas-tabela tfoot td {
+  background: #f4f7fb;
+  border-top: 2px solid #dfe6ef;
+}
+#carteira-consultores-section .cc-pct-ok { color: #16835b; font-weight: 700; }
+#carteira-consultores-section .cc-pct-quase { color: #a16207; font-weight: 700; }
+#carteira-consultores-section .cc-pct-baixo { color: #c2413b; font-weight: 700; }
+#carteira-consultores-section .cc-pct-sem { color: #94a3b8; }
+#carteira-consultores-section .cc-metas-aviso { margin: 10px 0 0; color: #8a5a00; font-size: 12px; }
+#carteira-consultores-section .cc-metas-aviso:empty { display: none; }
+@media (max-width: 760px) {
+  #carteira-consultores-section .cc-metas-cards { grid-template-columns: 1fr; }
+}
+#carteira-consultores-section .cc-metas-tabela td { white-space: nowrap; overflow-wrap: normal; }
