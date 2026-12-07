@@ -147,6 +147,207 @@
       ].includes(v);
     }
 
+    // ==================================================
+    // EXPORTAR PARA EXCEL (.xlsx de verdade, sem biblioteca externa)
+    // baixarExcel("arquivo.xlsx", [{ nome, colunas: [{ titulo, tipo, largura }], linhas: [[...]] }])
+    // tipos: texto (padrão), inteiro, numero, moeda, pct (0.25 = 25%), data (AAAA-MM-DD)
+    // ==================================================
+    const baixarExcel = (() => {
+      const crcTabela = (() => {
+        const t = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+          t[n] = c >>> 0;
+        }
+        return t;
+      })();
+      const crc32 = bytes => {
+        let c = 0xFFFFFFFF;
+        for (let i = 0; i < bytes.length; i++) c = crcTabela[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+        return (c ^ 0xFFFFFFFF) >>> 0;
+      };
+      // ZIP simples, sem compressão (o Excel abre normalmente).
+      function zip(arquivos) {
+        const enc = new TextEncoder(), partes = [], central = [];
+        let deslocamento = 0;
+        const agora = new Date();
+        const hora = (agora.getHours() << 11) | (agora.getMinutes() << 5) | (agora.getSeconds() >> 1);
+        const dia = ((agora.getFullYear() - 1980) << 9) | ((agora.getMonth() + 1) << 5) | agora.getDate();
+        arquivos.forEach(({ nome, conteudo }) => {
+          const nomeB = enc.encode(nome), dados = enc.encode(conteudo), crc = crc32(dados);
+          const local = new DataView(new ArrayBuffer(30));
+          [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, hora, 2], [12, dia, 2], [14, crc, 4],
+           [18, dados.length, 4], [22, dados.length, 4], [26, nomeB.length, 2], [28, 0, 2]]
+            .forEach(([o, v, t]) => t === 4 ? local.setUint32(o, v, true) : local.setUint16(o, v, true));
+          const cab = new DataView(new ArrayBuffer(46));
+          [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, hora, 2], [14, dia, 2], [16, crc, 4],
+           [20, dados.length, 4], [24, dados.length, 4], [28, nomeB.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2],
+           [36, 0, 2], [38, 0, 4], [42, deslocamento, 4]]
+            .forEach(([o, v, t]) => t === 4 ? cab.setUint32(o, v, true) : cab.setUint16(o, v, true));
+          partes.push(new Uint8Array(local.buffer), nomeB, dados);
+          central.push(new Uint8Array(cab.buffer), nomeB);
+          deslocamento += 30 + nomeB.length + dados.length;
+        });
+        const tamCentral = central.reduce((s, p) => s + p.length, 0);
+        const fim = new DataView(new ArrayBuffer(22));
+        [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, arquivos.length, 2], [10, arquivos.length, 2],
+         [12, tamCentral, 4], [16, deslocamento, 4], [20, 0, 2]]
+          .forEach(([o, v, t]) => t === 4 ? fim.setUint32(o, v, true) : fim.setUint16(o, v, true));
+        return new Blob([...partes, ...central, new Uint8Array(fim.buffer)],
+          { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      }
+      const xml = v => String(v ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+        .replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      const letra = i => { let s = ""; i++; while (i) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+      const ESTILO = { cabecalho: 1, moeda: 2, inteiro: 3, pct: 4, numero: 5, data: 6, titulo: 7 };
+      const numeroDe = v => {
+        if (typeof v === "number") return Number.isFinite(v) ? v : null;
+        if (v == null || String(v).trim() === "") return null;
+        const t = String(v).replace(/[R$\s%]/g, "");
+        const n = Number(/,\d{1,2}$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, ""));
+        return Number.isFinite(n) ? n : null;
+      };
+      function celula(ref, valor, tipo) {
+        if (tipo && tipo !== "texto") {
+          if (tipo === "data") {
+            const m = String(valor ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (m) {
+              const serial = (Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(1899, 11, 30)) / 86400000;
+              return `<c r="${ref}" s="${ESTILO.data}"><v>${serial}</v></c>`;
+            }
+          } else {
+            const n = numeroDe(valor);
+            if (n != null) return `<c r="${ref}" s="${ESTILO[tipo] || 0}"><v>${n}</v></c>`;
+          }
+        }
+        if (valor == null || valor === "") return "";
+        return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(valor)}</t></is></c>`;
+      }
+      function planilha({ colunas, linhas, titulo }) {
+        const desloc = titulo ? 2 : 0;
+        const larguras = colunas.map((c, i) => c.largura || Math.min(60, Math.max(10,
+          String(c.titulo).length + 2, ...linhas.slice(0, 300).map(l => String(l[i] ?? "").length + 2))));
+        const cols = larguras.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("");
+        const linhaTitulo = titulo ? `<row r="1"><c r="A1" t="inlineStr" s="${ESTILO.titulo}"><is><t>${xml(titulo)}</t></is></c></row>` : "";
+        const cab = `<row r="${desloc + 1}">` + colunas.map((c, i) =>
+          `<c r="${letra(i)}${desloc + 1}" t="inlineStr" s="${ESTILO.cabecalho}"><is><t>${xml(c.titulo)}</t></is></c>`).join("") + "</row>";
+        const corpo = linhas.map((l, r) => `<row r="${desloc + r + 2}">` +
+          colunas.map((c, i) => celula(`${letra(i)}${desloc + r + 2}`, l[i], c.tipo)).join("") + "</row>").join("");
+        const ultima = `${letra(colunas.length - 1)}${desloc + linhas.length + 1}`;
+        return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetViews><sheetView workbookViewId="0"><pane ySplit="${desloc + 1}" topLeftCell="A${desloc + 2}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<cols>${cols}</cols><sheetData>${linhaTitulo}${cab}${corpo}</sheetData>
+${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</worksheet>`;
+      }
+      const estilos = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="3"><numFmt numFmtId="164" formatCode="&quot;R$&quot; #,##0.00"/><numFmt numFmtId="165" formatCode="0.0%"/><numFmt numFmtId="166" formatCode="dd/mm/yyyy"/></numFmts>
+<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="13"/><color rgb="FF14304F"/><name val="Calibri"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF14304F"/></patternFill></fill></fills>
+<borders count="1"><border/></borders>
+<cellStyleXfs count="1"><xf/></cellStyleXfs>
+<cellXfs count="8"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="3" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="4" applyNumberFormat="1"/><xf numFmtId="166" applyNumberFormat="1"/><xf fontId="2" applyFont="1"/></cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+      return function baixarExcel(nomeArquivo, abas) {
+        const usados = new Set();
+        const nomes = abas.map((a, i) => {
+          let n = String(a.nome || `Planilha${i + 1}`).replace(/[\[\]:*?/\\]/g, " ").slice(0, 31).trim() || `Planilha${i + 1}`;
+          while (usados.has(n.toLowerCase())) n = `${n.slice(0, 28)} ${i + 1}`;
+          usados.add(n.toLowerCase());
+          return n;
+        });
+        const arquivos = [
+          { nome: "[Content_Types].xml", conteudo: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${abas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>` },
+          { nome: "_rels/.rels", conteudo: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+          { nome: "xl/workbook.xml", conteudo: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${nomes.map((n, i) => `<sheet name="${xml(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>` },
+          { nome: "xl/_rels/workbook.xml.rels", conteudo: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${abas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${abas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+          { nome: "xl/styles.xml", conteudo: estilos },
+          ...abas.map((a, i) => ({ nome: `xl/worksheets/sheet${i + 1}.xml`, conteudo: planilha(a) }))
+        ];
+        const url = URL.createObjectURL(zip(arquivos));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = /\.xlsx$/i.test(nomeArquivo) ? nomeArquivo : `${nomeArquivo}.xlsx`;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      };
+    })();
+    window.baixarExcel = baixarExcel;
+    // Exporta tabelas já desenhadas na tela, convertendo "R$ 1.234,56", "87,5%" e números.
+    function exportarTabelasHtml(nomeArquivo, tabelas) {
+      const converter = texto => {
+        const t = String(texto || "").trim();
+        if (/^-?R\$\s?[\d.]+(,\d+)?$/.test(t.replace(/\s/g, " ").replace("R$ ", "R$"))) return { tipo: "moeda", v: Number(t.replace(/[^\d,-]/g, "").replace(",", ".")) };
+        if (/^-?[\d.]+(,\d+)?\s?%$/.test(t)) return { tipo: "pct", v: Number(t.replace(/[%\s.]/g, "").replace(",", ".")) / 100 };
+        if (/^-?\d{1,3}(\.\d{3})*(,\d+)?$|^-?\d+(,\d+)?$/.test(t)) return { tipo: t.includes(",") ? "numero" : "inteiro", v: Number(t.replace(/\./g, "").replace(",", ".")) };
+        return { tipo: "texto", v: t };
+      };
+      baixarExcel(nomeArquivo, tabelas.filter(x => x.tabela).map(({ nome, tabela, titulo }) => {
+        const cab = [...tabela.querySelectorAll("thead th")].map(th => th.textContent.trim().replace(/\s+/g, " "));
+        const linhas = [...tabela.querySelectorAll("tbody tr, tfoot tr")]
+          .map(tr => [...tr.children].map(td => { const raw = td.textContent.replace(/\s+/g, " ").trim(); return { ...converter(raw), raw }; }))
+          .filter(l => l.length === cab.length);
+        const tipos = cab.map((_, i) => {
+          const t = linhas.map(l => l[i].tipo).filter(x => x !== "texto");
+          return t.length && t.length >= linhas.filter(l => l[i].v !== "" && l[i].v !== "—").length ? t[0] : "texto";
+        });
+        return { nome, titulo, colunas: cab.map((titulo, i) => ({ titulo, tipo: tipos[i] })),
+          linhas: linhas.map(l => l.map((c, i) => tipos[i] === "texto" ? c.raw : (c.tipo === "texto" ? null : c.v))) };
+      }));
+    }
+    window.exportarTabelasHtml = exportarTabelasHtml;
+    const dataArquivo = () => new Date().toISOString().slice(0, 10);
+    window.dataArquivo = dataArquivo;
+
+    // ==================================================
+    // FILTROS LEMBRADOS — cada usuário volta com os filtros que deixou
+    // (fica salvo só neste navegador). Uso:
+    //   const f = lembrarFiltros("carteira", ["id1", "id2"]);
+    //   ...depois de preencher as opções dos selects: f.restaurar();
+    // ==================================================
+    function lembrarFiltros(modulo, ids) {
+      const chave = () => `portal-filtros:${currentUser?.id || "anon"}:${modulo}`;
+      const ler = () => { try { return JSON.parse(localStorage.getItem(chave()) || "{}"); } catch (_) { return {}; } };
+      const salvar = () => {
+        const valores = {};
+        ids.forEach(id => { const e = $(id); if (e && e.value) valores[id] = e.value; });
+        try { localStorage.setItem(chave(), JSON.stringify(valores)); } catch (_) { /* navegador sem armazenamento */ }
+      };
+      ids.forEach(id => {
+        const e = $(id);
+        if (!e) return;
+        e.addEventListener(e.tagName === "SELECT" ? "change" : "input", salvar);
+      });
+      return {
+        // Devolve true se algum filtro foi restaurado.
+        restaurar() {
+          const salvos = ler();
+          let mudou = false;
+          ids.forEach(id => {
+            const e = $(id), v = salvos[id];
+            if (!e || v == null || e.value === v) return;
+            if (e.tagName === "SELECT" && ![...e.options].some(o => o.value === v)) return;
+            e.value = v;
+            mudou = true;
+          });
+          return mudou;
+        },
+        salvar,
+        limpar() { try { localStorage.removeItem(chave()); } catch (_) { /* sem armazenamento */ } }
+      };
+    }
+    window.lembrarFiltros = lembrarFiltros;
+
     function definirMensagemSubstituicoes(message, type = "success") {
       const el = $("substituicoes-message");
       if (!el) return;
@@ -254,7 +455,7 @@
     function renderizarResumoInicio() {
       const secao = $("inicio-resumo");
       if (!secao) return;
-      const ordem = ["carteira", "leads", "vagas", "substituicoes"];
+      const ordem = ["carteira", "vagas", "substituicoes"];
       const itens = ordem.map(k => resumoInicio.get(k)).filter(Boolean);
       secao.hidden = !itens.length;
       const cards = itens.flatMap(i => i.cards || []);
@@ -317,8 +518,7 @@
       [
         "portal-section", "admin-section", "admin-nav-link",
         "substituicoes-section", "substituicoes-nav-link",
-        "ead-section", "ead-nav-link", "metas-aprendiz-section", "metas-aprendiz-nav-link", "metas-estagio-section", "metas-estagio-nav-link", "carteira-consultores-section", "carteira-consultores-nav-link",
-        "leads-section", "leads-nav-link"
+        "ead-section", "ead-nav-link", "metas-aprendiz-section", "metas-aprendiz-nav-link", "metas-estagio-section", "metas-estagio-nav-link", "carteira-consultores-section", "carteira-consultores-nav-link"
       ].forEach(id => {
         if ($(id)) $(id).hidden = true;
       });
@@ -558,9 +758,6 @@
       configurarAcessoEaD();
       configurarAcessoMetasAprendiz();
       configurarAcessoMetasEstagio();
-      if (typeof window.configurarAcessoLeads === "function") {
-        window.configurarAcessoLeads().catch(error => console.error("Leads:", error));
-      }
     }
 
     function aplicarFiltrosDashboards() {
@@ -603,7 +800,143 @@
       return data;
     }
 
+    // ==================================================
+    // RELATÓRIO SEMANAL POR E-MAIL (admin)
+    // Tabelas: relatorio_config, relatorio_destinatarios, relatorio_envios
+    // Envio: Edge Function "relatorio-semanal" (ver relatorio.sql)
+    // ==================================================
+    let relatorioIniciado = false;
+
+    function mensagemRelatorio(texto, tipo = "success") {
+      const el = $("relatorio-mensagem");
+      if (!el) return;
+      el.textContent = texto;
+      el.className = tipo === "error" ? "message-error" : "message-success";
+    }
+
+    function listaSubsedesRelatorio() {
+      // Subsedes padronizadas + regionais (ex.: Oeste do Paraná recebe Cascavel e Foz).
+      const nomes = new Set();
+      subsedeMapa.forEach(item => { nomes.add(item.subsede); nomes.add(item.regional); });
+      return [...nomes].filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    }
+
+    async function erroDaFuncao(error, data) {
+      let detalhe = data?.error || data?.erro || error?.message || "";
+      try { const j = await error?.context?.json(); detalhe = j?.error || j?.erro || detalhe; } catch (_) { /* sem JSON */ }
+      if (/Failed to send|not found|404/i.test(detalhe)) detalhe = "a função relatorio-semanal ainda não foi publicada no Supabase";
+      return detalhe;
+    }
+
+    async function carregarRelatorio() {
+      const card = $("relatorio-card");
+      if (!card || !sb) return;
+      ["relatorio-subsede", "relatorio-previa-subsede"].forEach(id => {
+        const sel = $(id);
+        if (sel && sel.options.length <= 1) listaSubsedesRelatorio().forEach(n => sel.add(new Option(n, n)));
+      });
+      try {
+        const [{ data: cfg, error }, { data: dest }, { data: envios }] = await Promise.all([
+          sb.from("relatorio_config").select("*").eq("id", 1).maybeSingle(),
+          sb.from("relatorio_destinatarios").select("*").order("nome"),
+          sb.from("relatorio_envios").select("*").order("inicio", { ascending: false }).limit(8)
+        ]);
+        if (error) throw error;
+        if ($("relatorio-ativo")) $("relatorio-ativo").checked = !!cfg?.ativo;
+        const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        $("relatorio-destinatarios").innerHTML = (dest || []).length ? dest.map(d => `<tr>
+            <td>${esc(d.nome || "—")}</td><td>${esc(d.email)}</td><td>${esc(d.subsede || "Todas as subsedes")}</td>
+            <td><input type="checkbox" data-relatorio-ativo="${esc(d.id)}" ${d.ativo ? "checked" : ""} aria-label="Ativo"></td>
+            <td><button type="button" class="relatorio-remover" data-relatorio-remover="${esc(d.id)}">Remover</button></td></tr>`).join("")
+          : '<tr><td colspan="5">Nenhum destinatário. Adicione os e-mails acima.</td></tr>';
+        $("relatorio-envios").innerHTML = (envios || []).length ? envios.map(e => `<tr>
+            <td>${new Date(e.inicio).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</td>
+            <td>${e.origem === "manual" ? "Manual" : "Automático"}</td><td>${Number(e.enviados || 0).toLocaleString("pt-BR")}</td>
+            <td>${e.erro ? `<span class="relatorio-erro">${esc(e.erro)}</span>` : e.fim ? "Concluído" : "Em andamento"}</td></tr>`).join("")
+          : '<tr><td colspan="4">Nenhum envio ainda.</td></tr>';
+      } catch (error) {
+        mensagemRelatorio(/does not exist|schema cache/i.test(error?.message || "")
+          ? "Rode o arquivo relatorio.sql no Supabase para ativar o relatório semanal."
+          : `Não foi possível carregar o relatório: ${friendlyError(error)}`, "error");
+      }
+    }
+
+    function configurarRelatorio() {
+      if (relatorioIniciado || !$("relatorio-card")) return;
+      relatorioIniciado = true;
+      $("relatorio-ativo")?.addEventListener("change", async e => {
+        const { error } = await sb.from("relatorio_config").update({ ativo: e.target.checked, atualizado_em: new Date().toISOString() }).eq("id", 1);
+        if (error) { e.target.checked = !e.target.checked; mensagemRelatorio(friendlyError(error), "error"); return; }
+        mensagemRelatorio(e.target.checked ? "Envio automático ligado: toda segunda-feira às 7h40." : "Envio automático desligado.");
+      });
+      $("relatorio-adicionar")?.addEventListener("click", async () => {
+        const email = $("relatorio-email").value.trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { mensagemRelatorio("Digite um e-mail válido.", "error"); return; }
+        const { error } = await sb.from("relatorio_destinatarios").upsert({
+          nome: $("relatorio-nome").value.trim() || null, email, subsede: $("relatorio-subsede").value || null, ativo: true
+        }, { onConflict: "email" });
+        if (error) { mensagemRelatorio(friendlyError(error), "error"); return; }
+        $("relatorio-nome").value = ""; $("relatorio-email").value = "";
+        mensagemRelatorio(`${email} adicionado.`);
+        carregarRelatorio();
+      });
+      $("relatorio-destinatarios")?.addEventListener("change", async e => {
+        const id = e.target.dataset?.relatorioAtivo;
+        if (!id) return;
+        const { error } = await sb.from("relatorio_destinatarios").update({ ativo: e.target.checked }).eq("id", id);
+        if (error) mensagemRelatorio(friendlyError(error), "error");
+      });
+      $("relatorio-destinatarios")?.addEventListener("click", async e => {
+        const id = e.target.dataset?.relatorioRemover;
+        if (!id || !window.confirm("Remover este e-mail do relatório semanal?")) return;
+        const { error } = await sb.from("relatorio_destinatarios").delete().eq("id", id);
+        if (error) { mensagemRelatorio(friendlyError(error), "error"); return; }
+        carregarRelatorio();
+      });
+      $("relatorio-baixar")?.addEventListener("click", async () => {
+        const botao = $("relatorio-baixar");
+        setLoading(botao, true, "Gerando PDF…");
+        try {
+          const { data, error } = await sb.functions.invoke("relatorio-semanal", { body: { acao: "baixar", subsede: $("relatorio-previa-subsede").value } });
+          if (error || !data?.pdf_base64) throw new Error(await erroDaFuncao(error, data));
+          const bytes = Uint8Array.from(atob(data.pdf_base64), c => c.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+          const a = document.createElement("a");
+          a.href = url; a.download = data.nome || "relatorio-semanal.pdf"; a.style.display = "none";
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+          mensagemRelatorio("PDF gerado." + (data.avisos?.length ? ` Atenção: ${data.avisos.join("; ")}` : ""));
+        } catch (error) {
+          mensagemRelatorio(`Não foi possível gerar o PDF: ${error.message}`, "error");
+        } finally {
+          setLoading(botao, false);
+        }
+      });
+      const enviar = async (botao, corpo, confirmar) => {
+        if (confirmar && !window.confirm(confirmar)) return;
+        setLoading(botao, true, "Enviando…");
+        try {
+          const { data, error } = await sb.functions.invoke("relatorio-semanal", { body: { acao: "enviar", ...corpo } });
+          if (error || data?.error) throw new Error(await erroDaFuncao(error, data));
+          mensagemRelatorio(data.falhas
+            ? `${data.enviados} e-mail(s) enviado(s), ${data.falhas} com erro: ${data.erro}`
+            : `${data.enviados} e-mail(s) enviado(s).`, data.falhas ? "error" : "success");
+        } catch (error) {
+          mensagemRelatorio(`Não foi possível enviar: ${error.message}`, "error");
+        } finally {
+          setLoading(botao, false);
+          carregarRelatorio();
+        }
+      };
+      $("relatorio-teste")?.addEventListener("click", () =>
+        enviar($("relatorio-teste"), { para: currentUser?.email, subsede: $("relatorio-previa-subsede").value }));
+      $("relatorio-enviar")?.addEventListener("click", () =>
+        enviar($("relatorio-enviar"), {}, "Enviar o relatório agora para todos os destinatários ativos?"));
+    }
+
     async function carregarAdministracao() {
+      configurarRelatorio();
+      carregarRelatorio();
       try {
         const result = await adminCall("list_users");
         adminUsers = result.users || [];
@@ -713,8 +1046,7 @@
       { key: "carteira_consultores", label: "Carteira de Consultores" },
       { key: "vagas_aprendiz", label: "Vagas Aprendiz" },
       { key: "substituicoes", label: "Controle de Substituições" },
-      { key: "dashboards", label: "Dashboards" },
-      { key: "leads", label: "Geração de Leads (somente as subsedes autorizadas)" }
+      { key: "dashboards", label: "Dashboards" }
     ];
 
     const KNOWN_SUBSEDES = [
@@ -1095,6 +1427,8 @@
         id === "bi-substituicoes";
     }
 
+    let memoriaFiltrosSub = null;
+
     function configurarAcessoSubstituicoes() {
       const section = $("substituicoes-section");
       const nav = $("substituicoes-nav-link");
@@ -1137,6 +1471,8 @@
           renderizarBISelecionado();
         });
       });
+
+      $("sub-exportar")?.addEventListener("click", exportarSubstituicoes);
 
       if ($("sub-pagina-anterior")) {
         $("sub-pagina-anterior").addEventListener("click", () => {
@@ -1185,6 +1521,9 @@
       subRegistros = all.map(normalizarRegistroSubstituicao);
       subPaginaAtual = 1;
       preencherFiltrosSubstituicoes();
+      if (!memoriaFiltrosSub) memoriaFiltrosSub = lembrarFiltros("substituicoes",
+        ["sub-filtro-subsede", "sub-filtro-angariador", "sub-filtro-ano", "sub-filtro-periodo-fechamento", "sub-filtro-situacao"]);
+      memoriaFiltrosSub.restaurar();
 
       definirMensagemSubstituicoes(`${subRegistros.length.toLocaleString("pt-BR")} registros carregados.`);
       renderizarBISelecionado();
@@ -1585,6 +1924,39 @@
       });
 
       atualizarPaginacaoSubstituicoes(sorted.length, inicio + 1, fim, totalPaginas);
+    }
+
+    function situacaoSubstituicao(r) {
+      return r._realizada
+        ? (r._realizadaOutro ? "Fechada em outro período" : "Fechada no período correto")
+        : r._atrasada ? "Em atraso" : "Pendente";
+    }
+
+    function exportarSubstituicoes() {
+      const rows = [...obterRegistrosFiltrados()].sort((a, b) => (b._dias ?? -1) - (a._dias ?? -1));
+      const fechamento = r => valorTexto(r.periodo_fechamento || r.mes_fechamento || r.fim_fechamento || r.inicio_fechamento || r.mes_da_substituicao, "");
+      const filtro = ["sub-filtro-subsede", "sub-filtro-angariador", "sub-filtro-ano", "sub-filtro-periodo-fechamento", "sub-filtro-situacao"]
+        .map(id => $(id)?.selectedOptions?.[0]).filter(o => o && o.value).map(o => o.textContent.trim()).join(" · ") || "Todos";
+      const porSubsede = new Map();
+      rows.forEach(r => {
+        const k = r.subsede || "Não informado";
+        if (!porSubsede.has(k)) porSubsede.set(k, { total: 0, realizadas: 0, pendentes: 0, atrasadas: 0, mais60: 0 });
+        const x = porSubsede.get(k);
+        x.total++;
+        if (r._realizada) x.realizadas++; else if (r._atrasada) x.atrasadas++; else x.pendentes++;
+        if (r._atrasada && (r._dias ?? 0) > 60) x.mais60++;
+      });
+      baixarExcel(`substituicoes-${dataArquivo()}.xlsx`, [
+        { nome: "Resumo por subsede", titulo: `Substituições — resumo por subsede · ${filtro}`,
+          colunas: [{ titulo: "Subsede" }, { titulo: "Total", tipo: "inteiro" }, { titulo: "Realizadas", tipo: "inteiro" }, { titulo: "Pendentes no prazo", tipo: "inteiro" },
+            { titulo: "Em atraso", tipo: "inteiro" }, { titulo: "Atraso > 60 dias", tipo: "inteiro" }, { titulo: "% realizadas", tipo: "pct" }],
+          linhas: [...porSubsede.entries()].sort((a, b) => b[1].atrasadas - a[1].atrasadas || a[0].localeCompare(b[0], "pt-BR"))
+            .map(([k, x]) => [k, x.total, x.realizadas, x.pendentes, x.atrasadas, x.mais60, x.total ? x.realizadas / x.total : null]) },
+        { nome: "Substituições", titulo: `Substituições — ${rows.length.toLocaleString("pt-BR")} registro(s) · ${filtro}`,
+          colunas: [{ titulo: "Subsede" }, { titulo: "Jovem" }, { titulo: "Empresa" }, { titulo: "Angariador" }, { titulo: "Motivo" }, { titulo: "Fechamento" },
+            { titulo: "Dias em aberto", tipo: "inteiro" }, { titulo: "Situação" }, { titulo: "Prioridade" }, { titulo: "Jovem substituto" }],
+          linhas: rows.map(r => [r.subsede, r.jovem, r.empresa, r.angariador, r.motivo, fechamento(r), r._dias, situacaoSubstituicao(r), r._prioridade, r.jovem_substituto]) }
+      ]);
     }
 
     function atualizarPaginacaoSubstituicoes(total, primeiro, ultimo, totalPaginas) {
@@ -5869,10 +6241,10 @@
 
     function exportarCSV() {
       const lista = aplicarFiltros();
-
       const colunas = [
-        ["ID da vaga", r => r.id_vaga || r.id_registro || r.id],
+        ["ID da vaga", r => r.id_vaga ?? r.id_registro ?? r.id],
         ["Empresa", empresaRegistro],
+        ["CNPJ", r => r.cnpj],
         ["Subsede", r => r.subsede],
         ["Cidade/UF", r => r.cidade_uf || r.cidade],
         ["Curso", cursoRegistro],
@@ -5881,42 +6253,14 @@
         ["Angariador", r => r.angariador],
         ["Data da solicitação", dataSolicitacaoRegistro],
         ["Período", r => r.periodo],
-        ["Carga horária", r => r.carga_horaria],
-        ["CNPJ", r => r.cnpj]
+        ["Carga horária", r => r.carga_horaria]
       ];
-
-      const escaparCSV = valor =>
-        `"${String(valor ?? "").replace(/"/g, '""')}"`;
-
-      const conteudo = [
-        colunas
-          .map(([titulo]) => escaparCSV(titulo))
-          .join(";"),
-
-        ...lista.map(registro =>
-          colunas
-            .map(([, obterValor]) => escaparCSV(obterValor(registro)))
-            .join(";")
-        )
-      ].join("\r\n");
-
-      const blob = new Blob(
-        ["\uFEFF" + conteudo],
-        { type: "text/csv;charset=utf-8;" }
-      );
-
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-
-      link.href = url;
-      link.download = "controle-vagas-aprendiz.csv";
-      link.style.display = "none";
-
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      baixarExcel(`vagas-aprendiz-${dataArquivo()}.xlsx`, [{
+        nome: "Vagas",
+        titulo: `Controle de Vagas Aprendiz — ${lista.length.toLocaleString("pt-BR")} vaga(s) · exportado em ${new Date().toLocaleString("pt-BR")}`,
+        colunas: colunas.map(([titulo]) => ({ titulo, tipo: titulo === "Data da solicitação" ? "data" : "texto" })),
+        linhas: lista.map(r => colunas.map(([, obter]) => obter(r)))
+      }]);
     }
 
     /* =====================================================
@@ -5985,6 +6329,7 @@
             }
           });
 
+          memoriaFiltrosVagas?.limpar();
           atualizarPainel();
         });
       }
@@ -5993,6 +6338,9 @@
     /* =====================================================
        CARREGAMENTO INICIAL E ATUALIZAÇÃO
     ===================================================== */
+
+    const FILTROS_VAGAS = ["vagas-filtroSubsede", "vagas-filtroStatus", "vagas-filtroCurso", "vagas-filtroEmpresa", "vagas-filtroSolicitante", "vagas-filtroPeriodo"];
+    let memoriaFiltrosVagas = null;
 
     async function iniciarCarregamento() {
       if (carregamentoEmAndamento) return;
@@ -6052,6 +6400,10 @@
         );
 
         preencherFiltroPeriodo();
+
+        // Volta com os filtros que o usuário deixou da última vez.
+        if (!memoriaFiltrosVagas) memoriaFiltrosVagas = lembrarFiltros("vagas", FILTROS_VAGAS);
+        memoriaFiltrosVagas.restaurar();
 
         atualizarPainel();
 
@@ -6134,6 +6486,7 @@
     let metasGraficos = {};
     let metasAprendizInicializado = false;
     let metasAprendizCargaId = 0;
+    let memoriaFiltrosMetas = null, metasFiltrosRestaurados = false;
     const METAS_APRENDIZ_TABELA = "bi_aprendiz_historico";
 
     function dashboardEhMetasAprendiz(d) {
@@ -6151,11 +6504,21 @@
       section.hidden = !allowed; nav.hidden = !allowed;
       if (allowed && !metasAprendizInicializado) {
         metasAprendizInicializado = true;
+        memoriaFiltrosMetas = lembrarFiltros("metas-aprendiz", ["metas-tipo", "metas-subsede"]);
+        memoriaFiltrosMetas.restaurar(); // o tipo (Matriz/Polos) já tem opções fixas
         $("metas-tipo")?.addEventListener("change", carregarMetasAprendiz);
         $("metas-mes")?.addEventListener("change", renderizarMetasAprendiz);
         $("metas-subsede")?.addEventListener("change", () => { metasAtualizarFiltroUnidade(); renderizarMetasAprendiz(); });
         $("metas-unidade")?.addEventListener("change", renderizarMetasAprendiz);
         $("metas-aprendiz-atualizar")?.addEventListener("click", carregarMetasAprendiz);
+        $("metas-aprendiz-exportar")?.addEventListener("click", () => {
+          const mes = $("metas-mes")?.selectedOptions?.[0]?.textContent?.trim() || "";
+          const tipo = $("metas-tipo")?.value || "";
+          exportarTabelasHtml(`metas-aprendiz-${$("metas-mes")?.value || dataArquivo()}.xlsx`, [
+            { nome: "Ranking atingimento", titulo: `Metas do Aprendiz — ${$("metas-ranking-titulo")?.textContent?.trim() || "ranking"} · ${tipo} · ${mes}`, tabela: $("metas-ranking-faturamento")?.closest("table") },
+            { nome: "Ranking ticket médio", titulo: `Metas do Aprendiz — ticket médio · ${tipo} · ${mes}`, tabela: $("metas-ranking-ticket")?.closest("table") }
+          ]);
+        });
         $("metas-ranking-modo")?.addEventListener("change", renderizarMetasAprendiz);
         document.querySelectorAll("[data-modo-ranking]").forEach(botao => {
           botao.addEventListener("click", () => {
@@ -6200,6 +6563,7 @@
         const meses=[...new Set(todos.map(r=>String(r.data_referencia).slice(0,10)))].sort();
         const sel=$("metas-mes"); if(sel){const anterior=sel.value;sel.replaceChildren();meses.slice().reverse().forEach(m=>{const o=document.createElement("option");o.value=m;o.textContent=new Date(m+"T12:00:00").toLocaleDateString("pt-BR",{month:"long",year:"numeric"});sel.appendChild(o);});if(meses.includes(anterior))sel.value=anterior;else if(meses.length)sel.value=meses[meses.length-1];}
         const subsedes=[...new Set(todos.map(r=>r.subsede).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR")); const sub=$("metas-subsede"); if(sub){const old=sub.value;sub.replaceChildren(new Option("Todas as subsedes",""));subsedes.forEach(s=>sub.add(new Option(s,s)));sub.value=subsedes.includes(old)?old:"";}
+        if (!metasFiltrosRestaurados) { metasFiltrosRestaurados = true; memoriaFiltrosMetas?.restaurar(); }
         metasAtualizarFiltroUnidade();
         renderizarMetasAprendiz();
         if (todos.length === 0) {
@@ -6611,6 +6975,7 @@
     let metasEstagioGraficos = {};
     let metasEstagioInicializado = false;
     let metasEstagioCargaId = 0;
+    let memoriaFiltrosEstagio = null, estagioFiltrosRestaurados = false;
     const METAS_ESTAGIO_TABELA = "metas_estagio";
 
     function configurarAcessoMetasEstagio() {
@@ -6625,6 +6990,7 @@
       metasEstagioInicializado = true;
       $("estagio-mes")?.addEventListener("change", renderizarMetasEstagio);
       $("estagio-unidade")?.addEventListener("change", renderizarMetasEstagio);
+      memoriaFiltrosEstagio = lembrarFiltros("metas-estagio", ["estagio-unidade"]);
       $("metas-estagio-atualizar")?.addEventListener("click", carregarMetasEstagio);
       $("estagio-exportar")?.addEventListener("click", exportarMetasEstagio);
       carregarMetasEstagio();
@@ -6691,6 +7057,7 @@
           unSel.replaceChildren(new Option("Todas as unidades",""));
           unidades.forEach(u=>unSel.add(new Option(u,u)));
           unSel.value=unidades.includes(unAnterior)?unAnterior:"";
+          if(!estagioFiltrosRestaurados){estagioFiltrosRestaurados=true;memoriaFiltrosEstagio?.restaurar();}
         }
         renderizarMetasEstagio();
         estagioMensagem(metasEstagioRegistros.length
@@ -6865,10 +7232,15 @@
     function exportarMetasEstagio() {
       const mes=$("estagio-mes")?.value||"", unidade=$("estagio-unidade")?.value||"";
       const rows=metasEstagioRegistros.filter(r=>String(r.data||"").slice(0,7)===mes&&(!unidade||String(r.unidade||"").trim()===unidade));
-      const cols=["unidade","data","faturado","meta_faturamento","numero_jovens","meta_numero_jovens","ticket_medio"];
-      const csv=[cols.join(";"),...rows.map(r=>cols.map(k=>`"${String(r[k]??"").replace(/"/g,'""')}"`).join(";"))].join("\r\n");
-      const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8;"});
-      const url=URL.createObjectURL(blob), a=document.createElement("a");a.href=url;a.download=`metas-estagio-${mes||"dados"}.csv`;a.click();URL.revokeObjectURL(url);
+      const pctDe=(a,b)=>Number(b)>0?Number(a||0)/Number(b):null;
+      baixarExcel(`metas-estagio-${mes||"dados"}.xlsx`,[{
+        nome:"Metas Estágio",
+        titulo:`Metas Estágio — ${mes||"todos os meses"}${unidade?` · ${unidade}`:""}`,
+        colunas:[{titulo:"Unidade"},{titulo:"Data do registro",tipo:"data"},{titulo:"Faturado",tipo:"moeda"},{titulo:"Meta faturamento",tipo:"moeda"},{titulo:"% faturamento",tipo:"pct"},
+          {titulo:"Jovens",tipo:"inteiro"},{titulo:"Meta jovens",tipo:"inteiro"},{titulo:"% jovens",tipo:"pct"},{titulo:"Ticket médio",tipo:"moeda"}],
+        linhas:rows.map(r=>[r.unidade,String(r.data||"").slice(0,10),r.faturado,r.meta_faturamento,pctDe(r.faturado,r.meta_faturamento),
+          r.numero_jovens,r.meta_numero_jovens,pctDe(r.numero_jovens,r.meta_numero_jovens),r.ticket_medio])
+      }]);
     }
 
     // ==================================================
@@ -7037,13 +7409,11 @@
         });
       }
 
-      function renderizarMetas(lista) {
-        const corpo = el("cc-metas-corpo");
-        if (!corpo) return;
-        const total = el("cc-metas-total"), aviso = el("cc-metas-aviso");
-
+      // Agrupa jovens ativos e faturamento por consultor (e subsede) num mês e
+      // compara com a meta da regional. Usado pela tabela, ranking, Excel e PDF.
+      function calcularMetasConsultores(lista, periodoForcado) {
         // Com "Todos os períodos", considera só o mês mais recente para não somar meses.
-        const periodo = periodoSelecionado() ||
+        const periodo = periodoForcado || periodoSelecionado() ||
           [...new Set(lista.map(r => periodoKey(r.periodo_referencia)).filter(Boolean))].sort().at(-1) || "";
         const doPeriodo = periodo ? lista.filter(r => periodoKey(r.periodo_referencia) === periodo) : lista;
 
@@ -7073,6 +7443,14 @@
         const somaMj = [...metasUsadas.values()].reduce((s, m) => s + m.mj, 0);
         const somaMf = [...metasUsadas.values()].reduce((s, m) => s + m.mf, 0);
         const ptj = pctMeta(somaAtivos, somaMj), ptf = pctMeta(somaFat, somaMf);
+        return { periodo, linhas, metasUsadas, comMeta, somaAtivos, somaFat, somaMj, somaMf, ptj, ptf };
+      }
+
+      function renderizarMetas(lista) {
+        const corpo = el("cc-metas-corpo");
+        if (!corpo) return;
+        const total = el("cc-metas-total"), aviso = el("cc-metas-aviso");
+        const { periodo, linhas, metasUsadas, comMeta, somaAtivos, somaFat, somaMj, somaMf, ptj, ptf } = calcularMetasConsultores(lista);
 
         const consultorSel = el("cc-filtro-consultor")?.value || "";
         const subsedeSel = el("cc-filtro-subsede")?.value || "";
@@ -7117,6 +7495,119 @@
                 : "";
         }
       }
+      // ------------------------------------------------------------------
+      // RANKING DE CONSULTORES — posição no mês, comparação com o mês anterior
+      // ------------------------------------------------------------------
+      function mesesDisponiveis(lista) {
+        return [...new Set(lista.map(r => periodoKey(r.periodo_referencia)).filter(Boolean))].sort();
+      }
+
+      function ordenarRanking(linhas, criterio) {
+        const chave = l => criterio === "faturamento" ? (l.pf ?? -1) : (l.pj ?? -1);
+        const bruto = l => criterio === "faturamento" ? l.faturamento : l.ativos;
+        return [...linhas].sort((a, b) => chave(b) - chave(a) || bruto(b) - bruto(a) || a.consultor.localeCompare(b.consultor, "pt-BR"));
+      }
+
+      function calcularRanking(_lista, criterio = el("cc-ranking-criterio")?.value || "jovens") {
+        const historico = filtros({ incluirPeriodo: false });
+        const meses = mesesDisponiveis(historico);
+        const periodo = periodoSelecionado() || meses.at(-1) || "";
+        const anterior = meses.filter(m => m < periodo).at(-1) || "";
+        const atual = ordenarRanking(calcularMetasConsultores(historico, periodo).linhas.filter(l => l.consultor !== "Sem consultor"), criterio);
+        const antes = anterior ? ordenarRanking(calcularMetasConsultores(historico, anterior).linhas.filter(l => l.consultor !== "Sem consultor"), criterio) : [];
+        const chaveL = l => `${l.consultor}|${l.chave}`;
+        const mapaAntes = new Map(antes.map((l, i) => [chaveL(l), { ...l, posicao: i + 1 }]));
+        const itens = atual.map((l, i) => {
+          const a = mapaAntes.get(chaveL(l));
+          const pctAtual = criterio === "faturamento" ? l.pf : l.pj;
+          const pctAntes = a ? (criterio === "faturamento" ? a.pf : a.pj) : null;
+          return {
+            ...l, posicao: i + 1, posicaoAnterior: a?.posicao ?? null,
+            varAtivos: a ? l.ativos - a.ativos : null,
+            varFat: a ? l.faturamento - a.faturamento : null,
+            varPct: a && pctAtual != null && pctAntes != null ? pctAtual - pctAntes : null,
+            subiu: a ? a.posicao - (i + 1) : null
+          };
+        });
+        const caiu = itens.filter(x => (criterio === "faturamento" ? x.varFat : x.varAtivos) < 0)
+          .sort((a, b) => (criterio === "faturamento" ? a.varFat - b.varFat : a.varAtivos - b.varAtivos));
+        return { periodo, anterior, itens, caiu, criterio };
+      }
+
+      function renderizarRanking() {
+        const corpo = el("cc-ranking-corpo");
+        if (!corpo) return;
+        const { periodo, anterior, itens, caiu, criterio } = calcularRanking();
+        const fat = criterio === "faturamento";
+        el("cc-ranking-referencia").textContent = periodo
+          ? `${periodoLabel(periodo)}${anterior ? ` comparado com ${periodoLabel(anterior)}` : " (sem mês anterior para comparar)"} · ordem pelo % da meta de ${fat ? "faturamento" : "jovens"} da regional`
+          : "Sem período disponível.";
+        const sinal = (v, formato) => v == null ? '<small class="cc-var">—</small>'
+          : `<small class="cc-var ${v > 0 ? "cc-var-sobe" : v < 0 ? "cc-var-cai" : ""}">${v > 0 ? "+" : ""}${formato(v)}</small>`;
+        const movimento = x => x.posicaoAnterior == null ? '<span class="cc-mov cc-mov-novo" title="Não estava no ranking do mês anterior">novo</span>'
+          : x.subiu > 0 ? `<span class="cc-mov cc-mov-sobe" title="Subiu ${x.subiu} posição(ões)">▲ ${x.subiu}</span>`
+          : x.subiu < 0 ? `<span class="cc-mov cc-mov-cai" title="Caiu ${-x.subiu} posição(ões)">▼ ${-x.subiu}</span>`
+          : '<span class="cc-mov" title="Mesma posição">=</span>';
+        const medalha = p => p === 1 ? "🥇" : p === 2 ? "🥈" : p === 3 ? "🥉" : `${p}º`;
+        const pp = v => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} p.p.`;
+        corpo.innerHTML = itens.length ? itens.map(x => {
+          const caiuAgora = (fat ? x.varFat : x.varAtivos) < 0;
+          return `<tr class="${caiuAgora ? "cc-ranking-caiu" : ""}">
+            <td class="cc-ranking-pos">${medalha(x.posicao)}</td><td>${movimento(x)}</td>
+            <td><strong>${escape(x.consultor)}</strong><small>${escape(x.subsede)}</small></td>
+            <td>${inteiro(x.ativos)}${sinal(x.varAtivos, inteiro)}</td>
+            <td class="${pctClasse(x.pj)}">${pctTexto(x.pj)}${!fat ? sinal(x.varPct, pp) : ""}</td>
+            <td>${moeda(x.faturamento)}${sinal(x.varFat, moeda)}</td>
+            <td class="${pctClasse(x.pf)}">${pctTexto(x.pf)}${fat ? sinal(x.varPct, pp) : ""}</td>
+          </tr>`;
+        }).join("") : '<tr><td colspan="7">Nenhum consultor para os filtros selecionados.</td></tr>';
+        const alerta = el("cc-ranking-alerta");
+        if (alerta) {
+          alerta.hidden = !caiu.length;
+          alerta.innerHTML = caiu.length
+            ? `<strong>${caiu.length} consultor(es) com queda de ${fat ? "faturamento" : "jovens ativos"} em relação ao mês anterior:</strong> ` +
+              caiu.slice(0, 8).map(x => `${escape(x.consultor)} (${fat ? moeda(x.varFat) : inteiro(x.varAtivos)})`).join(", ") + (caiu.length > 8 ? "…" : "")
+            : "";
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // EVOLUÇÃO DA META MÊS A MÊS (jovens e faturamento sobre a meta)
+      // ------------------------------------------------------------------
+      function evolucaoMetaMensal() {
+        const historico = filtros({ incluirPeriodo: false });
+        return mesesDisponiveis(historico).map(mes => {
+          const r = calcularMetasConsultores(historico, mes);
+          return { mes, ptj: r.ptj, ptf: r.ptf, ativos: r.somaAtivos, mj: r.somaMj, fat: r.somaFat, mf: r.somaMf };
+        });
+      }
+
+      function graficoEvolucaoMeta() {
+        if (!window.Chart || !el("cc-grafico-meta-mensal")) return;
+        const serie = evolucaoMetaMensal();
+        const labels = serie.map(x => periodoLabel(x.mes));
+        const arred = v => v == null ? null : Math.round(v * 10) / 10;
+        grafico("cc-grafico-meta-mensal", {
+          type: "line",
+          data: { labels, datasets: [
+            { label: "Jovens ativos sobre a meta (%)", data: serie.map(x => arred(x.ptj)), borderColor: "#245b91", backgroundColor: "#245b9122", tension: .28, pointRadius: 4, spanGaps: true },
+            { label: "Faturamento sobre a meta (%)", data: serie.map(x => arred(x.ptf)), borderColor: "#16835b", backgroundColor: "#16835b22", tension: .28, pointRadius: 4, spanGaps: true },
+            { label: "Meta (100%)", data: serie.map(() => 100), borderColor: "#c2413b", borderDash: [6, 5], borderWidth: 1.5, pointRadius: 0, datalabels: { display: false } }
+          ] },
+          options: { responsive: true, maintainAspectRatio: false, animation: false,
+            plugins: { legend: { display: true, position: "bottom" },
+              tooltip: { callbacks: { label: ctx => {
+                if (ctx.datasetIndex === 2) return "Meta: 100%";
+                const x = serie[ctx.dataIndex];
+                return ctx.datasetIndex === 0
+                  ? `Jovens: ${pctTexto(x.ptj)} · ${inteiro(x.ativos)} de ${inteiro(x.mj)}`
+                  : `Faturamento: ${pctTexto(x.ptf)} · ${moeda(x.fat)} de ${moeda(x.mf)}`;
+              } } },
+              datalabels: { display: ctx => ctx.dataset.data[ctx.dataIndex] != null, align: "top", anchor: "end", color: "#34445b", font: { weight: "600", size: 10 }, formatter: v => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%` } },
+            scales: { y: { beginAtZero: true, grace: "12%", ticks: { callback: v => `${v}%` } }, x: { ticks: { maxRotation: 0, autoSkip: false } } } }
+        });
+      }
+
       const pctLabel = p => p == null ? "Sem histórico para comparar" : `${p > 0 ? "+" : ""}${p.toLocaleString("pt-BR",{maximumFractionDigits:1,minimumFractionDigits:1})}% vs. mês anterior`;
 
       async function buscarTodos() {
@@ -7235,11 +7726,16 @@
         });
       }
 
+      // O período não é lembrado: a Carteira sempre abre no mês mais recente.
+      const FILTROS_CARTEIRA = ["cc-filtro-consultor","cc-filtro-subsede","cc-filtro-cidade","cc-filtro-status","cc-filtro-cartao-futuro","cc-filtro-empresa","cc-ranking-criterio"];
+      let memoriaFiltros = null, filtrosRestaurados = false;
       function montarFiltros() {
         preencherSelect("cc-filtro-periodo", dados.map(r=>r.periodo_referencia), "Todos os períodos", true);
         preencherSelect("cc-filtro-consultor", dados.map(r=>r.consultor), "Todos os consultores");
         preencherSelect("cc-filtro-subsede", dados.map(r=>r.subsede), "Todas as subsedes");
         preencherSelect("cc-filtro-cidade", dados.map(r=>r.cidade), "Todas as cidades");
+        if (!memoriaFiltros) memoriaFiltros = lembrarFiltros("carteira", FILTROS_CARTEIRA);
+        if (!filtrosRestaurados) { filtrosRestaurados = true; memoriaFiltros.restaurar(); }
         const existentes = new Set(listaCnpjsDisponiveis().map(item=>item.cnpj));
         [...cnpjsSelecionados].forEach(cnpj=>{ if(!existentes.has(cnpj)) cnpjsSelecionados.delete(cnpj); });
         renderizarSeletorCnpj();
@@ -7440,7 +7936,30 @@
         if(el("cc-anterior")) el("cc-anterior").disabled=p<=1;
         if(el("cc-proxima")) el("cc-proxima").disabled=p>=totalPaginas;
       }
-      function renderizar() { const lista=filtros(); atualizarKpis(lista); renderizarMetas(lista); atualizarGraficos(lista); if(el("cc-pagina"))el("cc-pagina").value="1"; atualizarTabela(lista); }
+      // Excel com três abas: metas por consultor, ranking e os contratos filtrados.
+      function exportarExcel() {
+        const lista=filtros();
+        const r=calcularMetasConsultores(lista);
+        const filtro=[el("cc-filtro-consultor")?.value, el("cc-filtro-subsede")?.value, el("cc-filtro-cidade")?.value].filter(Boolean).join(" · ") || "Todos";
+        const rotuloPeriodo=r.periodo?periodoLabel(r.periodo):"todos os períodos";
+        const fr=p=>p==null?null:p/100;
+        const rank=calcularRanking(lista);
+        baixarExcel(`carteira-consultores-${r.periodo||dataArquivo()}.xlsx`,[
+          { nome:"Metas por consultor", titulo:`Carteira dos Consultores — ${rotuloPeriodo} · ${filtro}`,
+            colunas:[{titulo:"Consultor"},{titulo:"Subsede"},{titulo:"Meta usada (regional)"},{titulo:"Jovens ativos",tipo:"inteiro"},{titulo:"Meta de jovens",tipo:"inteiro"},{titulo:"% da meta (jovens)",tipo:"pct"},
+              {titulo:"Faturamento",tipo:"moeda"},{titulo:"Meta de faturamento",tipo:"moeda"},{titulo:"% da meta (faturamento)",tipo:"pct"}],
+            linhas:[...r.linhas.map(l=>[l.consultor,l.subsede,l.meta?.subsede||nomeRegional(l.subsede),l.ativos,l.meta?.mj??null,fr(l.pj),l.faturamento,l.meta?.mf??null,fr(l.pf)]),
+              ["Total do filtro","","",r.somaAtivos,r.somaMj||null,fr(r.ptj),r.somaFat,r.somaMf||null,fr(r.ptf)]] },
+          { nome:"Ranking", titulo:`Ranking de consultores — ${rotuloPeriodo}${rank.anterior?` comparado com ${periodoLabel(rank.anterior)}`:""} · ordem pelo % da meta de ${rank.criterio==="faturamento"?"faturamento":"jovens"}`,
+            colunas:[{titulo:"Posição",tipo:"inteiro"},{titulo:"Consultor"},{titulo:"Subsede"},{titulo:"Jovens ativos",tipo:"inteiro"},{titulo:"Variação de jovens no mês",tipo:"inteiro"},
+              {titulo:"% da meta (jovens)",tipo:"pct"},{titulo:"Faturamento",tipo:"moeda"},{titulo:"Variação de faturamento no mês",tipo:"moeda"},{titulo:"Posição no mês anterior",tipo:"inteiro"}],
+            linhas:rank.itens.map(x=>[x.posicao,x.consultor,x.subsede,x.ativos,x.varAtivos,fr(x.pj),x.faturamento,x.varFat,x.posicaoAnterior]) },
+          { nome:"Contratos", titulo:`Contratos — ${inteiro(lista.length)} registro(s)`,
+            colunas:[{titulo:"Período"},{titulo:"Consultor"},{titulo:"Subsede"},{titulo:"Empresa"},{titulo:"CNPJ"},{titulo:"Aprendiz"},{titulo:"Cidade"},{titulo:"Tipo de contrato"},{titulo:"Cartão Futuro"},{titulo:"Situação"},{titulo:"Contribuição mensal",tipo:"moeda"}],
+            linhas:lista.map(x=>[periodoKey(x.periodo_referencia),x.consultor,x.subsede,x.empresa,formatarCnpj(x.cnpj),x.aprendiz,x.cidade,x.tipo_contrato,classificarCartaoFuturo(x.cartao_futuro)==="com"?"Com Cartão Futuro":"Sem Cartão Futuro",ativo(x)?"Ativo":"Inativo",x.contribuicao_mensal]) }
+        ]);
+      }
+      function renderizar() { const lista=filtros(); atualizarKpis(lista); renderizarMetas(lista); renderizarRanking(); atualizarGraficos(lista); graficoEvolucaoMeta(); if(el("cc-pagina"))el("cc-pagina").value="1"; atualizarTabela(lista); }
       function mensagem(texto,tipo="info"){const m=el("cc-mensagem");if(m){m.textContent=texto;m.dataset.tipo=tipo;}}
       async function carregar() {
         if(carregando) return; carregando=true; const botao=el("cc-atualizar"); if(botao)botao.disabled=true; mensagem("Carregando contratos do Supabase…");
@@ -7474,22 +7993,17 @@
         el("cc-limpar")?.addEventListener("click",()=>{
           ["cc-filtro-consultor","cc-filtro-subsede","cc-filtro-cidade","cc-filtro-status","cc-filtro-cartao-futuro","cc-filtro-empresa","cc-busca","cc-cnpj-busca"].forEach(id=>{if(el(id))el(id).value="";});
           cnpjsSelecionados.clear();
+          memoriaFiltros?.limpar();
           const sel=el("cc-filtro-periodo");
           if(sel){const vals=[...sel.options].map(o=>o.value).filter(Boolean);sel.value=vals.sort((a,b)=>periodoKey(a).localeCompare(periodoKey(b))).at(-1)||"";}
           renderizarSeletorCnpj(); renderizar();
         });
         el("cc-anterior")?.addEventListener("click",()=>{if(el("cc-pagina"))el("cc-pagina").value=String(Math.max(1,Number(el("cc-pagina").value)-1));atualizarTabela(filtros());});
         el("cc-proxima")?.addEventListener("click",()=>{if(el("cc-pagina"))el("cc-pagina").value=String((Number(el("cc-pagina").value)||1)+1);atualizarTabela(filtros());});
-        el("cc-exportar")?.addEventListener("click",()=>{
-          const lista=filtros();
-          const headers=["Período","Consultor","Subsede","Empresa","CNPJ","Aprendiz","Cidade","Tipo de contrato","Cartão Futuro","Ativo","Contribuição mensal"];
-          const escapar=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
-          const linhas=lista.map(r=>[periodoKey(r.periodo_referencia),r.consultor,r.subsede,r.empresa,formatarCnpj(r.cnpj),r.aprendiz,r.cidade,r.tipo_contrato,classificarCartaoFuturo(r.cartao_futuro)==="com"?"Com Cartão Futuro":"Sem Cartão Futuro",ativo(r)?"Ativo":"Inativo",r.contribuicao_mensal].map(escapar).join(";"));
-          const blob=new Blob(["\uFEFF"+[headers.join(";"),...linhas].join("\r\n")],{type:"text/csv;charset=utf-8;"});
-          const url=URL.createObjectURL(blob),a=document.createElement("a");
-          a.href=url;a.download="carteira-consultores.csv";a.click();
-          setTimeout(()=>URL.revokeObjectURL(url),1000);
-        });
+        el("cc-exportar")?.addEventListener("click",exportarExcel);
+        el("cc-metas-exportar")?.addEventListener("click",exportarExcel);
+        el("cc-ranking-exportar")?.addEventListener("click",exportarExcel);
+        el("cc-ranking-criterio")?.addEventListener("change",renderizarRanking);
       }
       // Chamado pelo portal somente quando o usuário tem acesso ao módulo.
       // A visibilidade da seção é decidida em aplicarAcessoVagasAprendiz().
@@ -7497,891 +8011,4 @@
         if(!(window.sb||sb))return;
         if(!inicializado){configurarEventos();inicializado=true;carregar();}
       };
-    })();
-
-    // ==================================================
-    // GERAÇÃO DE LEADS — empresas com cota de Jovem Aprendiz
-    // Tabelas: leads, consultores, municipio_subsede (ver leads.sql)
-    // Integração: Edge Function "leads-pipedrive"
-    // Quem vê: admin; supervisor com o módulo "leads" (só as subsedes dele);
-    //          consultor ligado a um login (só os leads dele, leitura).
-    // ==================================================
-    (() => {
-      const el = id => document.getElementById(id);
-      const POR_PAGINA = 50;
-      const LOTE_PIPEDRIVE = 20;
-      const STATUS = {
-        novo: "Novo", ja_cliente: "Já é cliente", ja_no_pipedrive: "Já no Pipedrive",
-        enviado: "Enviado", descartado: "Descartado", erro: "Erro"
-      };
-      let leads = [], consultores = [], municipios = new Map();
-      let inicializado = false, modo = "", pagina = 1, carregando = false;
-      const selecionados = new Set();
-      let previa = null;
-
-      const ehAdmin = () => currentProfile?.role === "admin";
-      const ehSupervisorLeads = () => currentProfile?.role === "supervisor" && moduloPermitido("leads");
-      const podeGerenciar = () => modo === "admin" || modo === "supervisor";
-      const soNumeros = v => String(v ?? "").replace(/\D/g, "");
-      const cnpjFmt = v => {
-        const d = soNumeros(v);
-        return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : String(v ?? "");
-      };
-      const num = v => Number(v || 0).toLocaleString("pt-BR");
-      const chaveMunicipio = (m, uf) => `${normalize(m)}|${String(uf || "").trim().toUpperCase()}`;
-      const nomeConsultor = id => consultores.find(c => c.id === id)?.nome || "";
-
-      function mensagem(texto, tipo = "info") {
-        const m = el("leads-mensagem");
-        if (!m) return;
-        m.textContent = texto;
-        m.dataset.tipo = tipo;
-      }
-
-      // ------------------------------------------------ acesso
-      async function configurarAcessoLeads() {
-        const section = el("leads-section"), nav = el("leads-nav-link");
-        if (!section || !nav) return;
-        modo = ehAdmin() ? "admin" : ehSupervisorLeads() ? "supervisor" : "";
-        if (!modo && currentUser) {
-          // Consultor com login ligado ao cadastro: vê só os próprios leads.
-          const { data } = await sb.from("consultores").select("id").eq("user_id", currentUser.id).limit(1);
-          if (data?.length) modo = "consultor";
-        }
-        section.hidden = !modo;
-        nav.hidden = !modo;
-        if (!modo) return;
-        if (el("leads-importar-label")) el("leads-importar-label").hidden = !podeGerenciar();
-        if (el("leads-econodata-abrir")) el("leads-econodata-abrir").hidden = !podeGerenciar();
-        if (el("leads-acoes")) el("leads-acoes").hidden = !podeGerenciar();
-        if (el("leads-consultores-painel")) el("leads-consultores-painel").hidden = modo !== "admin";
-        if (modo === "consultor" && el("leads-descricao")) {
-          el("leads-descricao").textContent = "Empresas distribuídas para você. Elas também já estão no seu Pipedrive depois de enviadas.";
-        }
-        if (!inicializado) {
-          inicializado = true;
-          configurarEventos();
-          carregar();
-        }
-      }
-      window.configurarAcessoLeads = configurarAcessoLeads;
-
-      // ------------------------------------------------ carga
-      async function lerTudo(tabela, colunas, ordem) {
-        const todos = [];
-        for (let inicio = 0; ; inicio += 1000) {
-          let q = sb.from(tabela).select(colunas).range(inicio, inicio + 999);
-          if (ordem) q = q.order(ordem, { ascending: false });
-          const { data, error } = await q;
-          if (error) throw error;
-          todos.push(...(data || []));
-          if (!data || data.length < 1000) break;
-        }
-        return todos;
-      }
-
-      async function carregar(manterMensagem = false) {
-        if (carregando) return;
-        carregando = true;
-        if (!manterMensagem) mensagem("Carregando leads…");
-        try {
-          const [c, m, l] = await Promise.all([
-            lerTudo("consultores", "*", null),
-            lerTudo("municipio_subsede", "municipio, uf, subsede", null),
-            lerTudo("leads", "*", "created_at")
-          ]);
-          consultores = c.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
-          municipios = new Map(m.map(r => [chaveMunicipio(r.municipio, r.uf), subsedePadrao(r.subsede)]));
-          leads = l;
-          [...selecionados].forEach(id => { if (!leads.some(x => x.id === id)) selecionados.delete(id); });
-          montarFiltros();
-          renderizar();
-          if (modo === "admin") renderizarConsultores();
-          resumoInicioLeads();
-          if (!manterMensagem) mensagem(`${num(leads.length)} leads carregados.`, "success");
-        } catch (error) {
-          console.error("Leads:", error);
-          const texto = /relation .*leads|does not exist|schema cache/i.test(error?.message || "")
-            ? "As tabelas de leads ainda não existem. Rode o arquivo leads.sql no SQL Editor do Supabase."
-            : friendlyError(error);
-          mensagem(texto, "error");
-        } finally {
-          carregando = false;
-        }
-      }
-
-      function resumoInicioLeads() {
-        const novos = leads.filter(l => l.status === "novo");
-        const erros = leads.filter(l => l.status === "erro").length;
-        const semConsultor = novos.filter(l => !l.consultor_id).length;
-        const alertas = [];
-        if (erros) alertas.push({ nivel: "medio", alvo: "#leads-section", texto: `${erros} lead(s) com erro no envio ao Pipedrive` });
-        if (semConsultor && podeGerenciar()) alertas.push({ nivel: "medio", alvo: "#leads-section", texto: `${semConsultor} lead(s) novo(s) sem consultor definido` });
-        atualizarResumoInicio("leads", {
-          cards: [{
-            titulo: modo === "consultor" ? "Meus leads novos" : "Leads novos para enviar", valor: novos.length,
-            detalhe: `${num(novos.reduce((s, l) => s + (l.cota_estimada || 0), 0))} vagas de aprendiz estimadas`,
-            alvo: "#leads-section", tom: novos.length ? "atencao" : ""
-          }],
-          alertas
-        });
-      }
-
-      // ------------------------------------------------ filtros e lista
-      function preencherSelect(id, valores, rotuloTodos) {
-        const select = el(id);
-        if (!select) return;
-        const atual = select.value;
-        select.replaceChildren(new Option(rotuloTodos, ""));
-        valores.forEach(([valor, rotulo]) => select.add(new Option(rotulo, valor)));
-        if ([...select.options].some(o => o.value === atual)) select.value = atual;
-      }
-
-      function montarFiltros() {
-        const subsedes = [...new Set([...leads.map(l => l.subsede), ...consultores.map(c => c.subsede)].filter(Boolean))]
-          .sort((a, b) => a.localeCompare(b, "pt-BR"));
-        preencherSelect("leads-filtro-subsede", [...subsedes.map(s => [s, s]), ["__sem__", "Sem subsede"]], "Todas as subsedes");
-        preencherSelect("leads-filtro-consultor", [...consultores.map(c => [c.id, c.nome]), ["__sem__", "Sem consultor"]], "Todos os consultores");
-      }
-
-      function filtrados() {
-        const status = el("leads-filtro-status")?.value ?? "abertos";
-        const subsede = el("leads-filtro-subsede")?.value || "";
-        const consultor = el("leads-filtro-consultor")?.value || "";
-        const busca = normalize(el("leads-busca")?.value || "");
-        const buscaCnpj = soNumeros(busca);
-        return leads.filter(l =>
-          (status === "" || (status === "abertos" ? ["novo", "erro"].includes(l.status)
-            : status === "parados" ? estaParada(l) : l.status === status)) &&
-          (!subsede || (subsede === "__sem__" ? !l.subsede : l.subsede === subsede)) &&
-          (!consultor || (consultor === "__sem__" ? !l.consultor_id : l.consultor_id === consultor)) &&
-          (!busca || normalize([l.razao_social, l.nome_fantasia, l.municipio, l.contato_nome, l.email].join(" ")).includes(busca) ||
-            (buscaCnpj.length >= 4 && l.cnpj.includes(buscaCnpj)))
-        ).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || String(a.razao_social).localeCompare(String(b.razao_social), "pt-BR"));
-      }
-
-      // Quem é o dono da empresa no Pipedrive: mostra o consultor do portal
-      // (com a subsede) quando o usuário do Pipedrive é de um consultor cadastrado.
-      const TIPOS_ATIVIDADE = { call: "Ligação", meeting: "Reunião", email: "E-mail", task: "Tarefa", deadline: "Prazo", lunch: "Almoço" };
-      const DIAS_PARADA = 90;
-
-      function textoAtividade(a) {
-        if (!a) return "";
-        const data = a.data ? a.data.split("-").reverse().join("/") : "sem data";
-        const tipo = TIPOS_ATIVIDADE[a.tipo] || a.tipo || "Atividade";
-        return `${tipo} · ${data}${a.assunto ? ` · “${a.assunto}”` : ""}${a.responsavel ? ` (${a.responsavel})` : ""}`;
-      }
-
-      function diasDesde(dataIso) {
-        if (!dataIso) return null;
-        const d = new Date(`${dataIso}T12:00:00`);
-        return Number.isNaN(d.getTime()) ? null : Math.floor((Date.now() - d.getTime()) / 864e5);
-      }
-
-      function estaParada(l) {
-        if (l.status !== "ja_no_pipedrive" || !l.pipedrive_info || l.pipedrive_info.proxima) return false;
-        const dias = diasDesde(l.pipedrive_info.ultima?.data);
-        return dias == null || dias > DIAS_PARADA;
-      }
-
-      // Dono da empresa no Pipedrive (mostrado como o consultor do portal, com a
-      // subsede, quando o usuário do Pipedrive é de um consultor cadastrado),
-      // última atividade feita e próxima agendada.
-      function donoPipedrive(l) {
-        if (!l.pipedrive_dono_id && !l.pipedrive_dono_nome && !l.pipedrive_info) return "";
-        const c = consultores.find(x => Number(x.pipedrive_user_id) === Number(l.pipedrive_dono_id));
-        const nome = c ? c.nome : (l.pipedrive_dono_nome || (l.pipedrive_dono_id ? `usuário ${l.pipedrive_dono_id}` : ""));
-        const partes = [];
-        if (nome) {
-          partes.push(`<small class="leads-dono">Dono no Pipedrive: <strong>${escaparHTML(nome)}</strong>${c ? " · " + escaparHTML(c.subsede) : ""}${c && c.id === l.consultor_id ? " (o mesmo consultor)" : ""}</small>`);
-        }
-        const info = l.pipedrive_info || {};
-        if (l.status === "ja_no_pipedrive") {
-          const dias = diasDesde(info.ultima?.data);
-          partes.push(info.ultima
-            ? `<small class="leads-atividade">Última atividade: ${escaparHTML(textoAtividade(info.ultima))}${dias != null ? ` · há ${dias} dia(s)` : ""}</small>`
-            : '<small class="leads-atividade">Nenhuma atividade concluída no Pipedrive</small>');
-          if (info.proxima) partes.push(`<small class="leads-atividade">Próxima: ${escaparHTML(textoAtividade(info.proxima))}</small>`);
-          if (!info.proxima && (dias == null || dias > DIAS_PARADA) && l.pipedrive_info) {
-            partes.push(`<small class="leads-parada">Parada${dias != null ? ` há ${dias} dias` : ""}: pode ser reabordada</small>`);
-          }
-        }
-        return partes.join("");
-      }
-
-      function seloStatus(l) {
-        const titulo = escaparHTML(l.erro || l.motivo || "");
-        return `<span class="leads-status leads-status-${escaparHTML(l.status)}" title="${titulo}">${escaparHTML(STATUS[l.status] || l.status)}</span>` +
-          (l.status === "erro" && l.erro ? `<small class="leads-erro">${escaparHTML(l.erro)}</small>` : "") +
-          (l.status === "descartado" && l.motivo ? `<small>${escaparHTML(l.motivo)}</small>` : "") +
-          (["ja_no_pipedrive", "enviado"].includes(l.status) ? donoPipedrive(l) : "");
-      }
-
-      function seletorConsultor(l) {
-        const daSubsede = consultores.filter(c => c.ativo && (!l.subsede || c.subsede === l.subsede));
-        const opcoes = daSubsede.some(c => c.id === l.consultor_id) || !l.consultor_id
-          ? daSubsede
-          : [...daSubsede, ...consultores.filter(c => c.id === l.consultor_id)];
-        if (!podeGerenciar() || l.status === "enviado") return escaparHTML(nomeConsultor(l.consultor_id) || "—");
-        return `<select class="leads-select-consultor" data-lead="${l.id}"><option value="">— sem consultor —</option>${
-          opcoes.map(c => `<option value="${c.id}" ${c.id === l.consultor_id ? "selected" : ""}>${escaparHTML(c.nome)}</option>`).join("")
-        }</select>`;
-      }
-
-      function renderizar() {
-        const lista = filtrados();
-        const novos = leads.filter(l => l.status === "novo");
-        const mesAtual = new Date().toISOString().slice(0, 7);
-        el("leads-kpi-novos").textContent = num(novos.length);
-        el("leads-kpi-cota").textContent = num(novos.reduce((s, l) => s + (l.cota_estimada || 0), 0));
-        el("leads-kpi-enviados").textContent = num(leads.filter(l => l.status === "enviado").length);
-        el("leads-kpi-enviados-mes").textContent = `${num(leads.filter(l => l.status === "enviado" && String(l.enviado_em || "").startsWith(mesAtual)).length)} neste mês`;
-        el("leads-kpi-existentes").textContent = num(leads.filter(l => ["ja_cliente", "ja_no_pipedrive"].includes(l.status)).length);
-
-        const totalPaginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
-        pagina = Math.min(Math.max(1, pagina), totalPaginas);
-        const inicio = (pagina - 1) * POR_PAGINA;
-        const paginaLeads = lista.slice(inicio, inicio + POR_PAGINA);
-        const corpo = el("leads-corpo");
-        corpo.innerHTML = paginaLeads.length ? paginaLeads.map(l => `
-          <tr class="${selecionados.has(l.id) ? "is-selecionado" : ""}">
-            <td class="leads-col-check">${podeGerenciar() ? `<input type="checkbox" class="leads-check" data-lead="${l.id}" ${selecionados.has(l.id) ? "checked" : ""} aria-label="Selecionar">` : ""}</td>
-            <td><strong>${escaparHTML(l.nome_fantasia || l.razao_social || "—")}</strong><small>${escaparHTML(cnpjFmt(l.cnpj))}${l.nome_fantasia && l.razao_social ? " · " + escaparHTML(l.razao_social) : ""}</small>${l.cnae ? `<small>${escaparHTML(l.cnae)}</small>` : ""}</td>
-            <td>${escaparHTML(l.municipio || "—")}${l.uf ? " / " + escaparHTML(l.uf) : ""}</td>
-            <td>${escaparHTML(l.subsede || "Sem subsede")}</td>
-            <td>${seletorConsultor(l)}</td>
-            <td>${l.funcionarios != null ? num(l.funcionarios) : "—"}</td>
-            <td><strong>${l.cota_estimada != null ? num(l.cota_estimada) : "—"}</strong></td>
-            <td><span class="leads-score ${l.score >= 70 ? "alto" : l.score >= 40 ? "medio" : "baixo"}">${l.score ?? "—"}</span></td>
-            <td>${l.contato_nome ? escaparHTML(l.contato_nome) : '<span class="leads-sem-rh">Sem contato de RH</span>'}${l.contato_cargo ? `<small>${escaparHTML(l.contato_cargo)}</small>` : ""}${l.email ? `<small>${escaparHTML(l.email)}</small>` : ""}${l.telefone ? `<small>${escaparHTML(l.telefone)}</small>` : ""}</td>
-            <td>${seloStatus(l)}</td>
-          </tr>`).join("") : `<tr><td colspan="10">${leads.length ? "Nenhum lead para os filtros selecionados." : "Nenhum lead ainda. Importe a planilha do Econodata para começar."}</td></tr>`;
-
-        el("leads-paginacao-info").textContent = lista.length
-          ? `Exibindo ${num(inicio + 1)}–${num(Math.min(inicio + POR_PAGINA, lista.length))} de ${num(lista.length)} · Página ${pagina} de ${totalPaginas}` : "";
-        el("leads-anterior").disabled = pagina <= 1;
-        el("leads-proxima").disabled = pagina >= totalPaginas;
-        const marcarPagina = el("leads-marcar-pagina");
-        if (marcarPagina) {
-          marcarPagina.hidden = !podeGerenciar();
-          marcarPagina.checked = paginaLeads.length > 0 && paginaLeads.every(l => selecionados.has(l.id));
-        }
-        atualizarSelecao();
-      }
-
-      function atualizarSelecao() {
-        const escolhidos = leads.filter(l => selecionados.has(l.id));
-        const info = el("leads-selecao-info");
-        if (info) {
-          info.textContent = escolhidos.length
-            ? `${num(escolhidos.length)} selecionado(s) · ${num(escolhidos.reduce((s, l) => s + (l.cota_estimada || 0), 0))} vagas estimadas`
-            : "Nenhum lead selecionado";
-        }
-        ["leads-conferir", "leads-enviar", "leads-descartar", "leads-reabrir"].forEach(id => { if (el(id)) el(id).disabled = !escolhidos.length; });
-      }
-
-      // ------------------------------------------------ ações
-      async function registrar(ids, acao, detalhe) {
-        const linhas = ids.map(lead_id => ({ lead_id, acao, detalhe, usuario: currentUser.id }));
-        await sb.from("leads_log").insert(linhas);
-      }
-
-      async function chamarPipedrive(acao, idsAuto = null) {
-        const ids = idsAuto || [...selecionados];
-        if (!ids.length) return;
-        if (acao === "enviar") {
-          const enviaveis = leads.filter(l => selecionados.has(l.id) && ["novo", "erro"].includes(l.status));
-          const semConsultor = enviaveis.filter(l => !l.consultor_id).length;
-          if (!enviaveis.length) { mensagem("Nenhum dos leads selecionados está como Novo ou com Erro.", "error"); return; }
-          const ok = window.confirm(`Enviar ${enviaveis.length} lead(s) ao Pipedrive?` +
-            (semConsultor ? `\n\n${semConsultor} estão sem consultor e vão ficar com erro.` : ""));
-          if (!ok) return;
-        }
-        const botao = el(acao === "enviar" ? "leads-enviar" : "leads-conferir");
-        const automatico = Boolean(idsAuto);
-        setLoading(botao, true, acao === "enviar" ? "Enviando…" : "Conferindo…");
-        const contagem = {};
-        try {
-          for (let i = 0; i < ids.length; i += LOTE_PIPEDRIVE) {
-            mensagem(`${acao === "enviar" ? "Enviando" : "Conferindo"} ${Math.min(i + LOTE_PIPEDRIVE, ids.length)} de ${ids.length}…`);
-            const { data, error } = await sb.functions.invoke("leads-pipedrive", {
-              body: { action: acao, ids: ids.slice(i, i + LOTE_PIPEDRIVE) }
-            });
-            if (error) {
-              let detalhe = error.message;
-              try { detalhe = (await error.context?.json())?.error || detalhe; } catch (_) { /* resposta sem JSON */ }
-              throw new Error(detalhe);
-            }
-            if (data?.error) throw new Error(data.error);
-            (data?.resultados || []).forEach(r => { contagem[r.resultado] = (contagem[r.resultado] || 0) + 1; });
-          }
-          const nomes = { enviado: "enviados", ja_no_pipedrive: "já estavam no Pipedrive (veja o dono na coluna Situação)", nao_encontrado: "não estão no Pipedrive (podem ser enviados)", erro: "com erro", ignorado: "ignorados" };
-          mensagem((automatico ? "Conferência automática no Pipedrive: " : "") +
-            (Object.entries(contagem).map(([k, v]) => `${v} ${nomes[k] || k}`).join(" · ") || "Concluído."), contagem.erro ? "error" : "success");
-          if (!automatico) selecionados.clear();
-        } catch (error) {
-          mensagem(/Failed to send|not found|404/i.test(error.message)
-            ? "A função leads-pipedrive ainda não foi publicada no Supabase. Veja o passo a passo da instalação."
-            : `Não foi possível concluir: ${error.message}`, "error");
-        } finally {
-          setLoading(botao, false);
-          await carregar(true);
-        }
-      }
-
-      async function mudarStatus(novo) {
-        const alvo = leads.filter(l => selecionados.has(l.id) && (novo === "descartado" ? l.status !== "enviado" : ["descartado", "erro", "ja_no_pipedrive", "ja_cliente"].includes(l.status)));
-        if (!alvo.length) { mensagem(novo === "descartado" ? "Leads enviados não podem ser descartados." : "Selecione leads descartados, com erro ou já existentes para reabrir.", "error"); return; }
-        const ids = alvo.map(l => l.id);
-        const { error } = await sb.from("leads").update({
-          status: novo, motivo: novo === "descartado" ? "Descartado manualmente" : null, erro: null
-        }).in("id", ids);
-        if (error) { mensagem(friendlyError(error), "error"); return; }
-        await registrar(ids, novo === "descartado" ? "descartado" : "reaberto", null);
-        selecionados.clear();
-        mensagem(`${ids.length} lead(s) ${novo === "descartado" ? "descartado(s)" : "reaberto(s)"}.`, "success");
-        await carregar(true);
-      }
-
-      async function trocarConsultor(leadId, consultorId) {
-        const { error } = await sb.from("leads").update({ consultor_id: consultorId || null }).eq("id", leadId);
-        if (error) { mensagem(friendlyError(error), "error"); return; }
-        const lead = leads.find(l => l.id === leadId);
-        if (lead) lead.consultor_id = consultorId || null;
-        await registrar([leadId], "consultor", nomeConsultor(consultorId) || "sem consultor");
-        mensagem(`Consultor atualizado: ${nomeConsultor(consultorId) || "sem consultor"}.`, "success");
-      }
-
-      // ------------------------------------------------ importação
-      const CAMPOS = {
-        cnpj: ["cnpj", "cnpjdaempresa"],
-        razao_social: ["razaosocial", "nomeempresarial", "razao", "empresa"],
-        nome_fantasia: ["nomefantasia", "fantasia"],
-        municipio: ["municipio", "cidade", "municipiodaempresa"],
-        uf: ["uf", "estado", "siglauf"],
-        funcionarios: ["numerodefuncionarios", "quantidadedefuncionarios", "funcionarios", "qtdfuncionarios", "faixadefuncionarios", "numerodeempregados", "empregados", "colaboradores"],
-        cnae: ["cnaeprincipal", "descricaocnaeprincipal", "cnae", "atividadeprincipal", "atividade", "segmento"],
-        simples: ["optantepelosimples", "opcaopelosimples", "simplesnacional", "simples", "regimetributario"],
-        porte: ["porte", "portedaempresa"],
-        contato_nome: ["nomedocontato", "contato", "decisor", "nomedecisor", "responsavel", "contatorh"],
-        contato_cargo: ["cargodocontato", "cargo", "cargodecisor"],
-        email: ["emaildocontato", "email", "emailcorporativo", "emails"],
-        telefone: ["telefonedocontato", "telefone", "telefones", "telefoneprincipal", "fone", "celular"]
-      };
-      const chaveCabecalho = v => normalize(v).replace(/[^a-z0-9]/g, "");
-
-      function mapearColunas(cabecalhos) {
-        const chaves = cabecalhos.map(chaveCabecalho);
-        const usados = new Set(), mapa = {};
-        Object.entries(CAMPOS).forEach(([campo, apelidos]) => {
-          let i = -1;
-          for (const a of apelidos) { i = chaves.findIndex((k, idx) => !usados.has(idx) && k === a); if (i >= 0) break; }
-          if (i < 0) for (const a of apelidos) { if (a.length < 5) continue; i = chaves.findIndex((k, idx) => !usados.has(idx) && k.includes(a)); if (i >= 0) break; }
-          if (i >= 0) { mapa[campo] = cabecalhos[i]; usados.add(i); }
-        });
-        return mapa;
-      }
-
-      function lerCsv(texto) {
-        texto = texto.replace(/^﻿/, "");
-        const primeira = texto.split(/\r?\n/)[0] || "";
-        const delim = [";", ",", "\t"].sort((a, b) => primeira.split(b).length - primeira.split(a).length)[0];
-        const linhas = []; let linha = [], campo = "", aspas = false;
-        for (let i = 0; i < texto.length; i++) {
-          const c = texto[i];
-          if (aspas) {
-            if (c === '"' && texto[i + 1] === '"') { campo += '"'; i++; }
-            else if (c === '"') aspas = false;
-            else campo += c;
-          } else if (c === '"') aspas = true;
-          else if (c === delim) { linha.push(campo); campo = ""; }
-          else if (c === "\n" || c === "\r") {
-            if (c === "\r" && texto[i + 1] === "\n") i++;
-            linha.push(campo); campo = "";
-            if (linha.some(v => v.trim() !== "")) linhas.push(linha);
-            linha = [];
-          } else campo += c;
-        }
-        linha.push(campo);
-        if (linha.some(v => v.trim() !== "")) linhas.push(linha);
-        const [cab = [], ...resto] = linhas;
-        const cabecalhos = cab.map(h => h.trim());
-        return { cabecalhos, linhas: resto.map(l => Object.fromEntries(cabecalhos.map((h, i) => [h, (l[i] ?? "").trim()]))) };
-      }
-
-      function carregarSheetJs() {
-        if (window.XLSX) return Promise.resolve(window.XLSX);
-        return new Promise((resolve, reject) => {
-          const s = document.createElement("script");
-          s.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
-          s.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error("Leitor de Excel indisponível."));
-          s.onerror = () => reject(new Error("Não foi possível carregar o leitor de Excel. Exporte a planilha como CSV."));
-          document.head.appendChild(s);
-        });
-      }
-
-      async function lerArquivo(arquivo) {
-        if (/\.xlsx?$/i.test(arquivo.name)) {
-          const XLSX = await carregarSheetJs();
-          const wb = XLSX.read(await arquivo.arrayBuffer(), { type: "array" });
-          const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
-          return { cabecalhos: Object.keys(linhas[0] || {}), linhas: linhas.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), String(v).trim()]))) };
-        }
-        const bytes = await arquivo.arrayBuffer();
-        let texto = new TextDecoder("utf-8").decode(bytes);
-        if (texto.includes(" ")) texto = new TextDecoder("windows-1252").decode(bytes); // CSV salvo pelo Excel em português
-        return lerCsv(texto);
-      }
-
-      function numeroFuncionarios(v) {
-        const numeros = String(v ?? "").match(/\d[\d.]*/g);
-        if (!numeros) return null;
-        const n = Number(numeros[0].replace(/\./g, ""));   // em faixas ("100 a 499") usa o menor valor
-        return Number.isFinite(n) ? n : null;
-      }
-
-      function ehSimples(simples, porte) {
-        const s = normalize(simples), p = normalize(porte);
-        return ["sim", "s", "optante", "true", "1", "simples nacional", "simples", "mei"].includes(s) ||
-          s.startsWith("optante") || /\bmei\b/.test(p);
-      }
-
-      function calcularScore(l) {
-        if (!l.cota_estimada) return 0;
-        let score = Math.min(60, l.cota_estimada * 3);
-        if (/\b(rh|recursos humanos|gente|pessoas|pessoal|dp|talent)/.test(normalize(l.contato_cargo))) score += 15;
-        else if (l.contato_nome) score += 8;
-        if (l.email) score += 10;
-        if (l.telefone) score += 5;
-        if (l.funcionarios != null) score += 10;
-        return Math.min(100, score);
-      }
-
-      async function cnpjsDaCarteira() {
-        try {
-          const linhas = await lerTudo("bi_carteira_consultores", "cnpj", null);
-          return new Set(linhas.map(r => soNumeros(r.cnpj)).filter(d => d.length === 14));
-        } catch (_) { return new Set(); }
-      }
-
-      async function prepararImportacao(arquivo) {
-        mensagem(`Lendo ${arquivo.name}…`);
-        try {
-          await processarLinhas(arquivo.name, await lerArquivo(arquivo));
-        } catch (error) {
-          console.error("Importação de leads:", error);
-          mensagem(`Não foi possível ler a planilha: ${error.message}`, "error");
-        } finally {
-          el("leads-arquivo").value = "";
-        }
-      }
-
-      // Recebe as empresas (da planilha ou da API do Econodata) e monta a prévia.
-      async function processarLinhas(origem, { cabecalhos, linhas }) {
-        {
-          const mapa = mapearColunas(cabecalhos);
-          if (!mapa.cnpj) throw new Error("Não encontrei a coluna de CNPJ na planilha.");
-          const clientes = await cnpjsDaCarteira();
-          const existentes = new Set(leads.map(l => l.cnpj));
-          const minhasSubsedes = new Set((currentAccess.subsedes || []).map(subsedePadrao));
-          const abertosPorConsultor = new Map();
-          leads.filter(l => ["novo", "erro"].includes(l.status) && l.consultor_id)
-            .forEach(l => abertosPorConsultor.set(l.consultor_id, (abertosPorConsultor.get(l.consultor_id) || 0) + 1));
-          const lote = `${new Date().toISOString().slice(0, 16).replace("T", " ")} · ${origem}`.slice(0, 120);
-          const resumo = { lidas: linhas.length, invalidos: 0, repetidos: 0, ja_importados: 0, fora: 0 };
-          const vistos = new Set(), novos = [];
-          const pegar = (r, campo) => mapa[campo] ? String(r[mapa[campo]] ?? "").trim() : "";
-
-          linhas.forEach(r => {
-            const cnpj = soNumeros(pegar(r, "cnpj")).padStart(14, "0");
-            if (!/^\d{14}$/.test(cnpj) || /^0+$/.test(cnpj)) { resumo.invalidos++; return; }
-            if (vistos.has(cnpj)) { resumo.repetidos++; return; }
-            vistos.add(cnpj);
-            if (existentes.has(cnpj)) { resumo.ja_importados++; return; }
-
-            const municipio = pegar(r, "municipio"), uf = pegar(r, "uf").toUpperCase().slice(0, 2);
-            const subsede = municipios.get(chaveMunicipio(municipio, uf)) || null;
-            if (modo === "supervisor" && (!subsede || !minhasSubsedes.has(subsede))) { resumo.fora++; return; }
-            const funcionarios = numeroFuncionarios(pegar(r, "funcionarios"));
-            const lead = {
-              cnpj, municipio: municipio || null, uf: uf || null, subsede, lote,
-              razao_social: pegar(r, "razao_social") || null,
-              nome_fantasia: pegar(r, "nome_fantasia") || null,
-              funcionarios,
-              cota_estimada: funcionarios == null ? null : funcionarios >= 7 ? Math.ceil(funcionarios * 0.05) : 0,
-              cnae: pegar(r, "cnae") || null,
-              simples: pegar(r, "simples") || pegar(r, "porte") || null,
-              contato_nome: pegar(r, "contato_nome") || null,
-              contato_cargo: pegar(r, "contato_cargo") || null,
-              email: (pegar(r, "email").split(/[;,\s]+/)[0] || "").toLowerCase() || null,
-              telefone: pegar(r, "telefone").split(/[;,/]/)[0].trim() || null,
-              status: "novo", motivo: null, consultor_id: null, dados: r
-            };
-            if (clientes.has(cnpj)) { lead.status = "ja_cliente"; lead.motivo = "Já é cliente (Carteira dos Consultores)"; }
-            else if (ehSimples(pegar(r, "simples"), pegar(r, "porte"))) { lead.status = "descartado"; lead.motivo = "Simples Nacional/MEI: sem obrigação de cota"; }
-            else if (funcionarios != null && funcionarios < 7) { lead.status = "descartado"; lead.motivo = "Menos de 7 funcionários"; }
-            else if (funcionarios == null) lead.motivo = "Número de funcionários não informado";
-            lead.score = lead.status === "novo" ? calcularScore(lead) : 0;
-            novos.push(lead);
-          });
-
-          // Distribuição: maior score primeiro, sempre para o consultor ativo
-          // da subsede com menos leads abertos (rodízio).
-          novos.filter(l => l.status === "novo" && l.subsede).sort((a, b) => b.score - a.score).forEach(l => {
-            const daSubsede = consultores.filter(c => c.ativo && c.subsede === l.subsede);
-            if (!daSubsede.length) return;
-            daSubsede.sort((a, b) => (abertosPorConsultor.get(a.id) || 0) - (abertosPorConsultor.get(b.id) || 0) || a.nome.localeCompare(b.nome, "pt-BR"));
-            l.consultor_id = daSubsede[0].id;
-            abertosPorConsultor.set(l.consultor_id, (abertosPorConsultor.get(l.consultor_id) || 0) + 1);
-          });
-
-          previa = { arquivo: origem, leads: novos, resumo, mapa };
-          mostrarPrevia();
-          mensagem("");
-        }
-      }
-
-      // ------------------------------------------------ Econodata (API direta)
-      async function econodata(acao, extra = {}) {
-        const { data, error } = await sb.functions.invoke("leads-econodata", { body: { action: acao, ...extra } });
-        if (error) {
-          let detalhe = error.message;
-          try { detalhe = (await error.context?.json())?.error || detalhe; } catch (_) { /* sem JSON */ }
-          if (/Failed to send|not found|404/i.test(detalhe)) detalhe = "a função leads-econodata ainda não foi publicada no Supabase";
-          throw new Error(detalhe);
-        }
-        if (data?.error) throw new Error(data.error);
-        return data;
-      }
-
-      function textoSaldo(saldo) {
-        if (saldo == null) return "—";
-        if (typeof saldo !== "object") return String(saldo);
-        const valor = saldo.saldo ?? saldo.tokens ?? saldo.creditos ?? saldo.disponivel ?? saldo.saldoTokens;
-        if (valor != null && typeof valor !== "object") return Number(valor).toLocaleString("pt-BR");
-        const primeiro = Object.entries(saldo).find(([, v]) => typeof v === "number");
-        return primeiro ? `${Number(primeiro[1]).toLocaleString("pt-BR")} (${primeiro[0]})` : "—";
-      }
-
-      async function abrirEconodata() {
-        const painel = el("leads-econodata");
-        painel.hidden = false;
-        el("leads-econodata-diagnostico").hidden = modo !== "admin";
-        painel.scrollIntoView({ behavior: "smooth", block: "start" });
-        const select = el("leads-econodata-pesquisa");
-        select.replaceChildren(new Option("Carregando pesquisas…", ""));
-        try {
-          const [pesq, saldo] = await Promise.all([econodata("pesquisas"), econodata("saldo").catch(() => null)]);
-          el("leads-econodata-saldo").textContent = `Saldo: ${textoSaldo(saldo?.saldo)}`;
-          const lista = pesq.pesquisas || [];
-          select.replaceChildren(new Option(lista.length ? "Escolha uma pesquisa salva…" : "Nenhuma pesquisa salva no Econodata", ""));
-          lista.forEach(p => select.add(new Option(p.total != null ? `${p.nome} (${Number(p.total).toLocaleString("pt-BR")})` : p.nome, p.nome)));
-          el("leads-econodata-info").textContent = lista.length
-            ? "Cada busca consome tokens do Econodata. Use “Contar empresas” antes para saber o tamanho da pesquisa. A prévia mostra tudo antes de gravar."
-            : "Salve uma pesquisa na plataforma Econodata (Pesquisas → salvar) e clique em Buscar do Econodata de novo.";
-        } catch (error) {
-          select.replaceChildren(new Option("Não foi possível carregar", ""));
-          el("leads-econodata-info").textContent = `Não foi possível conectar ao Econodata: ${error.message}.`;
-        }
-      }
-
-      async function contarEconodata() {
-        const nome = el("leads-econodata-pesquisa").value;
-        if (!nome) { el("leads-econodata-info").textContent = "Escolha uma pesquisa salva."; return; }
-        const botao = el("leads-econodata-contar");
-        setLoading(botao, true, "Contando…");
-        try {
-          const { contagem } = await econodata("contar", { nome });
-          const total = typeof contagem === "object"
-            ? (contagem.total ?? contagem.quantidade ?? contagem.totalEmpresas ?? Object.values(contagem).find(v => typeof v === "number"))
-            : contagem;
-          el("leads-econodata-info").textContent = total != null
-            ? `A pesquisa “${nome}” tem ${Number(total).toLocaleString("pt-BR")} empresa(s). O portal traz até a quantidade máxima escolhida e não importa de novo as que já estão no portal.`
-            : `Resposta do Econodata: ${JSON.stringify(contagem)}`;
-        } catch (error) {
-          el("leads-econodata-info").textContent = `Não foi possível contar: ${error.message}.`;
-        } finally {
-          setLoading(botao, false);
-        }
-      }
-
-      // Guarda onde a última busca de cada pesquisa parou, para a próxima
-      // continuar dali (sem pagar de novo pelas mesmas empresas).
-      const chaveProgresso = nome => `portal-econodata:${currentUser?.id}:${nome}`;
-      function lerProgresso(nome) {
-        try { return JSON.parse(localStorage.getItem(chaveProgresso(nome)) || "null"); } catch (_) { return null; }
-      }
-      function salvarProgresso(nome, valor) {
-        try { valor ? localStorage.setItem(chaveProgresso(nome), JSON.stringify(valor)) : localStorage.removeItem(chaveProgresso(nome)); } catch (_) { /* navegador sem armazenamento */ }
-      }
-      function mostrarProgresso() {
-        const nome = el("leads-econodata-pesquisa").value;
-        const prog = nome ? lerProgresso(nome) : null;
-        const reiniciar = el("leads-econodata-reiniciar");
-        if (reiniciar) reiniciar.hidden = !prog;
-        el("leads-econodata-buscar").textContent = prog?.fim
-          ? "Buscar do início"
-          : prog ? `Buscar próximas (já trouxe ${Number(prog.trazidas).toLocaleString("pt-BR")})` : "Buscar e ver prévia";
-      }
-
-      async function buscarEconodata() {
-        const nome = el("leads-econodata-pesquisa").value;
-        if (!nome) { el("leads-econodata-info").textContent = "Escolha uma pesquisa salva."; return; }
-        const limite = Number(el("leads-econodata-limite").value) || 100;
-        const botao = el("leads-econodata-buscar");
-        const progresso = lerProgresso(nome);
-        const continuar = progresso && !progresso.fim;
-        setLoading(botao, true, "Buscando…");
-        const linhas = [];
-        let cursor = continuar ? progresso.cursor : null;
-        const jaTrazidas = continuar ? Number(progresso.trazidas) || 0 : 0;
-        try {
-          do {
-            const tamanho = Math.min(200, limite - linhas.length);
-            el("leads-econodata-info").textContent = `Buscando no Econodata… ${linhas.length} de até ${limite}`;
-            const pagina = await econodata("buscar", { nome, tamanho, cursor });
-            linhas.push(...(pagina.linhas || []));
-            cursor = pagina.cursor;
-            if (!pagina.linhas?.length) break;
-          } while (cursor && linhas.length < limite);
-          salvarProgresso(nome, { cursor, trazidas: jaTrazidas + linhas.length, fim: !cursor });
-          if (!linhas.length) { el("leads-econodata-info").textContent = "A pesquisa não retornou mais empresas."; return; }
-          el("leads-econodata-info").textContent = `${linhas.length} empresa(s) recebidas do Econodata` +
-            (jaTrazidas ? ` (da ${jaTrazidas + 1}ª em diante)` : "") +
-            (cursor ? ". Na próxima busca, o portal continua de onde parou." : ". Esta pesquisa chegou ao fim.") +
-            " Confira a prévia abaixo.";
-          await processarLinhas(`Econodata: ${nome}`, { cabecalhos: Object.keys(linhas[0]), linhas });
-        } catch (error) {
-          el("leads-econodata-info").textContent = `Não foi possível buscar: ${error.message}.` +
-            (linhas.length ? ` (${linhas.length} empresas chegaram antes do erro.)` : "");
-          if (linhas.length) {
-            salvarProgresso(nome, { cursor, trazidas: jaTrazidas + linhas.length, fim: !cursor });
-            await processarLinhas(`Econodata: ${nome}`, { cabecalhos: Object.keys(linhas[0]), linhas });
-          }
-        } finally {
-          setLoading(botao, false);
-          mostrarProgresso();
-        }
-      }
-
-      async function diagnosticoEconodata() {
-        const nome = el("leads-econodata-pesquisa").value;
-        const saida = el("leads-econodata-diagnostico-saida");
-        if (!nome) { el("leads-econodata-info").textContent = "Escolha uma pesquisa salva."; return; }
-        saida.hidden = false;
-        saida.textContent = "Consultando 1 empresa…";
-        try {
-          const { campos, linha } = await econodata("diagnostico", { nome });
-          saida.textContent = "COMO O PORTAL LEU:\n" + JSON.stringify(linha, null, 2) + "\n\nTODOS OS CAMPOS RECEBIDOS:\n" + JSON.stringify(campos, null, 2);
-        } catch (error) {
-          saida.textContent = `Erro: ${error.message}`;
-        }
-      }
-
-      function mostrarPrevia() {
-        const { leads: novos, resumo, mapa } = previa;
-        const conta = st => novos.filter(l => l.status === st).length;
-        const novosValidos = novos.filter(l => l.status === "novo");
-        const cards = [
-          ["Linhas lidas", resumo.lidas],
-          ["Leads novos", conta("novo")],
-          ["Vagas estimadas", novosValidos.reduce((s, l) => s + (l.cota_estimada || 0), 0)],
-          ["Sem subsede", novosValidos.filter(l => !l.subsede).length],
-          ["Sem consultor", novosValidos.filter(l => l.subsede && !l.consultor_id).length],
-          ["Já são clientes", conta("ja_cliente")],
-          ["Descartados", conta("descartado")],
-          ["Já importados antes", resumo.ja_importados],
-          ["CNPJ inválido ou repetido", resumo.invalidos + resumo.repetidos]
-        ];
-        if (resumo.fora) cards.push(["Fora das suas subsedes", resumo.fora]);
-        el("leads-previa-arquivo").textContent = previa.arquivo;
-        el("leads-previa-resumo").innerHTML = cards.map(([r, v]) => `<div><span>${r}</span><strong>${num(v)}</strong></div>`).join("");
-        const nomesCampos = { cnpj: "CNPJ", razao_social: "Razão social", nome_fantasia: "Nome fantasia", municipio: "Município", uf: "UF", funcionarios: "Funcionários", cnae: "CNAE", simples: "Simples", porte: "Porte", contato_nome: "Contato", contato_cargo: "Cargo", email: "E-mail", telefone: "Telefone" };
-        const achadas = Object.entries(mapa).map(([c, h]) => `${nomesCampos[c]} ← “${h}”`);
-        const faltando = Object.keys(nomesCampos).filter(c => !mapa[c]).map(c => nomesCampos[c]);
-        el("leads-previa-colunas").innerHTML = `<strong>Colunas reconhecidas:</strong> ${escaparHTML(achadas.join(" · "))}` +
-          (faltando.length ? `<br><strong>Não encontradas:</strong> ${escaparHTML(faltando.join(", "))}` : "");
-        const amostra = [...novos].sort((a, b) => (b.status === "novo") - (a.status === "novo") || b.score - a.score).slice(0, 30);
-        el("leads-previa-corpo").innerHTML = amostra.map(l => `<tr>
-          <td><strong>${escaparHTML(l.nome_fantasia || l.razao_social || "—")}</strong><small>${escaparHTML(cnpjFmt(l.cnpj))}</small></td>
-          <td>${escaparHTML(l.municipio || "—")}${l.uf ? " / " + escaparHTML(l.uf) : ""}</td>
-          <td>${escaparHTML(l.subsede || "Sem subsede")}</td>
-          <td>${escaparHTML(nomeConsultor(l.consultor_id) || "—")}</td>
-          <td>${l.funcionarios != null ? num(l.funcionarios) : "—"}</td>
-          <td>${l.cota_estimada ?? "—"}</td><td>${l.score}</td>
-          <td>${seloStatus(l)}</td></tr>`).join("") +
-          (novos.length > amostra.length ? `<tr><td colspan="8">… e mais ${num(novos.length - amostra.length)} empresas.</td></tr>` : "");
-        el("leads-previa-confirmar").disabled = !novos.length;
-        el("leads-previa-confirmar").textContent = `Importar ${num(novos.length)} empresa(s)`;
-        el("leads-previa").hidden = false;
-        el("leads-previa").scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-
-      async function confirmarImportacao() {
-        if (!previa?.leads.length) return;
-        const botao = el("leads-previa-confirmar");
-        setLoading(botao, true, "Importando…");
-        try {
-          const linhas = previa.leads.map(l => ({ ...l, criado_por: currentUser.id }));
-          for (let i = 0; i < linhas.length; i += 500) {
-            const { error } = await sb.from("leads").upsert(linhas.slice(i, i + 500), { onConflict: "cnpj", ignoreDuplicates: true });
-            if (error) throw error;
-          }
-          mensagem(`${num(linhas.length)} empresa(s) importada(s) de ${previa.arquivo}.`, "success");
-          const novosCnpjs = new Set(linhas.filter(l => l.status === "novo").map(l => l.cnpj));
-          previa = null;
-          el("leads-previa").hidden = true;
-          el("leads-filtro-status").value = "abertos";
-          await carregar(true);
-          // Confere sozinho no Pipedrive as empresas novas, para já mostrar
-          // quais existem lá e com qual consultor.
-          const idsNovos = leads.filter(l => novosCnpjs.has(l.cnpj) && l.status === "novo").map(l => l.id);
-          if (idsNovos.length) {
-            mensagem(`${num(linhas.length)} empresa(s) importada(s). Conferindo no Pipedrive…`);
-            await chamarPipedrive("conferir", idsNovos);
-          }
-        } catch (error) {
-          mensagem(`Falha ao importar: ${friendlyError(error)}`, "error");
-        } finally {
-          setLoading(botao, false);
-        }
-      }
-
-      // ------------------------------------------------ consultores (admin)
-      function subsedesPadrao() {
-        return [...new Set([...subsedeMapa.values()].map(v => v.subsede))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-      }
-
-      function renderizarConsultores() {
-        const select = el("leads-consultor-subsede");
-        if (select && !select.options.length) {
-          select.add(new Option("Selecione…", ""));
-          subsedesPadrao().forEach(s => select.add(new Option(s, s)));
-        }
-        const abertos = new Map();
-        leads.filter(l => ["novo", "erro"].includes(l.status) && l.consultor_id)
-          .forEach(l => abertos.set(l.consultor_id, (abertos.get(l.consultor_id) || 0) + 1));
-        const opcoesSubsede = atual => subsedesPadrao().map(s => `<option ${s === atual ? "selected" : ""}>${escaparHTML(s)}</option>`).join("");
-        el("leads-consultores-corpo").innerHTML = consultores.length ? consultores.map(c => `<tr>
-            <td><strong>${escaparHTML(c.nome)}</strong></td>
-            <td>${escaparHTML(c.email)}</td>
-            <td><select data-consultor-subsede="${c.id}">${opcoesSubsede(c.subsede)}</select></td>
-            <td>${c.pipedrive_user_id ? `<span class="leads-status leads-status-enviado">Ligado · ${c.pipedrive_user_id}</span>` : '<span class="leads-status leads-status-erro">Não ligado</span>'}</td>
-            <td>${c.user_id ? "Sim" : "—"}</td>
-            <td>${num(abertos.get(c.id) || 0)}</td>
-            <td><input type="checkbox" data-consultor-ativo="${c.id}" ${c.ativo ? "checked" : ""} aria-label="Ativo"></td>
-            <td><button type="button" class="leads-botao-link" data-consultor-excluir="${c.id}">Excluir</button></td>
-          </tr>`).join("") : '<tr><td colspan="8">Nenhum consultor cadastrado. Adicione acima para os leads serem distribuídos.</td></tr>';
-      }
-
-      // Liga cada consultor ao usuário do Pipedrive e ao login do portal pelo e-mail.
-      async function ligarPipedrive() {
-        const botao = el("leads-ligar-pipedrive");
-        setLoading(botao, true, "Buscando…");
-        try {
-          const { data, error } = await sb.functions.invoke("leads-pipedrive", { body: { action: "usuarios" } });
-          if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || error.message);
-          if (data?.error) throw new Error(data.error);
-          const porEmail = new Map((data.usuarios || []).map(u => [String(u.email).toLowerCase(), u]));
-          const logins = new Map((adminUsers || []).map(u => [String(u.email || "").toLowerCase(), u.id]));
-          let ligados = 0, semPipedrive = [];
-          for (const c of consultores) {
-            const u = porEmail.get(String(c.email).toLowerCase());
-            const campos = {};
-            if (u && u.id !== c.pipedrive_user_id) campos.pipedrive_user_id = u.id;
-            const login = logins.get(String(c.email).toLowerCase());
-            if (login && login !== c.user_id) campos.user_id = login;
-            if (!u) semPipedrive.push(c.nome);
-            if (Object.keys(campos).length) {
-              const { error: e } = await sb.from("consultores").update(campos).eq("id", c.id);
-              if (e) throw e;
-              if (campos.pipedrive_user_id) ligados++;
-            }
-          }
-          mensagem(`${ligados} consultor(es) ligado(s) ao Pipedrive.` +
-            (semPipedrive.length ? ` Sem usuário no Pipedrive com o mesmo e-mail: ${semPipedrive.join(", ")}.` : ""), semPipedrive.length ? "error" : "success");
-          await carregar(true);
-        } catch (error) {
-          mensagem(`Não foi possível buscar os usuários do Pipedrive: ${error.message}`, "error");
-        } finally {
-          setLoading(botao, false);
-        }
-      }
-
-      // ------------------------------------------------ eventos
-      function configurarEventos() {
-        ["leads-filtro-status", "leads-filtro-subsede", "leads-filtro-consultor"].forEach(id =>
-          el(id)?.addEventListener("change", () => { pagina = 1; renderizar(); }));
-        el("leads-busca")?.addEventListener("input", () => { pagina = 1; renderizar(); });
-        el("leads-anterior")?.addEventListener("click", () => { pagina--; renderizar(); });
-        el("leads-proxima")?.addEventListener("click", () => { pagina++; renderizar(); });
-        el("leads-atualizar")?.addEventListener("click", carregar);
-        el("leads-arquivo")?.addEventListener("change", e => { const f = e.target.files?.[0]; if (f) prepararImportacao(f); });
-        el("leads-econodata-abrir")?.addEventListener("click", abrirEconodata);
-        el("leads-econodata-fechar")?.addEventListener("click", () => { el("leads-econodata").hidden = true; });
-        el("leads-econodata-contar")?.addEventListener("click", contarEconodata);
-        el("leads-econodata-buscar")?.addEventListener("click", buscarEconodata);
-        el("leads-econodata-diagnostico")?.addEventListener("click", diagnosticoEconodata);
-        el("leads-econodata-pesquisa")?.addEventListener("change", mostrarProgresso);
-        el("leads-econodata-reiniciar")?.addEventListener("click", () => {
-          const nome = el("leads-econodata-pesquisa").value;
-          if (nome) salvarProgresso(nome, null);
-          mostrarProgresso();
-          el("leads-econodata-info").textContent = "A próxima busca começa do início da pesquisa.";
-        });
-        el("leads-previa-cancelar")?.addEventListener("click", () => { previa = null; el("leads-previa").hidden = true; });
-        el("leads-previa-confirmar")?.addEventListener("click", confirmarImportacao);
-        el("leads-conferir")?.addEventListener("click", () => chamarPipedrive("conferir"));
-        el("leads-enviar")?.addEventListener("click", () => chamarPipedrive("enviar"));
-        el("leads-descartar")?.addEventListener("click", () => mudarStatus("descartado"));
-        el("leads-reabrir")?.addEventListener("click", () => mudarStatus("novo"));
-        el("leads-marcar-pagina")?.addEventListener("change", e => {
-          const ids = [...el("leads-corpo").querySelectorAll(".leads-check")].map(c => Number(c.dataset.lead));
-          ids.forEach(id => e.target.checked ? selecionados.add(id) : selecionados.delete(id));
-          renderizar();
-        });
-        el("leads-corpo")?.addEventListener("change", e => {
-          const alvo = e.target;
-          if (alvo.classList.contains("leads-check")) {
-            const id = Number(alvo.dataset.lead);
-            alvo.checked ? selecionados.add(id) : selecionados.delete(id);
-            alvo.closest("tr")?.classList.toggle("is-selecionado", alvo.checked);
-            atualizarSelecao();
-          } else if (alvo.classList.contains("leads-select-consultor")) {
-            trocarConsultor(Number(alvo.dataset.lead), alvo.value);
-          }
-        });
-        el("leads-consultor-form")?.addEventListener("submit", async e => {
-          e.preventDefault();
-          const nome = el("leads-consultor-nome").value.trim();
-          const email = el("leads-consultor-email").value.trim().toLowerCase();
-          const subsede = el("leads-consultor-subsede").value;
-          if (!nome || !email || !subsede) return;
-          const login = (adminUsers || []).find(u => String(u.email || "").toLowerCase() === email);
-          const { error } = await sb.from("consultores").insert({ nome, email, subsede, user_id: login?.id || null });
-          if (error) { mensagem(/duplicate|unique/i.test(error.message) ? "Já existe um consultor com esse e-mail." : friendlyError(error), "error"); return; }
-          e.target.reset();
-          mensagem(`${nome} adicionado(a). Clique em “Ligar ao Pipedrive pelo e-mail” para ligar ao usuário do Pipedrive.`, "success");
-          await carregar(true);
-        });
-        el("leads-consultores-corpo")?.addEventListener("change", async e => {
-          const alvo = e.target;
-          const id = alvo.dataset.consultorAtivo || alvo.dataset.consultorSubsede;
-          if (!id) return;
-          const campos = alvo.dataset.consultorAtivo ? { ativo: alvo.checked } : { subsede: alvo.value };
-          const { error } = await sb.from("consultores").update(campos).eq("id", id);
-          if (error) mensagem(friendlyError(error), "error");
-          else { const c = consultores.find(x => x.id === id); if (c) Object.assign(c, campos); montarFiltros(); }
-        });
-        el("leads-consultores-corpo")?.addEventListener("click", async e => {
-          const id = e.target.dataset?.consultorExcluir;
-          if (!id) return;
-          const c = consultores.find(x => x.id === id);
-          if (!window.confirm(`Excluir ${c?.nome}? Os leads dele ficam sem consultor.`)) return;
-          const { error } = await sb.from("consultores").delete().eq("id", id);
-          if (error) { mensagem(friendlyError(error), "error"); return; }
-          await carregar();
-        });
-        el("leads-ligar-pipedrive")?.addEventListener("click", ligarPipedrive);
-      }
     })();
