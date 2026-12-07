@@ -3028,3 +3028,64 @@
 #relatorio-card .relatorio-subtitulo { margin: 20px 0 8px; font-size: 13px; color: var(--navy); }
 #relatorio-card .relatorio-erro { color: #c2413b; }
 @media (max-width: 900px) { #relatorio-card .relatorio-novo, #relatorio-card .relatorio-acoes { grid-template-columns: 1fr; } }
+
+/* =========================================================
+   ÁREA DO CONSULTOR — MEUS RESULTADOS
+   ========================================================= */
+.mr-section .mr-topo-acoes { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.mr-section .mr-topo-acoes label { margin: 0; font-size: 11px; font-weight: 700; color: var(--muted); }
+.mr-section .mr-topo-acoes select { display: block; margin-top: 4px; min-width: 190px; }
+.mr-section .mr-botao { min-height: 40px; }
+.mr-section .mr-mensagem { margin: 0 0 14px; padding: 10px 12px; border-radius: 9px; background: #eef4fb; color: #24527f; font-size: 12px; }
+.mr-section .mr-mensagem[data-tipo="error"] { background: #fff2f2; color: #a33a35; }
+.mr-section .mr-mensagem:empty { display: none; }
+.mr-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.mr-card { padding: 18px 18px 16px; border: 1px solid var(--border); border-radius: 13px; background: #fff; box-shadow: var(--shadow); }
+.mr-card span { display: block; color: var(--muted); font-size: 11px; font-weight: 700; }
+.mr-card strong { display: block; margin: 8px 0 6px; color: var(--navy); font-size: clamp(22px, 2vw, 28px); line-height: 1.1; }
+.mr-card small { display: block; color: #7b899c; font-size: 11px; line-height: 1.5; }
+.mr-card strong.mr-ok, .mr-card .mr-sobe { color: #16835b; }
+.mr-card strong.mr-quase { color: #b7791f; }
+.mr-card strong.mr-baixo, .mr-card .mr-cai { color: #c2413b; }
+.mr-card strong.mr-posicao { color: #245b91; }
+.mr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.mr-grid .mr-wide { grid-column: 1 / -1; }
+.mr-grid .cc-painel h3 { margin: 0 0 4px; }
+.mr-grid .muted { font-size: 12px; margin: 0 0 12px; }
+.mr-painel-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.mr-contagem { padding: 4px 10px; border-radius: 99px; background: #eef2f7; color: #5b6b80; font-size: 11px; font-weight: 800; }
+.mr-contagem-alerta { background: #fdeaea; color: #c2413b; }
+.mr-contagem-atencao { background: #fff6e0; color: #a56a12; }
+.mr-tabela { width: 100%; border-collapse: collapse; font-size: 12px; }
+.mr-tabela th { text-align: left; padding: 8px 10px; background: #f4f7fb; color: #5b6b80; font-size: 11px; white-space: nowrap; }
+.mr-tabela td { padding: 8px 10px; border-top: 1px solid var(--border); }
+.mr-linha-alerta td:first-child { box-shadow: inset 3px 0 0 #dc4242; }
+.mr-linha-atencao td:first-child { box-shadow: inset 3px 0 0 #eab308; }
+.mr-selo { display: inline-block; padding: 3px 8px; border-radius: 99px; background: #e6f6ee; color: #16835b; font-size: 10px; font-weight: 800; white-space: nowrap; }
+.mr-selo-alerta { background: #fdeaea; color: #c2413b; }
+@media (max-width: 1200px) { .mr-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .mr-cards, .mr-grid { grid-template-columns: 1fr; } }
+
+/* Administração: acesso dos consultores */
+#consultores-acesso-card .muted { margin: -4px 0 14px; font-size: 12px; line-height: 1.6; }
+#consultores-acesso-card .ca-form { display: grid; grid-template-columns: 1.2fr 1.2fr 1fr 1.4fr; gap: 10px; }
+#consultores-acesso-card .ca-form label { margin: 0; font-size: 11px; }
+#consultores-acesso-card .ca-form input, #consultores-acesso-card .ca-form select { margin-top: 4px; }
+#consultores-acesso-card .ca-acoes { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+#consultores-acesso-card .relatorio-chave { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 700; font-size: 12px; }
+#consultores-acesso-card .relatorio-chave input { width: 18px; height: 18px; min-height: 0; margin: 0; }
+#consultores-acesso-card button { margin: 0; white-space: nowrap; }
+#consultores-acesso-card .relatorio-tabela-scroll { overflow-x: auto; }
+#consultores-acesso-card .relatorio-tabela { width: 100%; border-collapse: collapse; font-size: 12px; }
+#consultores-acesso-card .relatorio-tabela th { text-align: left; padding: 8px 10px; background: #f4f7fb; color: #5b6b80; font-size: 11px; }
+#consultores-acesso-card .relatorio-tabela td { padding: 8px 10px; border-top: 1px solid var(--border); vertical-align: middle; }
+#consultores-acesso-card .relatorio-secundario { padding: 5px 10px; min-height: 0; font-size: 11px; background: #fff; color: var(--navy); border: 1px solid var(--border); }
+#consultores-acesso-card .relatorio-remover { padding: 5px 10px; min-height: 0; font-size: 11px; background: #fff2f2; color: #c2413b; border: 1px solid #f3c9c7; }
+#consultores-acesso-card .ca-botoes { display: flex; gap: 6px; justify-content: flex-end; }
+@media (max-width: 900px) { #consultores-acesso-card .ca-form { grid-template-columns: 1fr; } }
+#relatorio-card .relatorio-acoes { grid-template-columns: minmax(220px, 420px) auto; justify-content: start; margin-top: 4px; }
+#consultores-acesso-card .ca-acoes-direita { justify-content: flex-end; }
+.mr-grid .cc-painel { padding: 20px 22px; border: 1px solid var(--border); border-radius: 13px; background: #fff; box-shadow: var(--shadow); min-width: 0; }
+.mr-grid .cc-grafico-area { position: relative; height: 300px; }
+.mr-grid .cc-tabela-scroll { max-height: 440px; overflow: auto; }
+.mr-grid .mr-tabela thead th { position: sticky; top: 0; z-index: 1; }
