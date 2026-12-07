@@ -455,7 +455,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     function renderizarResumoInicio() {
       const secao = $("inicio-resumo");
       if (!secao) return;
-      const ordem = ["carteira", "vagas", "substituicoes"];
+      const ordem = ["meus", "carteira", "vagas", "substituicoes"];
       const itens = ordem.map(k => resumoInicio.get(k)).filter(Boolean);
       secao.hidden = !itens.length;
       const cards = itens.flatMap(i => i.cards || []);
@@ -518,7 +518,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       [
         "portal-section", "admin-section", "admin-nav-link",
         "substituicoes-section", "substituicoes-nav-link",
-        "ead-section", "ead-nav-link", "metas-aprendiz-section", "metas-aprendiz-nav-link", "metas-estagio-section", "metas-estagio-nav-link", "carteira-consultores-section", "carteira-consultores-nav-link"
+        "ead-section", "ead-nav-link", "metas-aprendiz-section", "metas-aprendiz-nav-link", "metas-estagio-section", "metas-estagio-nav-link", "carteira-consultores-section", "carteira-consultores-nav-link",
+        "meus-resultados-section", "meus-resultados-nav-link"
       ].forEach(id => {
         if ($(id)) $(id).hidden = true;
       });
@@ -646,8 +647,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     // CONTROLE DE ACESSO POR MÓDULO
     // ==================================================
 
+    // Consultor: só vê "Meus resultados" (os dados dele). Os módulos gerais ficam escondidos.
+    const ehConsultor = () => currentProfile?.role === "consultor";
+    window.ehConsultor = ehConsultor;
+
     function moduloPermitido(moduleKey) {
       if (currentProfile?.role === "admin") return true;
+      if (ehConsultor()) return false;
       if (currentProfile?.role === "supervisor") {
         return currentAccess.module_keys.includes(moduleKey);
       }
@@ -659,12 +665,12 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const nav = document.querySelector('a[href="#vagas-aprendiz-section"]');
       const allowed = currentProfile?.role === "admin" ||
         (currentProfile?.role === "supervisor" && moduloPermitido("vagas_aprendiz")) ||
-        (currentProfile?.role !== "supervisor" && Boolean(currentUser));
+        (!["supervisor", "consultor"].includes(currentProfile?.role) && Boolean(currentUser));
       if (section) section.hidden = !allowed;
       if (nav) nav.hidden = !allowed;
       if (allowed && typeof window.inicializarVagasAprendiz === "function") window.inicializarVagasAprendiz();
 
-      const dashboardsHidden = currentProfile?.role === "supervisor" && !moduloPermitido("dashboards");
+      const dashboardsHidden = ehConsultor() || (currentProfile?.role === "supervisor" && !moduloPermitido("dashboards"));
       const dashboardsNav = document.querySelector('a[href="#dashboards"]');
       const dashboardsSection = $("dashboards");
       if (dashboardsNav) dashboardsNav.hidden = dashboardsHidden;
@@ -674,7 +680,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const carteiraNav = $("carteira-consultores-nav-link");
       const carteiraAllowed = currentProfile?.role === "admin" ||
         (currentProfile?.role === "supervisor" && moduloPermitido("carteira_consultores")) ||
-        (currentProfile?.role !== "supervisor" && Boolean(currentUser));
+        (!["supervisor", "consultor"].includes(currentProfile?.role) && Boolean(currentUser));
       if (carteiraSection) carteiraSection.hidden = !carteiraAllowed;
       if (carteiraNav) carteiraNav.hidden = !carteiraAllowed;
       if (carteiraAllowed && typeof window.inicializarCarteiraConsultores === "function") window.inicializarCarteiraConsultores();
@@ -758,6 +764,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       configurarAcessoEaD();
       configurarAcessoMetasAprendiz();
       configurarAcessoMetasEstagio();
+      if (typeof window.configurarMeusResultados === "function") window.configurarMeusResultados();
     }
 
     function aplicarFiltrosDashboards() {
@@ -815,9 +822,14 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     }
 
     function listaSubsedesRelatorio() {
-      // Subsedes padronizadas + regionais (ex.: Oeste do Paraná recebe Cascavel e Foz).
+      // Lista oficial: uma opção por regional (Oeste do Paraná já inclui Cascavel e Foz do
+      // Iguaçu; Joinville e Itajaí inclui Joinville e Foz do Itajaí). A única exceção é
+      // Polos Curitiba, que aparece separada, mas também entra em "Curitiba".
       const nomes = new Set();
-      subsedeMapa.forEach(item => { nomes.add(item.subsede); nomes.add(item.regional); });
+      subsedeMapa.forEach(item => {
+        nomes.add(item.regional);
+        if (item.subsede !== item.regional && /^polos\b/i.test(item.subsede)) nomes.add(item.subsede);
+      });
       return [...nomes].filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR"));
     }
 
@@ -829,76 +841,20 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     }
 
     async function carregarRelatorio() {
-      const card = $("relatorio-card");
-      if (!card || !sb) return;
-      ["relatorio-subsede", "relatorio-previa-subsede"].forEach(id => {
-        const sel = $(id);
-        if (sel && sel.options.length <= 1) listaSubsedesRelatorio().forEach(n => sel.add(new Option(n, n)));
-      });
-      try {
-        const [{ data: cfg, error }, { data: dest }, { data: envios }] = await Promise.all([
-          sb.from("relatorio_config").select("*").eq("id", 1).maybeSingle(),
-          sb.from("relatorio_destinatarios").select("*").order("nome"),
-          sb.from("relatorio_envios").select("*").order("inicio", { ascending: false }).limit(8)
-        ]);
-        if (error) throw error;
-        if ($("relatorio-ativo")) $("relatorio-ativo").checked = !!cfg?.ativo;
-        const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-        $("relatorio-destinatarios").innerHTML = (dest || []).length ? dest.map(d => `<tr>
-            <td>${esc(d.nome || "—")}</td><td>${esc(d.email)}</td><td>${esc(d.subsede || "Todas as subsedes")}</td>
-            <td><input type="checkbox" data-relatorio-ativo="${esc(d.id)}" ${d.ativo ? "checked" : ""} aria-label="Ativo"></td>
-            <td><button type="button" class="relatorio-remover" data-relatorio-remover="${esc(d.id)}">Remover</button></td></tr>`).join("")
-          : '<tr><td colspan="5">Nenhum destinatário. Adicione os e-mails acima.</td></tr>';
-        $("relatorio-envios").innerHTML = (envios || []).length ? envios.map(e => `<tr>
-            <td>${new Date(e.inicio).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</td>
-            <td>${e.origem === "manual" ? "Manual" : "Automático"}</td><td>${Number(e.enviados || 0).toLocaleString("pt-BR")}</td>
-            <td>${e.erro ? `<span class="relatorio-erro">${esc(e.erro)}</span>` : e.fim ? "Concluído" : "Em andamento"}</td></tr>`).join("")
-          : '<tr><td colspan="4">Nenhum envio ainda.</td></tr>';
-      } catch (error) {
-        mensagemRelatorio(/does not exist|schema cache/i.test(error?.message || "")
-          ? "Rode o arquivo relatorio.sql no Supabase para ativar o relatório semanal."
-          : `Não foi possível carregar o relatório: ${friendlyError(error)}`, "error");
-      }
+      const sel = $("relatorio-previa-subsede");
+      if (sel && sel.options.length <= 1) listaSubsedesRelatorio().forEach(n => sel.add(new Option(n, n)));
     }
 
     function configurarRelatorio() {
       if (relatorioIniciado || !$("relatorio-card")) return;
       relatorioIniciado = true;
-      $("relatorio-ativo")?.addEventListener("change", async e => {
-        const { error } = await sb.from("relatorio_config").update({ ativo: e.target.checked, atualizado_em: new Date().toISOString() }).eq("id", 1);
-        if (error) { e.target.checked = !e.target.checked; mensagemRelatorio(friendlyError(error), "error"); return; }
-        mensagemRelatorio(e.target.checked ? "Envio automático ligado: toda segunda-feira às 7h40." : "Envio automático desligado.");
-      });
-      $("relatorio-adicionar")?.addEventListener("click", async () => {
-        const email = $("relatorio-email").value.trim().toLowerCase();
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { mensagemRelatorio("Digite um e-mail válido.", "error"); return; }
-        const { error } = await sb.from("relatorio_destinatarios").upsert({
-          nome: $("relatorio-nome").value.trim() || null, email, subsede: $("relatorio-subsede").value || null, ativo: true
-        }, { onConflict: "email" });
-        if (error) { mensagemRelatorio(friendlyError(error), "error"); return; }
-        $("relatorio-nome").value = ""; $("relatorio-email").value = "";
-        mensagemRelatorio(`${email} adicionado.`);
-        carregarRelatorio();
-      });
-      $("relatorio-destinatarios")?.addEventListener("change", async e => {
-        const id = e.target.dataset?.relatorioAtivo;
-        if (!id) return;
-        const { error } = await sb.from("relatorio_destinatarios").update({ ativo: e.target.checked }).eq("id", id);
-        if (error) mensagemRelatorio(friendlyError(error), "error");
-      });
-      $("relatorio-destinatarios")?.addEventListener("click", async e => {
-        const id = e.target.dataset?.relatorioRemover;
-        if (!id || !window.confirm("Remover este e-mail do relatório semanal?")) return;
-        const { error } = await sb.from("relatorio_destinatarios").delete().eq("id", id);
-        if (error) { mensagemRelatorio(friendlyError(error), "error"); return; }
-        carregarRelatorio();
-      });
       $("relatorio-baixar")?.addEventListener("click", async () => {
         const botao = $("relatorio-baixar");
         setLoading(botao, true, "Gerando PDF…");
         try {
           const { data, error } = await sb.functions.invoke("relatorio-semanal", { body: { acao: "baixar", subsede: $("relatorio-previa-subsede").value } });
           if (error || !data?.pdf_base64) throw new Error(await erroDaFuncao(error, data));
+          // nome do arquivo com a data de hoje
           const bytes = Uint8Array.from(atob(data.pdf_base64), c => c.charCodeAt(0));
           const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
           const a = document.createElement("a");
@@ -912,34 +868,106 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           setLoading(botao, false);
         }
       });
-      const enviar = async (botao, corpo, confirmar) => {
-        if (confirmar && !window.confirm(confirmar)) return;
-        setLoading(botao, true, "Enviando…");
+    }
+
+    // ==================================================
+    // ACESSO DOS CONSULTORES (admin) — liga o login ao nome na Carteira
+    // Tabela: consultor_acessos (ver consultores.sql)
+    // ==================================================
+    let acessoConsultoresIniciado = false;
+
+    function mensagemAcesso(texto, tipo = "success") {
+      const el = $("ca-mensagem");
+      if (!el) return;
+      el.textContent = texto;
+      el.className = tipo === "error" ? "message-error" : "message-success";
+    }
+
+    async function carregarAcessoConsultores() {
+      if (!$("consultores-acesso-card") || !sb) return;
+      const selU = $("ca-usuario");
+      if (selU) {
+        const atual = selU.value;
+        selU.replaceChildren(new Option("Escolha o login", ""));
+        adminUsers.filter(u => u.role !== "admin").sort((a, b) => String(a.email).localeCompare(String(b.email)))
+          .forEach(u => selU.add(new Option(`${u.email}${u.role === "consultor" ? " (consultor)" : u.role === "supervisor" ? " (supervisor)" : ""}`, u.id)));
+        selU.value = atual;
+      }
+      const selS = $("ca-subsede");
+      if (selS && selS.options.length <= 1) listaSubsedesRelatorio().forEach(n => selS.add(new Option(n, n)));
+      const nomes = typeof window.nomesCarteira === "function" ? window.nomesCarteira() : [];
+      if ($("ca-nomes-lista")) $("ca-nomes-lista").innerHTML = nomes.map(n => `<option value="${n.replace(/"/g, "&quot;")}"></option>`).join("");
+      const { data, error } = await sb.from("consultor_acessos").select("*").order("nome");
+      if (error) {
+        mensagemAcesso(/does not exist|schema cache/i.test(error.message || "")
+          ? "Rode o arquivo consultores.sql no Supabase para ativar a área do consultor."
+          : friendlyError(error), "error");
+        return;
+      }
+      const emailDe = new Map(adminUsers.map(u => [u.id, u.email]));
+      const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      $("ca-lista").innerHTML = (data || []).length ? data.map(c => `<tr>
+          <td><strong>${esc(c.nome)}</strong></td><td>${esc(emailDe.get(c.user_id) || c.user_id)}</td><td>${esc(c.subsede || "—")}</td>
+          <td>${esc((c.outros_nomes || []).join(", ") || "—")}</td>
+          <td><div class="ca-botoes"><button type="button" class="relatorio-secundario" data-ca-ver="${esc(c.nome)}">Ver como ele</button>
+            <button type="button" class="relatorio-remover" data-ca-remover="${esc(c.user_id)}">Remover</button></div></td></tr>`).join("")
+        : '<tr><td colspan="5">Nenhum consultor com acesso ainda.</td></tr>';
+    }
+
+    function configurarAcessoConsultores() {
+      if (acessoConsultoresIniciado || !$("consultores-acesso-card")) return;
+      acessoConsultoresIniciado = true;
+      $("ca-nome")?.addEventListener("focus", () => {
+        const nomes = typeof window.nomesCarteira === "function" ? window.nomesCarteira() : [];
+        if ($("ca-nomes-lista")) $("ca-nomes-lista").innerHTML = nomes.map(n => `<option value="${n.replace(/"/g, "&quot;")}"></option>`).join("");
+      });
+      $("ca-liberar")?.addEventListener("click", async () => {
+        const userId = $("ca-usuario").value, nome = $("ca-nome").value.trim(), subsede = $("ca-subsede").value;
+        const outros = $("ca-outros").value.split(",").map(x => x.trim()).filter(Boolean);
+        const usuario = adminUsers.find(u => u.id === userId);
+        if (!usuario) { mensagemAcesso("Escolha o login do consultor.", "error"); return; }
+        if (!nome) { mensagemAcesso("Digite o nome do consultor exatamente como aparece na Carteira.", "error"); return; }
+        if (!subsede) { mensagemAcesso("Escolha a subsede do consultor (é ela que define a meta da regional).", "error"); return; }
+        const nomesCarteira = typeof window.nomesCarteira === "function" ? window.nomesCarteira() : [];
+        if (nomesCarteira.length && !nomesCarteira.some(n => normalize(n) === normalize(nome)) &&
+            !window.confirm(`"${nome}" não aparece na Carteira. Liberar mesmo assim? (ele não verá contratos até o nome bater)`)) return;
+        const botao = $("ca-liberar");
+        setLoading(botao, true, "Liberando…");
         try {
-          const { data, error } = await sb.functions.invoke("relatorio-semanal", { body: { acao: "enviar", ...corpo } });
-          if (error || data?.error) throw new Error(await erroDaFuncao(error, data));
-          mensagemRelatorio(data.falhas
-            ? `${data.enviados} e-mail(s) enviado(s), ${data.falhas} com erro: ${data.erro}`
-            : `${data.enviados} e-mail(s) enviado(s).`, data.falhas ? "error" : "success");
+          let r = await sb.from("consultor_acessos").upsert({ user_id: userId, nome, subsede, outros_nomes: outros }, { onConflict: "user_id" });
+          if (r.error) throw r.error;
+          r = await sb.from("profiles").update({ role: "consultor" }).eq("id", userId);
+          if (r.error) throw r.error;
+          usuario.role = "consultor";
+          const extra = "";
+          ["ca-nome", "ca-outros"].forEach(id => { $(id).value = ""; });
+          mensagemAcesso(`Acesso liberado: ${usuario.email} agora vê só os resultados de ${nome}.${extra}`);
+          await carregarAcessoConsultores();
         } catch (error) {
-          mensagemRelatorio(`Não foi possível enviar: ${error.message}`, "error");
+          mensagemAcesso(`Não foi possível liberar: ${friendlyError(error)}`, "error");
         } finally {
           setLoading(botao, false);
-          carregarRelatorio();
         }
-      };
-      $("relatorio-teste")?.addEventListener("click", () =>
-        enviar($("relatorio-teste"), { para: currentUser?.email, subsede: $("relatorio-previa-subsede").value }));
-      $("relatorio-enviar")?.addEventListener("click", () =>
-        enviar($("relatorio-enviar"), {}, "Enviar o relatório agora para todos os destinatários ativos?"));
+      });
+      $("ca-lista")?.addEventListener("click", async e => {
+        const ver = e.target.dataset?.caVer, remover = e.target.dataset?.caRemover;
+        if (ver && typeof window.verComoConsultor === "function") { window.verComoConsultor(ver); return; }
+        if (!remover || !window.confirm("Remover o acesso deste consultor? O login continua existindo, mas não verá mais nenhum dado.")) return;
+        const { error } = await sb.from("consultor_acessos").delete().eq("user_id", remover);
+        if (error) { mensagemAcesso(friendlyError(error), "error"); return; }
+        mensagemAcesso("Acesso removido. Para apagar o login de vez, use a lista de usuários.");
+        carregarAcessoConsultores();
+      });
     }
 
     async function carregarAdministracao() {
       configurarRelatorio();
       carregarRelatorio();
+      configurarAcessoConsultores();
       try {
         const result = await adminCall("list_users");
         adminUsers = result.users || [];
+        carregarAcessoConsultores();
         preencherListaUsuarios();
         renderizarDashboardsAdministrativos();
       } catch (error) {
@@ -1436,7 +1464,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       const allowed = currentProfile?.role === "admin" ||
         (currentProfile?.role === "supervisor" && moduloPermitido("substituicoes")) ||
-        (currentProfile?.role !== "supervisor" && allDashboards.some(dashboardEhSubstituicoes));
+        (!["supervisor", "consultor"].includes(currentProfile?.role) && allDashboards.some(dashboardEhSubstituicoes));
       section.hidden = !allowed;
       nav.hidden = !allowed;
 
@@ -1998,7 +2026,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       const allowed = currentProfile?.role === "admin" ||
         (currentProfile?.role === "supervisor" && moduloPermitido("ead")) ||
-        (currentProfile?.role !== "supervisor" && allDashboards.some(dashboardEhEaD));
+        (!["supervisor", "consultor"].includes(currentProfile?.role) && allDashboards.some(dashboardEhEaD));
       section.hidden = !allowed;
       nav.hidden = !allowed;
 
@@ -6500,7 +6528,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const nav = $("metas-aprendiz-nav-link");
       if (!section || !nav) return;
       const allowed = currentProfile?.role === "admin" ||
-        (currentProfile?.role === "supervisor" ? moduloPermitido("metas_aprendiz") : Boolean(currentUser));
+        (["supervisor", "consultor"].includes(currentProfile?.role) ? moduloPermitido("metas_aprendiz") : Boolean(currentUser));
       section.hidden = !allowed; nav.hidden = !allowed;
       if (allowed && !metasAprendizInicializado) {
         metasAprendizInicializado = true;
@@ -6983,7 +7011,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const nav = $("metas-estagio-nav-link");
       if (!section || !nav) return;
       const allowed = currentProfile?.role === "admin" ||
-        (currentProfile?.role === "supervisor" ? moduloPermitido("metas_estagio") : Boolean(currentUser));
+        (["supervisor", "consultor"].includes(currentProfile?.role) ? moduloPermitido("metas_estagio") : Boolean(currentUser));
       section.hidden = !allowed;
       nav.hidden = !allowed;
       if (!allowed || metasEstagioInicializado) return;
@@ -8007,8 +8035,313 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       }
       // Chamado pelo portal somente quando o usuário tem acesso ao módulo.
       // A visibilidade da seção é decidida em aplicarAcessoVagasAprendiz().
+      // Nomes de consultor da Carteira (usado no cadastro de acesso dos consultores).
+      window.nomesCarteira = () => [...new Set(dados.map(r => txt(r.consultor)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
       window.inicializarCarteiraConsultores=function(){
         if(!(window.sb||sb))return;
         if(!inicializado){configurarEventos();inicializado=true;carregar();}
+      };
+    })();
+
+    // ==================================================
+    // ÁREA DO CONSULTOR — "Meus resultados"
+    // O consultor vê só os números dele (o banco garante isso: consultores.sql).
+    // O admin pode abrir a mesma tela "como" qualquer consultor, para conferir.
+    // ==================================================
+    (() => {
+      const el = id => document.getElementById(id);
+      const txt = v => v == null ? "" : String(v).trim();
+      const chave = v => normalize(v).replace(/\s+/g, " ");
+      const inteiro = v => Number(v || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
+      const moeda = v => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(v) || 0);
+      const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const periodoKey = v => {
+        const m = txt(v).match(/(\d{4})[-/](\d{1,2})/);
+        if (m) return `${m[1]}-${String(Number(m[2])).padStart(2, "0")}`;
+        const d = new Date(txt(v));
+        return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      };
+      const periodoLabel = p => {
+        if (!p) return "—";
+        const [a, m] = p.split("-").map(Number);
+        return new Date(a, m - 1, 1, 12).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+      };
+      const ativo = r => [true, 1, "1", "true", "t", "sim", "ativo"].includes(typeof r.ativo_no_mes === "string" ? r.ativo_no_mes.toLowerCase().trim() : r.ativo_no_mes);
+      const pctMeta = (real, meta) => meta > 0 ? (real / meta) * 100 : null;
+      const pctTexto = p => p == null ? "Sem meta" : `${p.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+      const pctClasse = p => p == null ? "" : p > 100 ? "mr-ok" : p >= 90 ? "mr-quase" : "mr-baixo";
+      const variacao = (v, formato) => v == null ? "Sem mês anterior para comparar"
+        : v === 0 ? "Igual ao mês anterior" : `${v > 0 ? "+" : ""}${formato(v)} vs mês anterior`;
+      const classeVar = v => v == null || v === 0 ? "" : v > 0 ? "mr-sobe" : "mr-cai";
+
+      let iniciado = false, carregando = false, grafico = null;
+      let perfil = null;            // { nome, outros_nomes, subsede }
+      let contratos = [], metas = [], posicao = null, subs = [], vagas = [];
+
+      const ehAdmin = () => currentProfile?.role === "admin";
+      const nomes = () => perfil ? [perfil.nome, ...(perfil.outros_nomes || [])].map(chave).filter(Boolean) : [];
+
+      function mensagem(texto, tipo = "info") {
+        const m = el("mr-mensagem");
+        if (!m) return;
+        m.textContent = texto;
+        m.dataset.tipo = tipo;
+        m.hidden = !texto;
+      }
+
+      async function lerTudo(consulta) {
+        const todos = [];
+        for (let inicio = 0; ; inicio += 1000) {
+          const { data, error } = await consulta().range(inicio, inicio + 999);
+          if (error) throw error;
+          todos.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+        return todos;
+      }
+
+      async function configurar() {
+        const section = el("meus-resultados-section"), nav = el("meus-resultados-nav-link");
+        if (!section || !nav) return;
+        const permitido = ehConsultor() || ehAdmin();
+        section.hidden = !permitido;
+        nav.hidden = !permitido;
+        if (!permitido) return;
+        if (el("meus-resultados-nav-texto")) el("meus-resultados-nav-texto").textContent = ehAdmin() ? "Área do consultor (prévia)" : "Meus resultados";
+        if (ehConsultor()) {
+          // Para o consultor, "Meus resultados" vem logo depois da Visão geral.
+          const primeiro = document.querySelector('.nav-link[href="#inicio"]');
+          if (primeiro && primeiro.nextElementSibling !== nav) primeiro.after(nav);
+        }
+        if (iniciado) return;
+        iniciado = true;
+        el("mr-atualizar")?.addEventListener("click", carregar);
+        el("mr-mes")?.addEventListener("change", renderizar);
+        el("mr-exportar")?.addEventListener("click", exportar);
+        el("mr-ver-como")?.addEventListener("focus", () => { if (el("mr-ver-como").options.length <= 1) preencherVerComo(); });
+        el("mr-ver-como")?.addEventListener("change", async e => {
+          const [nome, subsede, outros] = (e.target.value || "").split("|");
+          perfil = nome ? { nome, subsede: subsede || "", outros_nomes: outros ? outros.split(",") : [] } : null;
+          await carregar();
+        });
+        if (ehAdmin()) {
+          el("mr-ver-como-wrap").hidden = false;
+          await preencherVerComo();
+          mensagem("Prévia do administrador: escolha um consultor em \"Ver como\" para ver a tela exatamente como ele vê.");
+          return;
+        }
+        const { data, error } = await sb.from("consultor_acessos").select("nome, outros_nomes, subsede").eq("user_id", currentUser.id).maybeSingle();
+        if (error || !data) {
+          mensagem(error && /does not exist|schema cache/i.test(error.message || "")
+            ? "A área do consultor ainda não foi instalada (falta rodar o consultores.sql)."
+            : "Seu login ainda não foi ligado ao seu nome na Carteira. Peça ao administrador para liberar seu acesso.", "error");
+          return;
+        }
+        perfil = data;
+        await carregar();
+      }
+
+      async function preencherVerComo() {
+        const select = el("mr-ver-como");
+        if (!select) return;
+        const { data } = await sb.from("consultor_acessos").select("nome, outros_nomes, subsede").order("nome");
+        const ligados = new Map((data || []).map(c => [chave(c.nome), c]));
+        const daCarteira = typeof window.nomesCarteira === "function" ? window.nomesCarteira() : [];
+        const todos = [...new Set([...(data || []).map(c => c.nome), ...daCarteira])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+        const atual = select.value;
+        select.replaceChildren(new Option("Escolha um consultor", ""));
+        todos.forEach(n => {
+          const c = ligados.get(chave(n));
+          select.add(new Option(`${n}${c ? " ✓" : ""}`, [n, c?.subsede || "", (c?.outros_nomes || []).join(",")].join("|")));
+        });
+        if ([...select.options].some(o => o.value === atual)) select.value = atual;
+      }
+
+      async function carregar() {
+        if (carregando || !perfil) return;
+        carregando = true;
+        const botao = el("mr-atualizar");
+        setLoading(botao, true, "Carregando…");
+        mensagem("");
+        try {
+          const admin = ehAdmin();
+          const meus = nomes();
+          const doConsultor = r => meus.includes(chave(r.consultor));
+          const campos = "periodo_referencia,empresa,cnpj,consultor,cidade,subsede,aprendiz,tipo_contrato,cartao_futuro,contribuicao_mensal,ativo_no_mes";
+          const [c, m, p, s, v] = await Promise.all([
+            lerTudo(() => admin ? sb.from("bi_carteira_consultores").select(campos).eq("consultor", perfil.nome) : sb.from("bi_carteira_consultores").select(campos)),
+            lerTudo(() => sb.from("bi_aprendiz_historico").select("data_referencia,subsede,meta_numero_jovens,meta_faturamento").eq("tipo", "Matriz")).catch(() => []),
+            sb.rpc("portal_minha_posicao", admin ? { p_nome: perfil.nome } : {}).then(r => r.data || null, () => null),
+            lerTudo(() => sb.from(SUB_VIEW).select(SUB_FIELDS.join(","))).catch(() => []),
+            lerTudo(() => sb.from("vw_vagas_aprendiz_bi").select("*")).catch(() => [])
+          ]);
+          contratos = admin ? c.filter(doConsultor) : c;
+          // Subsede do consultor: a cadastrada no acesso ou a mais comum na carteira dele.
+          if (!perfil.subsede) {
+            const cont = new Map();
+            contratos.forEach(r => cont.set(subsedePadrao(r.subsede), (cont.get(subsedePadrao(r.subsede)) || 0) + 1));
+            perfil.subsede = [...cont.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+          }
+          const regional = chave(regionalMeta(perfil.subsede));
+          metas = m.filter(r => chave(regionalMeta(r.subsede)) === regional);
+          posicao = p;
+          const daPessoa = (r, campos) => campos.some(k => meus.includes(chave(r[k])));
+          subs = s.map(normalizarRegistroSubstituicao).filter(r => !admin || daPessoa(r, ["angariador"]));
+          vagas = v.filter(r => !admin || daPessoa(r, ["angariador", "solicitado_por"]));
+          const meses = [...new Set(contratos.map(r => periodoKey(r.periodo_referencia)).filter(Boolean))].sort().reverse();
+          const sel = el("mr-mes"), anterior = sel.value;
+          sel.replaceChildren(...meses.map(x => new Option(periodoLabel(x), x)));
+          sel.value = meses.includes(anterior) ? anterior : (meses[0] || "");
+          renderizar();
+          resumoInicio();
+          if (!contratos.length) mensagem(`Nenhum contrato encontrado para "${perfil.nome}" na Carteira. Confira se o nome está igual ao da Carteira.`, "error");
+        } catch (error) {
+          console.error("Meus resultados:", error);
+          mensagem(`Não foi possível carregar seus resultados: ${friendlyError(error)}`, "error");
+        } finally {
+          carregando = false;
+          setLoading(botao, false);
+        }
+      }
+
+      function metaDoMes(mes) {
+        const porMes = new Map();
+        metas.forEach(r => {
+          const k = periodoKey(r.data_referencia);
+          if (!k || k > mes) return;
+          if (!porMes.has(k)) porMes.set(k, { mj: 0, mf: 0 });
+          porMes.get(k).mj += Number(r.meta_numero_jovens) || 0;
+          porMes.get(k).mf += Number(r.meta_faturamento) || 0;
+        });
+        const ultimo = [...porMes.keys()].sort().at(-1);
+        return ultimo ? porMes.get(ultimo) : null;
+      }
+
+      function resumoMes(mes) {
+        const linhas = contratos.filter(r => periodoKey(r.periodo_referencia) === mes);
+        const ativos = linhas.filter(ativo).length;
+        const fat = linhas.reduce((t, r) => t + (Number(r.contribuicao_mensal) || 0), 0);
+        const meta = metaDoMes(mes);
+        return { linhas, ativos, fat, meta, pj: pctMeta(ativos, meta?.mj || 0), pf: pctMeta(fat, meta?.mf || 0) };
+      }
+
+      function renderizar() {
+        const mes = el("mr-mes")?.value || "";
+        const meses = [...el("mr-mes").options].map(o => o.value).sort();
+        const anterior = meses.filter(x => x < mes).at(-1) || "";
+        const atual = resumoMes(mes), antes = anterior ? resumoMes(anterior) : null;
+        const regionalNome = regionalMeta(perfil.subsede) || "—";
+        el("mr-titulo").textContent = ehAdmin() ? `Resultados de ${perfil.nome}` : `Olá, ${perfil.nome.split(" ")[0]}!`;
+        el("mr-subtitulo").textContent = `${periodoLabel(mes)} · subsede ${subsedePadrao(perfil.subsede) || "—"} · a meta é da regional ${regionalNome} inteira, não individual.`;
+
+        const pos = posicao?.atual && posicao.mes === mes ? posicao.atual : null;
+        const posAntes = pos && posicao?.antes ? posicao.antes : null;
+        const mov = pos && posAntes ? posAntes.pos - pos.pos : null;
+        const cartao = (titulo, valor, detalhe, classeValor = "", classeDetalhe = "") => `
+          <article class="mr-card"><span>${esc(titulo)}</span><strong class="${classeValor}">${esc(valor)}</strong><small class="${classeDetalhe}">${esc(detalhe)}</small></article>`;
+        const dAtivos = antes ? atual.ativos - antes.ativos : null, dFat = antes ? atual.fat - antes.fat : null;
+        el("mr-cards").innerHTML = [
+          cartao("Jovens ativos", inteiro(atual.ativos), variacao(dAtivos, inteiro), "", classeVar(dAtivos)),
+          cartao("Sua parte da meta de jovens", pctTexto(atual.pj), atual.meta ? `${inteiro(atual.ativos)} de ${inteiro(atual.meta.mj)} da regional ${regionalNome}` : "Sem meta cadastrada para a regional", pctClasse(atual.pj)),
+          cartao("Faturamento", moeda(atual.fat), variacao(dFat, moeda), "", classeVar(dFat)),
+          cartao("Sua parte da meta de faturamento", pctTexto(atual.pf), atual.meta ? `${moeda(atual.fat)} de ${moeda(atual.meta.mf)}` : "Sem meta cadastrada para a regional", pctClasse(atual.pf)),
+          pos
+            ? cartao("Sua posição no ranking", `${pos.pos}º de ${pos.total}`,
+                `Na regional: ${pos.pos_regional}º de ${pos.total_regional}` + (mov == null ? "" : mov > 0 ? ` · subiu ${mov}` : mov < 0 ? ` · caiu ${-mov}` : " · mesma posição"),
+                "mr-posicao", mov > 0 ? "mr-sobe" : mov < 0 ? "mr-cai" : "")
+            : cartao("Sua posição no ranking", "—", posicao ? "Disponível só para o mês mais recente." : "Ranking indisponível no momento.")
+        ].join("");
+
+        // Evolução
+        const serie = meses.map(x => ({ mes: x, ...resumoMes(x) }));
+        if (window.Chart && el("mr-grafico")) {
+          grafico?.destroy?.();
+          grafico = new Chart(el("mr-grafico"), {
+            type: "line",
+            data: { labels: serie.map(x => periodoLabel(x.mes)), datasets: [
+              { label: "Jovens ativos", data: serie.map(x => x.ativos), borderColor: "#245b91", backgroundColor: "#245b9122", tension: .28, pointRadius: 4, yAxisID: "y", fill: true },
+              { label: "Faturamento (R$)", data: serie.map(x => Math.round(x.fat)), borderColor: "#16835b", backgroundColor: "#16835b22", tension: .28, pointRadius: 4, yAxisID: "y1" }
+            ] },
+            options: { responsive: true, maintainAspectRatio: false, animation: false,
+              plugins: { legend: { position: "bottom" },
+                tooltip: { callbacks: { label: ctx => ctx.datasetIndex ? `Faturamento: ${moeda(ctx.raw)}` : `Jovens ativos: ${inteiro(ctx.raw)}` } },
+                datalabels: { display: ctx => ctx.datasetIndex === 0, align: "top", color: "#34445b", font: { weight: "600", size: 10 } } },
+              scales: { y: { beginAtZero: true, grace: "12%", position: "left", ticks: { precision: 0 } },
+                y1: { beginAtZero: true, grace: "12%", position: "right", grid: { drawOnChartArea: false }, ticks: { callback: v => moeda(v).replace(",00", "") } },
+                x: { ticks: { maxRotation: 0 } } } }
+          });
+        }
+
+        // Substituições pendentes (não realizadas)
+        const pendentes = subs.filter(r => !r._realizada).sort((a, b) => (b._dias ?? -1) - (a._dias ?? -1));
+        const atrasadas = pendentes.filter(r => r._atrasada).length;
+        el("mr-subs-contagem").textContent = `${inteiro(pendentes.length)} pendente(s) · ${inteiro(atrasadas)} em atraso`;
+        el("mr-subs-contagem").className = `mr-contagem ${atrasadas ? "mr-contagem-alerta" : ""}`;
+        el("mr-subs-corpo").innerHTML = pendentes.length ? pendentes.slice(0, 50).map(r => `<tr class="${r._atrasada ? "mr-linha-alerta" : ""}">
+            <td>${esc(r.jovem || "—")}</td><td>${esc(r.empresa || "—")}</td><td>${r._dias == null ? "—" : inteiro(r._dias)}</td>
+            <td>${r._atrasada ? '<span class="mr-selo mr-selo-alerta">Em atraso</span>' : '<span class="mr-selo">No prazo</span>'}</td></tr>`).join("")
+          : '<tr><td colspan="4">Nenhuma substituição pendente. 👏</td></tr>';
+
+        // Vagas em aberto
+        const aberta = r => {
+          const st = normalize(r.status_simplificado || r.status).toUpperCase();
+          return (st.includes("ABERT") || st.includes("AGUARDANDO") || st.includes("PENDENTE")) && !st.includes("FECHAD") && !st.includes("CANCEL");
+        };
+        const hoje = Date.now();
+        const abertas = vagas.filter(aberta).map(r => {
+          const d = txt(r.solicitado_em || r.data_solicitacao).slice(0, 10);
+          const t = /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + "T12:00:00").getTime() : NaN;
+          return { ...r, dias: Number.isNaN(t) ? null : Math.floor((hoje - t) / 864e5) };
+        }).sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1));
+        const antigas = abertas.filter(r => (r.dias ?? 0) > 30).length;
+        el("mr-vagas-contagem").textContent = `${inteiro(abertas.length)} em aberto · ${inteiro(antigas)} há mais de 30 dias`;
+        el("mr-vagas-contagem").className = `mr-contagem ${antigas ? "mr-contagem-atencao" : ""}`;
+        el("mr-vagas-corpo").innerHTML = abertas.length ? abertas.slice(0, 50).map(r => `<tr class="${(r.dias ?? 0) > 30 ? "mr-linha-atencao" : ""}">
+            <td>${esc(r.empresa || r.razao_social || "—")}</td><td>${esc(r.curso_bi || r.curso || r.nome_curso || "—")}</td><td>${r.dias == null ? "—" : inteiro(r.dias)}</td></tr>`).join("")
+          : '<tr><td colspan="3">Nenhuma vaga em aberto.</td></tr>';
+
+        // Contratos do mês
+        el("mr-contratos-corpo").innerHTML = atual.linhas.length ? atual.linhas
+          .sort((a, b) => txt(a.empresa).localeCompare(txt(b.empresa), "pt-BR"))
+          .map(r => `<tr><td>${esc(r.empresa || "—")}</td><td>${esc(r.cnpj || "—")}</td><td>${esc(r.aprendiz || "—")}</td><td>${esc(r.cidade || "—")}</td>
+            <td>${esc(r.tipo_contrato || "—")}</td><td>${ativo(r) ? "Ativo" : "Inativo"}</td><td>${moeda(r.contribuicao_mensal)}</td></tr>`).join("")
+          : '<tr><td colspan="7">Nenhum contrato neste mês.</td></tr>';
+      }
+
+      function resumoInicio() {
+        if (!ehConsultor() || typeof window.atualizarResumoInicio !== "function") return;
+        const mes = [...el("mr-mes").options].map(o => o.value).sort().at(-1);
+        if (!mes) return;
+        const r = resumoMes(mes);
+        const pendentes = subs.filter(x => !x._realizada), atrasadas = pendentes.filter(x => x._atrasada);
+        window.atualizarResumoInicio("meus", {
+          cards: [
+            { titulo: "Sua parte da meta de jovens", valor: pctTexto(r.pj), detalhe: `${inteiro(r.ativos)} jovens ativos · ${periodoLabel(mes)}`, alvo: "#meus-resultados-section", tom: r.pj > 100 ? "ok" : r.pj >= 90 ? "atencao" : "alerta" },
+            ...(posicao?.atual ? [{ titulo: "Sua posição no ranking", valor: `${posicao.atual.pos}º de ${posicao.atual.total}`, detalhe: `Na regional: ${posicao.atual.pos_regional}º de ${posicao.atual.total_regional}`, alvo: "#meus-resultados-section" }] : []),
+            { titulo: "Suas substituições pendentes", valor: inteiro(pendentes.length), detalhe: `${inteiro(atrasadas.length)} em atraso`, alvo: "#meus-resultados-section", tom: atrasadas.length ? "alerta" : "ok" }
+          ],
+          alertas: atrasadas.length ? [{ nivel: atrasadas.some(x => (x._dias ?? 0) > 60) ? "alto" : "medio", alvo: "#meus-resultados-section",
+            texto: `Você tem ${atrasadas.length} substituição(ões) em atraso. A mais antiga está há ${inteiro(atrasadas.reduce((m, x) => Math.max(m, x._dias ?? 0), 0))} dias.` }] : []
+        });
+      }
+
+      function exportar() {
+        const mes = el("mr-mes")?.value || "";
+        const r = resumoMes(mes);
+        baixarExcel(`meus-resultados-${mes || dataArquivo()}.xlsx`, [{
+          nome: "Meus contratos", titulo: `${perfil?.nome || "Consultor"} — contratos de ${periodoLabel(mes)}`,
+          colunas: [{ titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Aprendiz / Contrato" }, { titulo: "Cidade" }, { titulo: "Tipo" }, { titulo: "Situação" }, { titulo: "Contribuição mensal", tipo: "moeda" }],
+          linhas: r.linhas.map(x => [x.empresa, x.cnpj, x.aprendiz, x.cidade, x.tipo_contrato, ativo(x) ? "Ativo" : "Inativo", x.contribuicao_mensal])
+        }]);
+      }
+
+      window.configurarMeusResultados = () => configurar().catch(e => console.error("Meus resultados:", e));
+      window.verComoConsultor = async valor => {
+        const sel = el("mr-ver-como");
+        if (!sel) return;
+        await preencherVerComo();
+        const opcao = [...sel.options].find(o => o.value.split("|")[0] === valor);
+        if (opcao) { sel.value = opcao.value; sel.dispatchEvent(new Event("change")); }
+        el("meus-resultados-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
       };
     })();
