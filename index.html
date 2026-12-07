@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261207-sem-leads-v1">
+      <link rel="stylesheet" href="./style.css?v=20261207-consultor-v1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261207-sem-leads-v1" defer></script>
+      <script src="./script.js?v=20261207-consultor-v1" defer></script>
 
       <style>
 
@@ -501,6 +501,10 @@
             <span class="nav-icon">▦</span> Visão geral
           </a>
 
+          <a class="nav-link" href="#meus-resultados-section" id="meus-resultados-nav-link" hidden>
+            <span class="nav-icon">★</span> <span id="meus-resultados-nav-texto">Meus resultados</span>
+          </a>
+
           <a class="nav-link" href="#dashboards">
             <span class="nav-icon">▤</span> Meus dashboards
           </a>
@@ -640,6 +644,43 @@
               <h3>Alertas</h3>
               <ul id="inicio-alertas-lista"><li class="inicio-alerta-vazio">Carregando…</li></ul>
             </article>
+          </section>
+
+          <!-- ÁREA DO CONSULTOR: cada consultor vê só os números dele -->
+          <section id="meus-resultados-section" class="dashboard-section mr-section" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">ÁREA DO CONSULTOR</p>
+                <h2 id="mr-titulo">Meus resultados</h2>
+                <p class="muted" id="mr-subtitulo">Sua carteira, sua parte da meta da regional, sua posição no ranking e suas pendências.</p>
+              </div>
+              <div class="mr-topo-acoes">
+                <label id="mr-ver-como-wrap" hidden>Ver como o consultor (prévia do admin)
+                  <select id="mr-ver-como"><option value="">Escolha um consultor</option></select>
+                </label>
+                <label>Mês<select id="mr-mes"><option value="">—</option></select></label>
+                <button type="button" id="mr-atualizar" class="mr-botao">↻ Atualizar</button>
+              </div>
+            </div>
+            <p id="mr-mensagem" class="mr-mensagem" role="status" aria-live="polite"></p>
+            <div class="mr-cards" id="mr-cards"></div>
+            <div class="mr-grid">
+              <article class="cc-painel mr-wide"><h3>Minha evolução mês a mês</h3><p class="muted">Jovens ativos e faturamento da sua carteira em cada mês.</p><div class="cc-grafico-area"><canvas id="mr-grafico"></canvas></div></article>
+              <article class="cc-painel">
+                <div class="mr-painel-topo"><h3>Substituições pendentes</h3><span class="mr-contagem" id="mr-subs-contagem">—</span></div>
+                <p class="muted">Onde você é o angariador. As mais atrasadas primeiro.</p>
+                <div class="cc-tabela-scroll"><table class="mr-tabela"><thead><tr><th>Jovem</th><th>Empresa</th><th>Dias</th><th>Situação</th></tr></thead><tbody id="mr-subs-corpo"><tr><td colspan="4">Carregando…</td></tr></tbody></table></div>
+              </article>
+              <article class="cc-painel">
+                <div class="mr-painel-topo"><h3>Vagas em aberto</h3><span class="mr-contagem" id="mr-vagas-contagem">—</span></div>
+                <p class="muted">Onde você é o angariador ou quem solicitou. As mais antigas primeiro.</p>
+                <div class="cc-tabela-scroll"><table class="mr-tabela"><thead><tr><th>Empresa</th><th>Curso</th><th>Dias</th></tr></thead><tbody id="mr-vagas-corpo"><tr><td colspan="3">Carregando…</td></tr></tbody></table></div>
+              </article>
+              <article class="cc-painel mr-wide">
+                <div class="mr-painel-topo"><h3>Meus contratos no mês</h3><button type="button" class="cc-botao-excel" id="mr-exportar">⤓ Exportar Excel</button></div>
+                <div class="cc-tabela-scroll"><table class="mr-tabela"><thead><tr><th>Empresa</th><th>CNPJ</th><th>Aprendiz / Contrato</th><th>Cidade</th><th>Tipo</th><th>Situação</th><th>Contribuição mensal</th></tr></thead><tbody id="mr-contratos-corpo"><tr><td colspan="7">Carregando…</td></tr></tbody></table></div>
+              </article>
+            </div>
           </section>
 
           <!-- MEUS DASHBOARDS -->
@@ -1544,40 +1585,44 @@
                 </form>
               </section>
 
-              <!-- RELATÓRIO SEMANAL EM PDF POR E-MAIL -->
+              <!-- ACESSO DOS CONSULTORES -->
+              <section class="admin-card admin-card-wide" id="consultores-acesso-card">
+                <h3>
+                  <span class="admin-card-icon">★</span>
+                  Acesso dos consultores
+                </h3>
+                <p class="muted">Ligue o login de cada consultor ao nome dele na Carteira. Ele passa a ver só "Meus resultados": a carteira dele, a parte dele na meta da regional, a posição no ranking (sem ver os colegas), as substituições e as vagas dele. Crie o login antes, em "Cadastrar usuário", como Usuário comum.</p>
+                <div class="ca-form">
+                  <label>Login (usuário)<select id="ca-usuario"><option value="">Escolha o login</option></select></label>
+                  <label>Nome na Carteira<input id="ca-nome" list="ca-nomes-lista" placeholder="Como aparece na Carteira"></label>
+                  <label>Subsede<select id="ca-subsede"><option value="">Escolha a subsede</option></select></label>
+                  <label>Outros nomes <small>(opcional)</small><input id="ca-outros" placeholder="Como aparece em Substituições/Vagas, separados por vírgula"></label>
+                </div>
+                <datalist id="ca-nomes-lista"></datalist>
+                <div class="ca-acoes ca-acoes-direita">
+                  <button type="button" id="ca-liberar">Liberar acesso</button>
+                </div>
+                <p id="ca-mensagem" role="status" aria-live="polite"></p>
+                <div class="relatorio-tabela-scroll">
+                  <table class="relatorio-tabela">
+                    <thead><tr><th>Consultor</th><th>Login</th><th>Subsede</th><th>Outros nomes</th><th></th></tr></thead>
+                    <tbody id="ca-lista"><tr><td colspan="5">Carregando…</td></tr></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <!-- RELATÓRIO SEMANAL EM PDF -->
               <section class="admin-card admin-card-wide" id="relatorio-card">
                 <h3>
-                  <span class="admin-card-icon">✉</span>
-                  Relatório semanal por e-mail (PDF)
+                  <span class="admin-card-icon">⤓</span>
+                  Relatório semanal (PDF)
                 </h3>
-                <p class="muted">Toda segunda-feira às 7h40 o portal envia um PDF com metas, ranking de consultores, substituições e vagas em aberto. Quem tem subsede recebe só a dela; quem fica com "Todas" recebe o geral.</p>
-                <label class="relatorio-chave"><input type="checkbox" id="relatorio-ativo"> Envio automático ligado</label>
-                <div class="relatorio-novo">
-                  <input id="relatorio-nome" placeholder="Nome (ex.: Supervisor Maringá)">
-                  <input id="relatorio-email" type="email" placeholder="email@gerar.org.br">
-                  <select id="relatorio-subsede"><option value="">Todas as subsedes</option></select>
-                  <button type="button" id="relatorio-adicionar">Adicionar</button>
-                </div>
-                <div class="relatorio-tabela-scroll">
-                  <table class="relatorio-tabela">
-                    <thead><tr><th>Nome</th><th>E-mail</th><th>Recebe</th><th>Ativo</th><th></th></tr></thead>
-                    <tbody id="relatorio-destinatarios"><tr><td colspan="5">Carregando…</td></tr></tbody>
-                  </table>
-                </div>
+                <p class="muted">Gera na hora um PDF com metas por regional, ranking de consultores, substituições em andamento e vagas em aberto. Escolha a subsede (ou todas) e baixe para enviar por e-mail.</p>
                 <div class="relatorio-acoes">
                   <select id="relatorio-previa-subsede" aria-label="Subsede do PDF"><option value="">Todas as subsedes</option></select>
-                  <button type="button" id="relatorio-baixar" class="relatorio-secundario">⤓ Baixar PDF agora</button>
-                  <button type="button" id="relatorio-teste" class="relatorio-secundario">Enviar teste para mim</button>
-                  <button type="button" id="relatorio-enviar">Enviar agora para todos</button>
+                  <button type="button" id="relatorio-baixar">⤓ Baixar PDF</button>
                 </div>
                 <p id="relatorio-mensagem" role="status" aria-live="polite"></p>
-                <h4 class="relatorio-subtitulo">Últimos envios</h4>
-                <div class="relatorio-tabela-scroll">
-                  <table class="relatorio-tabela">
-                    <thead><tr><th>Quando</th><th>Origem</th><th>E-mails enviados</th><th>Situação</th></tr></thead>
-                    <tbody id="relatorio-envios"><tr><td colspan="4">Nenhum envio ainda.</td></tr></tbody>
-                  </table>
-                </div>
               </section>
             </div>
           </section>
