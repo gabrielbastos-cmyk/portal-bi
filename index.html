@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261207-subsedes-v1">
+      <link rel="stylesheet" href="./style.css?v=20261207-pipedrive-dono-v1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261207-subsedes-v1" defer></script>
+      <script src="./script.js?v=20261207-pipedrive-dono-v1" defer></script>
 
       <style>
 
@@ -513,6 +513,9 @@
           <a class="nav-link" href="#carteira-consultores-section" id="carteira-consultores-nav-link" hidden>
             <span class="nav-icon">▤</span> Carteira dos Consultores
           </a>
+          <a class="nav-link" href="#leads-section" id="leads-nav-link" hidden>
+            <span class="nav-icon">◎</span> Geração de Leads
+          </a>
           <a
             class="nav-link"
             href="#substituicoes-section"
@@ -623,6 +626,22 @@
                 <strong>Ativo</strong>
                 <small>Sessão autenticada</small>
               </div>
+            </article>
+          </section>
+
+          <!-- RESUMO DO DIA: números e alertas das áreas que o usuário acessa -->
+          <section class="inicio-resumo" id="inicio-resumo" hidden aria-label="Resumo do dia">
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">RESUMO DO DIA</p>
+                <h2>O que precisa de atenção</h2>
+                <p class="muted">Números das áreas que você acessa. Clique em um cartão ou alerta para abrir a área.</p>
+              </div>
+            </div>
+            <div class="inicio-cards" id="inicio-cards"></div>
+            <article class="inicio-alertas">
+              <h3>Alertas</h3>
+              <ul id="inicio-alertas-lista"><li class="inicio-alerta-vazio">Carregando…</li></ul>
             </article>
           </section>
 
@@ -968,6 +987,132 @@
               <div class="cc-tabela-scroll"><table><thead><tr><th>Período</th><th>Consultor</th><th>Subsede</th><th>Empresa</th><th>CNPJ</th><th>Aprendiz / Contrato</th><th>Cidade</th><th>Tipo</th><th>Cartão Futuro</th><th>Status</th><th>Contribuição mensal</th></tr></thead><tbody id="cc-tabela-corpo"><tr><td colspan="11">Carregando dados…</td></tr></tbody></table></div>
               <div class="cc-botoes" style="justify-content:flex-end;margin-top:14px"><button id="cc-anterior" type="button" disabled>← Anterior</button><button id="cc-proxima" type="button" disabled>Próxima →</button></div>
             </article>
+          </section>
+
+          <!-- GERAÇÃO DE LEADS — EMPRESAS COM COTA DE APRENDIZ -->
+          <section id="leads-section" class="dashboard-section" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">PROSPECÇÃO</p>
+                <h2>Geração de Leads · Jovem Aprendiz</h2>
+                <p class="muted" id="leads-descricao">Importe a planilha do Econodata, confira no Pipedrive e envie cada empresa para o consultor da subsede.</p>
+              </div>
+              <div class="leads-topo-acoes">
+                <button type="button" class="leads-botao-primario" id="leads-econodata-abrir">⌕ Buscar do Econodata</button>
+                <label class="leads-botao-secundario" id="leads-importar-label" for="leads-arquivo">⇪ Importar planilha</label>
+                <input id="leads-arquivo" type="file" accept=".csv,.txt,.xlsx,.xls" hidden>
+                <button type="button" class="access-pill" id="leads-atualizar">Atualizar ↻</button>
+              </div>
+            </div>
+
+            <p id="leads-mensagem" class="leads-mensagem" role="status" aria-live="polite"></p>
+
+            <!-- BUSCA DIRETA NO ECONODATA (pesquisas salvas) -->
+            <article class="leads-painel leads-econodata" id="leads-econodata" hidden>
+              <div class="leads-painel-topo">
+                <div>
+                  <h3>Buscar empresas no Econodata</h3>
+                  <p class="muted">Monte e salve a pesquisa na plataforma Econodata (filtros de estado, cidade, funcionários, atividade). Aqui você escolhe a pesquisa salva e o portal traz as empresas.</p>
+                </div>
+                <div class="leads-botoes">
+                  <span class="leads-saldo" id="leads-econodata-saldo">Saldo: —</span>
+                  <button type="button" class="leads-botao-secundario" id="leads-econodata-fechar">Fechar</button>
+                </div>
+              </div>
+              <div class="leads-econodata-form">
+                <label>Pesquisa salva<select id="leads-econodata-pesquisa"><option value="">Carregando pesquisas…</option></select></label>
+                <label>Quantidade máxima<select id="leads-econodata-limite"><option value="50">50 empresas</option><option value="100" selected>100 empresas</option><option value="200">200 empresas</option><option value="500">500 empresas</option><option value="1000">1.000 empresas</option></select></label>
+                <button type="button" class="leads-botao-secundario" id="leads-econodata-contar">Contar empresas</button>
+                <button type="button" class="leads-botao-primario" id="leads-econodata-buscar">Buscar e ver prévia</button>
+              </div>
+              <p class="leads-econodata-info" id="leads-econodata-info">Cada busca consome tokens do Econodata. Use “Contar empresas” antes para saber o tamanho da pesquisa. A prévia mostra tudo antes de gravar.</p>
+              <button type="button" class="leads-botao-link leads-diagnostico" id="leads-econodata-reiniciar" hidden>Começar esta pesquisa do início</button>
+              <button type="button" class="leads-botao-link leads-diagnostico" id="leads-econodata-diagnostico" hidden>Ver campos que o Econodata devolve (1 empresa)</button>
+              <pre class="leads-diagnostico-saida" id="leads-econodata-diagnostico-saida" hidden></pre>
+            </article>
+
+            <!-- PRÉVIA DA IMPORTAÇÃO -->
+            <article class="leads-painel leads-previa" id="leads-previa" hidden>
+              <div class="leads-painel-topo">
+                <div>
+                  <h3>Prévia da importação</h3>
+                  <p class="muted" id="leads-previa-arquivo"></p>
+                </div>
+                <div class="leads-botoes">
+                  <button type="button" class="leads-botao-secundario" id="leads-previa-cancelar">Cancelar</button>
+                  <button type="button" class="leads-botao-primario" id="leads-previa-confirmar">Importar leads</button>
+                </div>
+              </div>
+              <div class="leads-previa-resumo" id="leads-previa-resumo"></div>
+              <p class="leads-previa-colunas" id="leads-previa-colunas"></p>
+              <div class="leads-tabela-scroll"><table class="leads-tabela"><thead><tr><th>Empresa</th><th>Município</th><th>Subsede</th><th>Consultor</th><th>Funcionários</th><th>Cota</th><th>Score</th><th>Situação</th></tr></thead><tbody id="leads-previa-corpo"></tbody></table></div>
+            </article>
+
+            <!-- INDICADORES -->
+            <div class="leads-kpis">
+              <article class="leads-kpi"><span>Novos para enviar</span><strong id="leads-kpi-novos">0</strong><small>Prontos para o consultor</small></article>
+              <article class="leads-kpi"><span>Vagas de aprendiz (novos)</span><strong id="leads-kpi-cota">0</strong><small>Soma da cota mínima estimada</small></article>
+              <article class="leads-kpi"><span>Enviados ao Pipedrive</span><strong id="leads-kpi-enviados">0</strong><small id="leads-kpi-enviados-mes">—</small></article>
+              <article class="leads-kpi"><span>Já existiam</span><strong id="leads-kpi-existentes">0</strong><small>Clientes ou já no Pipedrive</small></article>
+            </div>
+
+            <!-- FILTROS -->
+            <div class="leads-filtros">
+              <label>Situação<select id="leads-filtro-status"><option value="abertos">Novos e com erro</option><option value="">Todas</option><option value="novo">Novos</option><option value="enviado">Enviados</option><option value="ja_no_pipedrive">Já no Pipedrive</option><option value="parados">Já no Pipedrive · parados há +90 dias</option><option value="ja_cliente">Já é cliente</option><option value="descartado">Descartados</option><option value="erro">Com erro</option></select></label>
+              <label>Subsede<select id="leads-filtro-subsede"><option value="">Todas as subsedes</option></select></label>
+              <label>Consultor<select id="leads-filtro-consultor"><option value="">Todos os consultores</option></select></label>
+              <label>Pesquisar<input id="leads-busca" type="search" placeholder="Empresa, CNPJ, município, contato..."></label>
+            </div>
+
+            <!-- AÇÕES EM LOTE -->
+            <div class="leads-acoes" id="leads-acoes">
+              <span id="leads-selecao-info">Nenhum lead selecionado</span>
+              <div class="leads-botoes">
+                <button type="button" class="leads-botao-secundario" id="leads-conferir">Conferir no Pipedrive</button>
+                <button type="button" class="leads-botao-primario" id="leads-enviar">Enviar ao Pipedrive</button>
+                <button type="button" class="leads-botao-secundario" id="leads-descartar">Descartar</button>
+                <button type="button" class="leads-botao-secundario" id="leads-reabrir">Reabrir</button>
+              </div>
+            </div>
+
+            <!-- LISTA -->
+            <article class="leads-painel">
+              <div class="leads-tabela-scroll">
+                <table class="leads-tabela">
+                  <thead><tr><th class="leads-col-check"><input type="checkbox" id="leads-marcar-pagina" aria-label="Selecionar todos desta página"></th><th>Empresa</th><th>Município</th><th>Subsede</th><th>Consultor</th><th>Funcionários</th><th>Cota</th><th>Score</th><th>Contato RH</th><th>Situação</th></tr></thead>
+                  <tbody id="leads-corpo"><tr><td colspan="10">Carregando…</td></tr></tbody>
+                </table>
+              </div>
+              <div class="leads-paginacao">
+                <span id="leads-paginacao-info"></span>
+                <div class="leads-botoes"><button type="button" class="leads-botao-secundario" id="leads-anterior">← Anterior</button><button type="button" class="leads-botao-secundario" id="leads-proxima">Próxima →</button></div>
+              </div>
+            </article>
+
+            <!-- CONSULTORES (só admin) -->
+            <article class="leads-painel" id="leads-consultores-painel" hidden>
+              <div class="leads-painel-topo">
+                <div>
+                  <h3>Consultores que recebem leads</h3>
+                  <p class="muted">Use o mesmo e-mail do Pipedrive. Os leads novos são distribuídos em rodízio entre os consultores ativos de cada subsede.</p>
+                </div>
+                <button type="button" class="leads-botao-secundario" id="leads-ligar-pipedrive">Ligar ao Pipedrive pelo e-mail</button>
+              </div>
+              <form class="leads-consultor-form" id="leads-consultor-form">
+                <label>Nome<input id="leads-consultor-nome" required placeholder="Nome do consultor"></label>
+                <label>E-mail do Pipedrive<input id="leads-consultor-email" type="email" required placeholder="nome@gerar.org.br"></label>
+                <label>Subsede<select id="leads-consultor-subsede" required></select></label>
+                <button type="submit" class="leads-botao-primario">Adicionar consultor</button>
+              </form>
+              <div class="leads-tabela-scroll">
+                <table class="leads-tabela">
+                  <thead><tr><th>Consultor</th><th>E-mail</th><th>Subsede</th><th>Pipedrive</th><th>Login no portal</th><th>Leads abertos</th><th>Ativo</th><th></th></tr></thead>
+                  <tbody id="leads-consultores-corpo"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <p class="leads-nota">Empresas que já foram importadas antes não entram de novo (o CNPJ é conferido). A cota exibida é uma estimativa mínima (5% dos funcionários, arredondada para cima). A cota real depende das funções que exigem formação profissional. Empresas do Simples Nacional e com menos de 7 funcionários entram como descartadas, porque não têm obrigação.</p>
           </section>
 
           <!-- BI DE SUBSTITUIÇÕES -->
