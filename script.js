@@ -178,31 +178,18 @@
       }
 
       sb.auth.onAuthStateChange((event, session) => {
-        if (event === "SIGNED_IN" && session) {
+        // O Supabase também emite SIGNED_IN ao voltar para a aba;
+        // só recarrega o portal se for outro usuário.
+        if (event === "SIGNED_IN" && session && session.user?.id !== currentUser?.id) {
           setTimeout(() => atualizarPortal(), 0);
         }
 
         if (event === "SIGNED_OUT") {
-          currentUser = null;
-          currentProfile = null;
-          allDashboards = [];
-          adminUsers = [];
-
-          subRegistros = [];
-          subInicializado = false;
-          subPaginaAtual = 1;
-
-          eadRegistros = [];
-          presencialGeoRegistros = [];
-          presencialProtocolosCache = new Map();
-          presencialProtocolosTabelaDisponivel = false;
-          presencialUltimaConsulta = null;
-          eadInicializado = false;
-          eadPaginaAtual = 1;
-
-          destruirGraficosSubstituicoes();
-          destruirMapaEaD();
+          // Recarrega a página para limpar Metas, Estágio, Carteira, Vagas e
+          // qualquer outro dado em memória antes do próximo login.
           mostrarLogin();
+          window.location.reload();
+          return;
         }
       });
     }
@@ -224,7 +211,6 @@
       if ($("login-section")) $("login-section").hidden = true;
       if ($("portal-section")) $("portal-section").hidden = false;
       if ($("user-email")) $("user-email").textContent = currentUser?.email || "";
-      if (typeof window.inicializarCarteiraConsultores === "function") window.inicializarCarteiraConsultores();
     }
 
     if ($("login-form")) {
@@ -265,7 +251,18 @@
       });
     }
 
-    async function atualizarPortal() {
+    // Login pelo formulário e evento SIGNED_IN chamavam esta função ao mesmo
+    // tempo, e os cards de dashboards apareciam duplicados.
+    let atualizacaoPortalEmAndamento = null;
+    function atualizarPortal() {
+      if (!atualizacaoPortalEmAndamento) {
+        atualizacaoPortalEmAndamento = executarAtualizacaoPortal()
+          .finally(() => { atualizacaoPortalEmAndamento = null; });
+      }
+      return atualizacaoPortalEmAndamento;
+    }
+
+    async function executarAtualizacaoPortal() {
       try {
         const { data: { user }, error: userError } = await sb.auth.getUser();
         if (userError) throw userError;
@@ -344,6 +341,7 @@
         (currentProfile?.role !== "supervisor" && Boolean(currentUser));
       if (section) section.hidden = !allowed;
       if (nav) nav.hidden = !allowed;
+      if (allowed && typeof window.inicializarVagasAprendiz === "function") window.inicializarVagasAprendiz();
 
       const dashboardsHidden = currentProfile?.role === "supervisor" && !moduloPermitido("dashboards");
       const dashboardsNav = document.querySelector('a[href="#dashboards"]');
@@ -358,6 +356,7 @@
         (currentProfile?.role !== "supervisor" && Boolean(currentUser));
       if (carteiraSection) carteiraSection.hidden = !carteiraAllowed;
       if (carteiraNav) carteiraNav.hidden = !carteiraAllowed;
+      if (carteiraAllowed && typeof window.inicializarCarteiraConsultores === "function") window.inicializarCarteiraConsultores();
     }
 
     // ==================================================
@@ -369,7 +368,6 @@
 
       const grid = $("dashboard-grid");
       if (!grid) return;
-      grid.replaceChildren();
 
       const { data, error } = await sb
         .from("dashboards")
@@ -377,6 +375,7 @@
         .order("name");
 
       if (error) throw error;
+      grid.replaceChildren();
 
       const dashboardRows = data || [];
       if (currentProfile?.role === "admin") {
@@ -1294,7 +1293,9 @@
         responsive: true,
         maintainAspectRatio: false,
         interaction: { intersect: false, mode: "index" },
-        plugins: { legend: { position: "bottom" }, tooltip: { enabled: true } },
+        // ChartDataLabels é registrado globalmente pela Carteira; aqui os números
+        // já são desenhados por pluginRotulosSubstituicoes.
+        plugins: { legend: { position: "bottom" }, tooltip: { enabled: true }, datalabels: { display: false } },
         scales: {
           x: { ticks: { maxRotation: 45, minRotation: 0 }, grid: { display: false } },
           y: { beginAtZero: true, ticks: { precision: 0 } }
@@ -1373,7 +1374,7 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          plugins: { legend: { position: "bottom" }, tooltip: { enabled: true } }
+          plugins: { legend: { position: "bottom" }, tooltip: { enabled: true }, datalabels: { display: false } }
         }
       });
     }
@@ -2947,8 +2948,8 @@
     // O título usa o município (não o nome interno da unidade).
     function presencialRotuloCartao(row) {
       const municipio = valorTexto(row?.municipio);
-      const cnpjUnidade = String(presencialCnpjUnidade(row) || "").replace(/\\D/g, "");
-      const cnpjMatriz = String(presencialCnpjMatriz(row) || "").replace(/\\D/g, "");
+      const cnpjUnidade = String(presencialCnpjUnidade(row) || "").replace(/\D/g, "");
+      const cnpjMatriz = String(presencialCnpjMatriz(row) || "").replace(/\D/g, "");
       let temMatrizEFilial = false;
 
       if (cnpjUnidade.length === 14) {
@@ -2957,7 +2958,7 @@
         let temFilial = false;
 
         (presencialGeoRegistros || []).forEach(candidato => {
-          const cnpj = String(presencialCnpjUnidade(candidato) || "").replace(/\\D/g, "");
+          const cnpj = String(presencialCnpjUnidade(candidato) || "").replace(/\D/g, "");
           if (cnpj.length !== 14 || cnpj.slice(0, 8) !== raiz) return;
           if (cnpj.slice(8, 12) === "0001") temMatriz = true;
           else temFilial = true;
@@ -4786,7 +4787,7 @@
       if (!elemento) return;
 
       elemento.textContent = texto;
-      elemento.className = `message ${tipo}`;
+      elemento.className = `vagas-message ${tipo}`;
     }
 
     function dataISO(valor) {
@@ -5514,7 +5515,7 @@
 
       const corpo = $("vagas-corpoTabela");
       const tabela = corpo?.closest("table");
-      const areaTabela = tabela?.closest(".table-scroll");
+      const areaTabela = tabela?.closest(".vagas-table-scroll");
 
       if (!areaTabela) return null;
 
@@ -5943,20 +5944,16 @@
        INICIALIZAÇÃO
     ===================================================== */
 
-    function inicializarPainel() {
+    // Chamado pelo portal depois do login e da checagem de permissão.
+    // Antes, o painel tentava carregar ao abrir a página, sem sessão,
+    // e o primeiro acesso mostrava erro até clicar em "Atualizar".
+    let painelInicializado = false;
+    window.inicializarVagasAprendiz = function () {
+      if (painelInicializado) return;
+      painelInicializado = true;
       configurarEventos();
       iniciarCarregamento();
-    }
-
-    if (document.readyState === "loading") {
-      document.addEventListener(
-        "DOMContentLoaded",
-        inicializarPainel,
-        { once: true }
-      );
-    } else {
-      inicializarPainel();
-    }
+    };
     })();
 
 
@@ -6857,7 +6854,7 @@
       }
 
       function classificarCartaoFuturo(value) {
-        const v=txt(value).toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").trim();
+        const v=txt(value).toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
         if(["sim","true","1","yes","com cartao futuro"].includes(v)) return "com";
         if(["nao","false","0","no","sem cartao futuro",""].includes(v)) return "sem";
         return "sem";
@@ -7133,17 +7130,16 @@
           const headers=["Período","Consultor","Subsede","Empresa","CNPJ","Aprendiz","Cidade","Tipo de contrato","Cartão Futuro","Ativo","Contribuição mensal"];
           const escapar=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
           const linhas=lista.map(r=>[periodoKey(r.periodo_referencia),r.consultor,r.subsede,r.empresa,formatarCnpj(r.cnpj),r.aprendiz,r.cidade,r.tipo_contrato,classificarCartaoFuturo(r.cartao_futuro)==="com"?"Com Cartão Futuro":"Sem Cartão Futuro",ativo(r)?"Ativo":"Inativo",r.contribuicao_mensal].map(escapar).join(";"));
-          const blob=new Blob(["\\uFEFF"+[headers.join(";"),...linhas].join("\\r\\n")],{type:"text/csv;charset=utf-8;"});
+          const blob=new Blob(["\uFEFF"+[headers.join(";"),...linhas].join("\r\n")],{type:"text/csv;charset=utf-8;"});
           const url=URL.createObjectURL(blob),a=document.createElement("a");
           a.href=url;a.download="carteira-consultores.csv";a.click();
           setTimeout(()=>URL.revokeObjectURL(url),1000);
         });
       }
+      // Chamado pelo portal somente quando o usuário tem acesso ao módulo.
+      // A visibilidade da seção é decidida em aplicarAcessoVagasAprendiz().
       window.inicializarCarteiraConsultores=function(){
-        const section=el("carteira-consultores-section"),nav=el("carteira-consultores-nav-link");
-        if(!section||!nav||!(window.sb||sb))return;
-        section.hidden=false;nav.hidden=false;
+        if(!(window.sb||sb))return;
         if(!inicializado){configurarEventos();inicializado=true;carregar();}
       };
-      if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",()=>{if((window.sb||sb)?.auth)(window.sb||sb).auth.getSession().then(({data})=>{if(data?.session)window.inicializarCarteiraConsultores();});},{once:true});
     })();
