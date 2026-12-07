@@ -2857,3 +2857,34 @@
   font-weight: 700;
   line-height: 1.4;
 }
+/* =========================================================
+   MENU LATERAL EM TABLETS E CELULARES
+   Antes o texto dos links ficava com font-size: 0 e só os ícones
+   genéricos apareciam (▦ ▤ ▥), sem como distinguir as seções.
+   Agora o menu vira uma faixa com o nome de cada seção, rolável na horizontal.
+   ========================================================= */
+@media (max-width: 850px) {
+  .sidebar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+  }
+  .sidebar .brand-lockup {
+    flex: 0 0 auto;
+    margin-right: 6px;
+  }
+  .sidebar .nav-link {
+    flex: 0 0 auto;
+    gap: 6px;
+    padding: 9px 11px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .sidebar .nav-icon {
+    width: auto;
+    flex: 0 0 auto;
+    font-size: 14px;
+  }
+}
