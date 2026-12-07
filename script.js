@@ -177,7 +177,7 @@
       ["Oeste do Paraná", "Oeste do Paraná", "Oeste do Paraná"],
       ["Chapecó", "Chapecó", "Chapecó"],
       ["Curitiba", "Curitiba", "Curitiba"],
-      ["Polos Curitiba", "Curitiba", "Curitiba"],
+      ["Polos Curitiba", "Polos Curitiba", "Curitiba"],
       ["Florianópolis", "Grande Florianópolis", "Grande Florianópolis"],
       ["Grande Florianópolis", "Grande Florianópolis", "Grande Florianópolis"],
       ["Grande Floripa", "Grande Florianópolis", "Grande Florianópolis"],
@@ -239,6 +239,41 @@
     window.regionalMeta = regionalMeta;
 
     // ==================================================
+    // RESUMO DO DIA (página inicial)
+    // Cada módulo, depois de carregar, envia seus números e alertas para cá.
+    // Só aparecem as áreas que o usuário tem permissão de ver.
+    // ==================================================
+    const resumoInicio = new Map();
+
+    function atualizarResumoInicio(chave, dados) {
+      resumoInicio.set(chave, dados);
+      renderizarResumoInicio();
+    }
+    window.atualizarResumoInicio = atualizarResumoInicio;
+
+    function renderizarResumoInicio() {
+      const secao = $("inicio-resumo");
+      if (!secao) return;
+      const ordem = ["carteira", "leads", "vagas", "substituicoes"];
+      const itens = ordem.map(k => resumoInicio.get(k)).filter(Boolean);
+      secao.hidden = !itens.length;
+      const cards = itens.flatMap(i => i.cards || []);
+      const alertas = itens.flatMap(i => i.alertas || [])
+        .sort((a, b) => (a.nivel === "alto" ? 0 : 1) - (b.nivel === "alto" ? 0 : 1));
+
+      $("inicio-cards").innerHTML = cards.map(c => `
+        <a class="inicio-card ${c.tom ? "tom-" + c.tom : ""}" href="${escaparHTML(c.alvo)}">
+          <span>${escaparHTML(c.titulo)}</span>
+          <strong>${escaparHTML(typeof c.valor === "number" ? c.valor.toLocaleString("pt-BR") : c.valor)}</strong>
+          <small>${escaparHTML(c.detalhe || "")}</small>
+        </a>`).join("");
+      $("inicio-alertas-lista").innerHTML = alertas.length
+        ? alertas.map(a => `<li class="inicio-alerta nivel-${escaparHTML(a.nivel || "medio")}">
+            <a href="${escaparHTML(a.alvo)}"><span class="inicio-alerta-icone" aria-hidden="true">${a.nivel === "alto" ? "●" : "▲"}</span>${escaparHTML(a.texto)}</a></li>`).join("")
+        : '<li class="inicio-alerta-vazio">✓ Nenhum alerta no momento.</li>';
+    }
+
+    // ==================================================
     // SESSÃO E LOGIN
     // ==================================================
 
@@ -282,7 +317,8 @@
       [
         "portal-section", "admin-section", "admin-nav-link",
         "substituicoes-section", "substituicoes-nav-link",
-        "ead-section", "ead-nav-link", "metas-aprendiz-section", "metas-aprendiz-nav-link", "metas-estagio-section", "metas-estagio-nav-link", "carteira-consultores-section", "carteira-consultores-nav-link"
+        "ead-section", "ead-nav-link", "metas-aprendiz-section", "metas-aprendiz-nav-link", "metas-estagio-section", "metas-estagio-nav-link", "carteira-consultores-section", "carteira-consultores-nav-link",
+        "leads-section", "leads-nav-link"
       ].forEach(id => {
         if ($(id)) $(id).hidden = true;
       });
@@ -522,6 +558,9 @@
       configurarAcessoEaD();
       configurarAcessoMetasAprendiz();
       configurarAcessoMetasEstagio();
+      if (typeof window.configurarAcessoLeads === "function") {
+        window.configurarAcessoLeads().catch(error => console.error("Leads:", error));
+      }
     }
 
     function aplicarFiltrosDashboards() {
@@ -674,7 +713,8 @@
       { key: "carteira_consultores", label: "Carteira de Consultores" },
       { key: "vagas_aprendiz", label: "Vagas Aprendiz" },
       { key: "substituicoes", label: "Controle de Substituições" },
-      { key: "dashboards", label: "Dashboards" }
+      { key: "dashboards", label: "Dashboards" },
+      { key: "leads", label: "Geração de Leads (somente as subsedes autorizadas)" }
     ];
 
     const KNOWN_SUBSEDES = [
@@ -1148,6 +1188,24 @@
 
       definirMensagemSubstituicoes(`${subRegistros.length.toLocaleString("pt-BR")} registros carregados.`);
       renderizarBISelecionado();
+
+      const atrasadas = subRegistros.filter(r => r._atrasada);
+      const graves = atrasadas.filter(r => (r._dias ?? 0) > 60);
+      const pendentes = subRegistros.filter(r => !r._realizada && !r._atrasada);
+      const porSubsede = agruparContagem(atrasadas, r => r.subsede).slice(0, 3)
+        .map(([nome, n]) => `${nome} (${n})`).join(", ");
+      atualizarResumoInicio("substituicoes", {
+        cards: [{
+          titulo: "Substituições em atraso", valor: atrasadas.length,
+          detalhe: `${pendentes.length.toLocaleString("pt-BR")} pendentes ainda no prazo`,
+          alvo: "#substituicoes-section", tom: atrasadas.length ? "alerta" : "ok"
+        }],
+        alertas: atrasadas.length ? [{
+          nivel: graves.length ? "alto" : "medio", alvo: "#substituicoes-section",
+          texto: `${atrasadas.length} substituição(ões) atrasada(s) há mais de 30 dias` +
+            (graves.length ? `, ${graves.length} há mais de 60` : "") + (porSubsede ? ` · Mais atrasos: ${porSubsede}` : "")
+        }] : []
+      });
     }
 
     function normalizarRegistroSubstituicao(row) {
@@ -5997,6 +6055,24 @@
 
         atualizarPainel();
 
+        const abertas = registros.filter(ehVagaAberta);
+        const limite = Date.now() - 30 * 864e5;
+        const antigas = abertas.filter(r => {
+          const d = dataISO(dataSolicitacaoRegistro(r));
+          return d && new Date(d + "T12:00:00").getTime() < limite;
+        });
+        window.atualizarResumoInicio?.("vagas", {
+          cards: [{
+            titulo: "Vagas em aberto", valor: abertas.length,
+            detalhe: `${formatarNumero(antigas.length)} abertas há mais de 30 dias`,
+            alvo: "#vagas-aprendiz-section", tom: antigas.length ? "atencao" : "ok"
+          }],
+          alertas: antigas.length ? [{
+            nivel: "medio", alvo: "#vagas-aprendiz-section",
+            texto: `${formatarNumero(antigas.length)} vaga(s) aberta(s) há mais de 30 dias sem preencher`
+          }] : []
+        });
+
         if (registros.length === 0) {
           mostrarMensagem(
             "A consulta terminou, mas a view não retornou registros. Verifique a view e as permissões do Supabase.",
@@ -6877,7 +6953,7 @@
       let metasErro = "";
       // A meta pertence à regional da subsede (mapa central do portal):
       // Cascavel e Foz do Iguaçu → Oeste do Paraná; Joinville e Foz do Itajaí →
-      // Joinville e Itajaí; Ponta Grossa → Campos Gerais; Polos Curitiba → Curitiba.
+      // Joinville e Itajaí; Ponta Grossa → Campos Gerais; Polos Curitiba usa a meta de Curitiba.
       const nomeRegional = v => typeof window.regionalMeta === "function" ? window.regionalMeta(v) : txt(v);
       function chaveSubsede(v) {
         return nomeRegional(v).toLocaleLowerCase("pt-BR").normalize("NFD")
@@ -6926,6 +7002,39 @@
         if (el(`${prefixo}-detalhe`)) el(`${prefixo}-detalhe`).textContent = detalhe;
         const barra = el(`${prefixo}-barra`);
         if (barra && typeof aplicarCorBarraMeta === "function") aplicarCorBarraMeta(barra, percentual ?? 0);
+      }
+
+      // Resumo para a página inicial: mês mais recente, todas as regionais com meta.
+      function resumoInicioCarteira() {
+        const periodo = [...new Set(dados.map(r => periodoKey(r.periodo_referencia)).filter(Boolean))].sort().at(-1);
+        if (!periodo || typeof window.atualizarResumoInicio !== "function") return;
+        const porRegional = new Map();
+        dados.filter(r => periodoKey(r.periodo_referencia) === periodo).forEach(r => {
+          const chave = chaveSubsede(r.subsede);
+          if (!porRegional.has(chave)) porRegional.set(chave, { chave, ativos: 0 });
+          if (ativo(r)) porRegional.get(chave).ativos++;
+        });
+        const linhas = [...porRegional.values()].map(x => ({ ...x, meta: metaDaSubsede(x.chave, periodo) })).filter(x => x.meta?.mj > 0);
+        if (!linhas.length) return;
+        const somaA = linhas.reduce((s, x) => s + x.ativos, 0), somaM = linhas.reduce((s, x) => s + x.meta.mj, 0);
+        const p = pctMeta(somaA, somaM);
+        const baixas = linhas.map(x => ({ nome: x.meta.subsede, p: pctMeta(x.ativos, x.meta.mj) }))
+          .filter(x => x.p < 70).sort((a, b) => a.p - b.p);
+        const hoje = new Date();
+        const faltam = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate() - hoje.getDate();
+        window.atualizarResumoInicio("carteira", {
+          cards: [{
+            titulo: "Jovens ativos sobre a meta", valor: pctTexto(p),
+            detalhe: `${inteiro(somaA)} de ${inteiro(somaM)} jovens · ${periodoLabel(periodo)}`,
+            alvo: "#carteira-consultores-section", tom: p > 100 ? "ok" : p >= 90 ? "atencao" : "alerta"
+          }],
+          alertas: baixas.length ? [{
+            nivel: faltam <= 10 ? "alto" : "medio", alvo: "#carteira-consultores-section",
+            texto: `${baixas.length} regional(is) abaixo de 70% da meta de jovens: ` +
+              baixas.slice(0, 4).map(b => `${b.nome} (${Math.round(b.p)}%)`).join(", ") +
+              (faltam <= 10 ? ` · faltam ${faltam} dia(s) para fechar o mês` : "")
+          }] : []
+        });
       }
 
       function renderizarMetas(lista) {
@@ -7341,7 +7450,7 @@
             buscarTodos(),
             buscarMetasSubsede().catch(e => { console.warn("Metas da subsede:", e); metasErro = e.message || "erro desconhecido"; return []; })
           ]);
-          dados=novos; metasSubsede=metasLidas; montarFiltros(); renderizar(); mensagem(`${inteiro(dados.length)} contratos carregados. Mês mais recente selecionado automaticamente; os gráficos históricos mostram todos os períodos disponíveis.`,"success"); }
+          dados=novos; metasSubsede=metasLidas; montarFiltros(); renderizar(); resumoInicioCarteira(); mensagem(`${inteiro(dados.length)} contratos carregados. Mês mais recente selecionado automaticamente; os gráficos históricos mostram todos os períodos disponíveis.`,"success"); }
         catch(e){ console.error("Carteira dos Consultores:",e); mensagem("Não foi possível carregar a Carteira dos Consultores: "+(e.message||"erro desconhecido")+". Confira as permissões SELECT da tabela bi_carteira_consultores no Supabase.","error"); }
         finally{carregando=false;if(botao)botao.disabled=false;}
       }
@@ -7388,4 +7497,891 @@
         if(!(window.sb||sb))return;
         if(!inicializado){configurarEventos();inicializado=true;carregar();}
       };
+    })();
+
+    // ==================================================
+    // GERAÇÃO DE LEADS — empresas com cota de Jovem Aprendiz
+    // Tabelas: leads, consultores, municipio_subsede (ver leads.sql)
+    // Integração: Edge Function "leads-pipedrive"
+    // Quem vê: admin; supervisor com o módulo "leads" (só as subsedes dele);
+    //          consultor ligado a um login (só os leads dele, leitura).
+    // ==================================================
+    (() => {
+      const el = id => document.getElementById(id);
+      const POR_PAGINA = 50;
+      const LOTE_PIPEDRIVE = 20;
+      const STATUS = {
+        novo: "Novo", ja_cliente: "Já é cliente", ja_no_pipedrive: "Já no Pipedrive",
+        enviado: "Enviado", descartado: "Descartado", erro: "Erro"
+      };
+      let leads = [], consultores = [], municipios = new Map();
+      let inicializado = false, modo = "", pagina = 1, carregando = false;
+      const selecionados = new Set();
+      let previa = null;
+
+      const ehAdmin = () => currentProfile?.role === "admin";
+      const ehSupervisorLeads = () => currentProfile?.role === "supervisor" && moduloPermitido("leads");
+      const podeGerenciar = () => modo === "admin" || modo === "supervisor";
+      const soNumeros = v => String(v ?? "").replace(/\D/g, "");
+      const cnpjFmt = v => {
+        const d = soNumeros(v);
+        return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : String(v ?? "");
+      };
+      const num = v => Number(v || 0).toLocaleString("pt-BR");
+      const chaveMunicipio = (m, uf) => `${normalize(m)}|${String(uf || "").trim().toUpperCase()}`;
+      const nomeConsultor = id => consultores.find(c => c.id === id)?.nome || "";
+
+      function mensagem(texto, tipo = "info") {
+        const m = el("leads-mensagem");
+        if (!m) return;
+        m.textContent = texto;
+        m.dataset.tipo = tipo;
+      }
+
+      // ------------------------------------------------ acesso
+      async function configurarAcessoLeads() {
+        const section = el("leads-section"), nav = el("leads-nav-link");
+        if (!section || !nav) return;
+        modo = ehAdmin() ? "admin" : ehSupervisorLeads() ? "supervisor" : "";
+        if (!modo && currentUser) {
+          // Consultor com login ligado ao cadastro: vê só os próprios leads.
+          const { data } = await sb.from("consultores").select("id").eq("user_id", currentUser.id).limit(1);
+          if (data?.length) modo = "consultor";
+        }
+        section.hidden = !modo;
+        nav.hidden = !modo;
+        if (!modo) return;
+        if (el("leads-importar-label")) el("leads-importar-label").hidden = !podeGerenciar();
+        if (el("leads-econodata-abrir")) el("leads-econodata-abrir").hidden = !podeGerenciar();
+        if (el("leads-acoes")) el("leads-acoes").hidden = !podeGerenciar();
+        if (el("leads-consultores-painel")) el("leads-consultores-painel").hidden = modo !== "admin";
+        if (modo === "consultor" && el("leads-descricao")) {
+          el("leads-descricao").textContent = "Empresas distribuídas para você. Elas também já estão no seu Pipedrive depois de enviadas.";
+        }
+        if (!inicializado) {
+          inicializado = true;
+          configurarEventos();
+          carregar();
+        }
+      }
+      window.configurarAcessoLeads = configurarAcessoLeads;
+
+      // ------------------------------------------------ carga
+      async function lerTudo(tabela, colunas, ordem) {
+        const todos = [];
+        for (let inicio = 0; ; inicio += 1000) {
+          let q = sb.from(tabela).select(colunas).range(inicio, inicio + 999);
+          if (ordem) q = q.order(ordem, { ascending: false });
+          const { data, error } = await q;
+          if (error) throw error;
+          todos.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+        return todos;
+      }
+
+      async function carregar(manterMensagem = false) {
+        if (carregando) return;
+        carregando = true;
+        if (!manterMensagem) mensagem("Carregando leads…");
+        try {
+          const [c, m, l] = await Promise.all([
+            lerTudo("consultores", "*", null),
+            lerTudo("municipio_subsede", "municipio, uf, subsede", null),
+            lerTudo("leads", "*", "created_at")
+          ]);
+          consultores = c.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+          municipios = new Map(m.map(r => [chaveMunicipio(r.municipio, r.uf), subsedePadrao(r.subsede)]));
+          leads = l;
+          [...selecionados].forEach(id => { if (!leads.some(x => x.id === id)) selecionados.delete(id); });
+          montarFiltros();
+          renderizar();
+          if (modo === "admin") renderizarConsultores();
+          resumoInicioLeads();
+          if (!manterMensagem) mensagem(`${num(leads.length)} leads carregados.`, "success");
+        } catch (error) {
+          console.error("Leads:", error);
+          const texto = /relation .*leads|does not exist|schema cache/i.test(error?.message || "")
+            ? "As tabelas de leads ainda não existem. Rode o arquivo leads.sql no SQL Editor do Supabase."
+            : friendlyError(error);
+          mensagem(texto, "error");
+        } finally {
+          carregando = false;
+        }
+      }
+
+      function resumoInicioLeads() {
+        const novos = leads.filter(l => l.status === "novo");
+        const erros = leads.filter(l => l.status === "erro").length;
+        const semConsultor = novos.filter(l => !l.consultor_id).length;
+        const alertas = [];
+        if (erros) alertas.push({ nivel: "medio", alvo: "#leads-section", texto: `${erros} lead(s) com erro no envio ao Pipedrive` });
+        if (semConsultor && podeGerenciar()) alertas.push({ nivel: "medio", alvo: "#leads-section", texto: `${semConsultor} lead(s) novo(s) sem consultor definido` });
+        atualizarResumoInicio("leads", {
+          cards: [{
+            titulo: modo === "consultor" ? "Meus leads novos" : "Leads novos para enviar", valor: novos.length,
+            detalhe: `${num(novos.reduce((s, l) => s + (l.cota_estimada || 0), 0))} vagas de aprendiz estimadas`,
+            alvo: "#leads-section", tom: novos.length ? "atencao" : ""
+          }],
+          alertas
+        });
+      }
+
+      // ------------------------------------------------ filtros e lista
+      function preencherSelect(id, valores, rotuloTodos) {
+        const select = el(id);
+        if (!select) return;
+        const atual = select.value;
+        select.replaceChildren(new Option(rotuloTodos, ""));
+        valores.forEach(([valor, rotulo]) => select.add(new Option(rotulo, valor)));
+        if ([...select.options].some(o => o.value === atual)) select.value = atual;
+      }
+
+      function montarFiltros() {
+        const subsedes = [...new Set([...leads.map(l => l.subsede), ...consultores.map(c => c.subsede)].filter(Boolean))]
+          .sort((a, b) => a.localeCompare(b, "pt-BR"));
+        preencherSelect("leads-filtro-subsede", [...subsedes.map(s => [s, s]), ["__sem__", "Sem subsede"]], "Todas as subsedes");
+        preencherSelect("leads-filtro-consultor", [...consultores.map(c => [c.id, c.nome]), ["__sem__", "Sem consultor"]], "Todos os consultores");
+      }
+
+      function filtrados() {
+        const status = el("leads-filtro-status")?.value ?? "abertos";
+        const subsede = el("leads-filtro-subsede")?.value || "";
+        const consultor = el("leads-filtro-consultor")?.value || "";
+        const busca = normalize(el("leads-busca")?.value || "");
+        const buscaCnpj = soNumeros(busca);
+        return leads.filter(l =>
+          (status === "" || (status === "abertos" ? ["novo", "erro"].includes(l.status)
+            : status === "parados" ? estaParada(l) : l.status === status)) &&
+          (!subsede || (subsede === "__sem__" ? !l.subsede : l.subsede === subsede)) &&
+          (!consultor || (consultor === "__sem__" ? !l.consultor_id : l.consultor_id === consultor)) &&
+          (!busca || normalize([l.razao_social, l.nome_fantasia, l.municipio, l.contato_nome, l.email].join(" ")).includes(busca) ||
+            (buscaCnpj.length >= 4 && l.cnpj.includes(buscaCnpj)))
+        ).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || String(a.razao_social).localeCompare(String(b.razao_social), "pt-BR"));
+      }
+
+      // Quem é o dono da empresa no Pipedrive: mostra o consultor do portal
+      // (com a subsede) quando o usuário do Pipedrive é de um consultor cadastrado.
+      const TIPOS_ATIVIDADE = { call: "Ligação", meeting: "Reunião", email: "E-mail", task: "Tarefa", deadline: "Prazo", lunch: "Almoço" };
+      const DIAS_PARADA = 90;
+
+      function textoAtividade(a) {
+        if (!a) return "";
+        const data = a.data ? a.data.split("-").reverse().join("/") : "sem data";
+        const tipo = TIPOS_ATIVIDADE[a.tipo] || a.tipo || "Atividade";
+        return `${tipo} · ${data}${a.assunto ? ` · “${a.assunto}”` : ""}${a.responsavel ? ` (${a.responsavel})` : ""}`;
+      }
+
+      function diasDesde(dataIso) {
+        if (!dataIso) return null;
+        const d = new Date(`${dataIso}T12:00:00`);
+        return Number.isNaN(d.getTime()) ? null : Math.floor((Date.now() - d.getTime()) / 864e5);
+      }
+
+      function estaParada(l) {
+        if (l.status !== "ja_no_pipedrive" || !l.pipedrive_info || l.pipedrive_info.proxima) return false;
+        const dias = diasDesde(l.pipedrive_info.ultima?.data);
+        return dias == null || dias > DIAS_PARADA;
+      }
+
+      // Dono da empresa no Pipedrive (mostrado como o consultor do portal, com a
+      // subsede, quando o usuário do Pipedrive é de um consultor cadastrado),
+      // última atividade feita e próxima agendada.
+      function donoPipedrive(l) {
+        if (!l.pipedrive_dono_id && !l.pipedrive_dono_nome && !l.pipedrive_info) return "";
+        const c = consultores.find(x => Number(x.pipedrive_user_id) === Number(l.pipedrive_dono_id));
+        const nome = c ? c.nome : (l.pipedrive_dono_nome || (l.pipedrive_dono_id ? `usuário ${l.pipedrive_dono_id}` : ""));
+        const partes = [];
+        if (nome) {
+          partes.push(`<small class="leads-dono">Dono no Pipedrive: <strong>${escaparHTML(nome)}</strong>${c ? " · " + escaparHTML(c.subsede) : ""}${c && c.id === l.consultor_id ? " (o mesmo consultor)" : ""}</small>`);
+        }
+        const info = l.pipedrive_info || {};
+        if (l.status === "ja_no_pipedrive") {
+          const dias = diasDesde(info.ultima?.data);
+          partes.push(info.ultima
+            ? `<small class="leads-atividade">Última atividade: ${escaparHTML(textoAtividade(info.ultima))}${dias != null ? ` · há ${dias} dia(s)` : ""}</small>`
+            : '<small class="leads-atividade">Nenhuma atividade concluída no Pipedrive</small>');
+          if (info.proxima) partes.push(`<small class="leads-atividade">Próxima: ${escaparHTML(textoAtividade(info.proxima))}</small>`);
+          if (!info.proxima && (dias == null || dias > DIAS_PARADA) && l.pipedrive_info) {
+            partes.push(`<small class="leads-parada">Parada${dias != null ? ` há ${dias} dias` : ""}: pode ser reabordada</small>`);
+          }
+        }
+        return partes.join("");
+      }
+
+      function seloStatus(l) {
+        const titulo = escaparHTML(l.erro || l.motivo || "");
+        return `<span class="leads-status leads-status-${escaparHTML(l.status)}" title="${titulo}">${escaparHTML(STATUS[l.status] || l.status)}</span>` +
+          (l.status === "erro" && l.erro ? `<small class="leads-erro">${escaparHTML(l.erro)}</small>` : "") +
+          (l.status === "descartado" && l.motivo ? `<small>${escaparHTML(l.motivo)}</small>` : "") +
+          (["ja_no_pipedrive", "enviado"].includes(l.status) ? donoPipedrive(l) : "");
+      }
+
+      function seletorConsultor(l) {
+        const daSubsede = consultores.filter(c => c.ativo && (!l.subsede || c.subsede === l.subsede));
+        const opcoes = daSubsede.some(c => c.id === l.consultor_id) || !l.consultor_id
+          ? daSubsede
+          : [...daSubsede, ...consultores.filter(c => c.id === l.consultor_id)];
+        if (!podeGerenciar() || l.status === "enviado") return escaparHTML(nomeConsultor(l.consultor_id) || "—");
+        return `<select class="leads-select-consultor" data-lead="${l.id}"><option value="">— sem consultor —</option>${
+          opcoes.map(c => `<option value="${c.id}" ${c.id === l.consultor_id ? "selected" : ""}>${escaparHTML(c.nome)}</option>`).join("")
+        }</select>`;
+      }
+
+      function renderizar() {
+        const lista = filtrados();
+        const novos = leads.filter(l => l.status === "novo");
+        const mesAtual = new Date().toISOString().slice(0, 7);
+        el("leads-kpi-novos").textContent = num(novos.length);
+        el("leads-kpi-cota").textContent = num(novos.reduce((s, l) => s + (l.cota_estimada || 0), 0));
+        el("leads-kpi-enviados").textContent = num(leads.filter(l => l.status === "enviado").length);
+        el("leads-kpi-enviados-mes").textContent = `${num(leads.filter(l => l.status === "enviado" && String(l.enviado_em || "").startsWith(mesAtual)).length)} neste mês`;
+        el("leads-kpi-existentes").textContent = num(leads.filter(l => ["ja_cliente", "ja_no_pipedrive"].includes(l.status)).length);
+
+        const totalPaginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
+        pagina = Math.min(Math.max(1, pagina), totalPaginas);
+        const inicio = (pagina - 1) * POR_PAGINA;
+        const paginaLeads = lista.slice(inicio, inicio + POR_PAGINA);
+        const corpo = el("leads-corpo");
+        corpo.innerHTML = paginaLeads.length ? paginaLeads.map(l => `
+          <tr class="${selecionados.has(l.id) ? "is-selecionado" : ""}">
+            <td class="leads-col-check">${podeGerenciar() ? `<input type="checkbox" class="leads-check" data-lead="${l.id}" ${selecionados.has(l.id) ? "checked" : ""} aria-label="Selecionar">` : ""}</td>
+            <td><strong>${escaparHTML(l.nome_fantasia || l.razao_social || "—")}</strong><small>${escaparHTML(cnpjFmt(l.cnpj))}${l.nome_fantasia && l.razao_social ? " · " + escaparHTML(l.razao_social) : ""}</small>${l.cnae ? `<small>${escaparHTML(l.cnae)}</small>` : ""}</td>
+            <td>${escaparHTML(l.municipio || "—")}${l.uf ? " / " + escaparHTML(l.uf) : ""}</td>
+            <td>${escaparHTML(l.subsede || "Sem subsede")}</td>
+            <td>${seletorConsultor(l)}</td>
+            <td>${l.funcionarios != null ? num(l.funcionarios) : "—"}</td>
+            <td><strong>${l.cota_estimada != null ? num(l.cota_estimada) : "—"}</strong></td>
+            <td><span class="leads-score ${l.score >= 70 ? "alto" : l.score >= 40 ? "medio" : "baixo"}">${l.score ?? "—"}</span></td>
+            <td>${l.contato_nome ? escaparHTML(l.contato_nome) : '<span class="leads-sem-rh">Sem contato de RH</span>'}${l.contato_cargo ? `<small>${escaparHTML(l.contato_cargo)}</small>` : ""}${l.email ? `<small>${escaparHTML(l.email)}</small>` : ""}${l.telefone ? `<small>${escaparHTML(l.telefone)}</small>` : ""}</td>
+            <td>${seloStatus(l)}</td>
+          </tr>`).join("") : `<tr><td colspan="10">${leads.length ? "Nenhum lead para os filtros selecionados." : "Nenhum lead ainda. Importe a planilha do Econodata para começar."}</td></tr>`;
+
+        el("leads-paginacao-info").textContent = lista.length
+          ? `Exibindo ${num(inicio + 1)}–${num(Math.min(inicio + POR_PAGINA, lista.length))} de ${num(lista.length)} · Página ${pagina} de ${totalPaginas}` : "";
+        el("leads-anterior").disabled = pagina <= 1;
+        el("leads-proxima").disabled = pagina >= totalPaginas;
+        const marcarPagina = el("leads-marcar-pagina");
+        if (marcarPagina) {
+          marcarPagina.hidden = !podeGerenciar();
+          marcarPagina.checked = paginaLeads.length > 0 && paginaLeads.every(l => selecionados.has(l.id));
+        }
+        atualizarSelecao();
+      }
+
+      function atualizarSelecao() {
+        const escolhidos = leads.filter(l => selecionados.has(l.id));
+        const info = el("leads-selecao-info");
+        if (info) {
+          info.textContent = escolhidos.length
+            ? `${num(escolhidos.length)} selecionado(s) · ${num(escolhidos.reduce((s, l) => s + (l.cota_estimada || 0), 0))} vagas estimadas`
+            : "Nenhum lead selecionado";
+        }
+        ["leads-conferir", "leads-enviar", "leads-descartar", "leads-reabrir"].forEach(id => { if (el(id)) el(id).disabled = !escolhidos.length; });
+      }
+
+      // ------------------------------------------------ ações
+      async function registrar(ids, acao, detalhe) {
+        const linhas = ids.map(lead_id => ({ lead_id, acao, detalhe, usuario: currentUser.id }));
+        await sb.from("leads_log").insert(linhas);
+      }
+
+      async function chamarPipedrive(acao, idsAuto = null) {
+        const ids = idsAuto || [...selecionados];
+        if (!ids.length) return;
+        if (acao === "enviar") {
+          const enviaveis = leads.filter(l => selecionados.has(l.id) && ["novo", "erro"].includes(l.status));
+          const semConsultor = enviaveis.filter(l => !l.consultor_id).length;
+          if (!enviaveis.length) { mensagem("Nenhum dos leads selecionados está como Novo ou com Erro.", "error"); return; }
+          const ok = window.confirm(`Enviar ${enviaveis.length} lead(s) ao Pipedrive?` +
+            (semConsultor ? `\n\n${semConsultor} estão sem consultor e vão ficar com erro.` : ""));
+          if (!ok) return;
+        }
+        const botao = el(acao === "enviar" ? "leads-enviar" : "leads-conferir");
+        const automatico = Boolean(idsAuto);
+        setLoading(botao, true, acao === "enviar" ? "Enviando…" : "Conferindo…");
+        const contagem = {};
+        try {
+          for (let i = 0; i < ids.length; i += LOTE_PIPEDRIVE) {
+            mensagem(`${acao === "enviar" ? "Enviando" : "Conferindo"} ${Math.min(i + LOTE_PIPEDRIVE, ids.length)} de ${ids.length}…`);
+            const { data, error } = await sb.functions.invoke("leads-pipedrive", {
+              body: { action: acao, ids: ids.slice(i, i + LOTE_PIPEDRIVE) }
+            });
+            if (error) {
+              let detalhe = error.message;
+              try { detalhe = (await error.context?.json())?.error || detalhe; } catch (_) { /* resposta sem JSON */ }
+              throw new Error(detalhe);
+            }
+            if (data?.error) throw new Error(data.error);
+            (data?.resultados || []).forEach(r => { contagem[r.resultado] = (contagem[r.resultado] || 0) + 1; });
+          }
+          const nomes = { enviado: "enviados", ja_no_pipedrive: "já estavam no Pipedrive (veja o dono na coluna Situação)", nao_encontrado: "não estão no Pipedrive (podem ser enviados)", erro: "com erro", ignorado: "ignorados" };
+          mensagem((automatico ? "Conferência automática no Pipedrive: " : "") +
+            (Object.entries(contagem).map(([k, v]) => `${v} ${nomes[k] || k}`).join(" · ") || "Concluído."), contagem.erro ? "error" : "success");
+          if (!automatico) selecionados.clear();
+        } catch (error) {
+          mensagem(/Failed to send|not found|404/i.test(error.message)
+            ? "A função leads-pipedrive ainda não foi publicada no Supabase. Veja o passo a passo da instalação."
+            : `Não foi possível concluir: ${error.message}`, "error");
+        } finally {
+          setLoading(botao, false);
+          await carregar(true);
+        }
+      }
+
+      async function mudarStatus(novo) {
+        const alvo = leads.filter(l => selecionados.has(l.id) && (novo === "descartado" ? l.status !== "enviado" : ["descartado", "erro", "ja_no_pipedrive", "ja_cliente"].includes(l.status)));
+        if (!alvo.length) { mensagem(novo === "descartado" ? "Leads enviados não podem ser descartados." : "Selecione leads descartados, com erro ou já existentes para reabrir.", "error"); return; }
+        const ids = alvo.map(l => l.id);
+        const { error } = await sb.from("leads").update({
+          status: novo, motivo: novo === "descartado" ? "Descartado manualmente" : null, erro: null
+        }).in("id", ids);
+        if (error) { mensagem(friendlyError(error), "error"); return; }
+        await registrar(ids, novo === "descartado" ? "descartado" : "reaberto", null);
+        selecionados.clear();
+        mensagem(`${ids.length} lead(s) ${novo === "descartado" ? "descartado(s)" : "reaberto(s)"}.`, "success");
+        await carregar(true);
+      }
+
+      async function trocarConsultor(leadId, consultorId) {
+        const { error } = await sb.from("leads").update({ consultor_id: consultorId || null }).eq("id", leadId);
+        if (error) { mensagem(friendlyError(error), "error"); return; }
+        const lead = leads.find(l => l.id === leadId);
+        if (lead) lead.consultor_id = consultorId || null;
+        await registrar([leadId], "consultor", nomeConsultor(consultorId) || "sem consultor");
+        mensagem(`Consultor atualizado: ${nomeConsultor(consultorId) || "sem consultor"}.`, "success");
+      }
+
+      // ------------------------------------------------ importação
+      const CAMPOS = {
+        cnpj: ["cnpj", "cnpjdaempresa"],
+        razao_social: ["razaosocial", "nomeempresarial", "razao", "empresa"],
+        nome_fantasia: ["nomefantasia", "fantasia"],
+        municipio: ["municipio", "cidade", "municipiodaempresa"],
+        uf: ["uf", "estado", "siglauf"],
+        funcionarios: ["numerodefuncionarios", "quantidadedefuncionarios", "funcionarios", "qtdfuncionarios", "faixadefuncionarios", "numerodeempregados", "empregados", "colaboradores"],
+        cnae: ["cnaeprincipal", "descricaocnaeprincipal", "cnae", "atividadeprincipal", "atividade", "segmento"],
+        simples: ["optantepelosimples", "opcaopelosimples", "simplesnacional", "simples", "regimetributario"],
+        porte: ["porte", "portedaempresa"],
+        contato_nome: ["nomedocontato", "contato", "decisor", "nomedecisor", "responsavel", "contatorh"],
+        contato_cargo: ["cargodocontato", "cargo", "cargodecisor"],
+        email: ["emaildocontato", "email", "emailcorporativo", "emails"],
+        telefone: ["telefonedocontato", "telefone", "telefones", "telefoneprincipal", "fone", "celular"]
+      };
+      const chaveCabecalho = v => normalize(v).replace(/[^a-z0-9]/g, "");
+
+      function mapearColunas(cabecalhos) {
+        const chaves = cabecalhos.map(chaveCabecalho);
+        const usados = new Set(), mapa = {};
+        Object.entries(CAMPOS).forEach(([campo, apelidos]) => {
+          let i = -1;
+          for (const a of apelidos) { i = chaves.findIndex((k, idx) => !usados.has(idx) && k === a); if (i >= 0) break; }
+          if (i < 0) for (const a of apelidos) { if (a.length < 5) continue; i = chaves.findIndex((k, idx) => !usados.has(idx) && k.includes(a)); if (i >= 0) break; }
+          if (i >= 0) { mapa[campo] = cabecalhos[i]; usados.add(i); }
+        });
+        return mapa;
+      }
+
+      function lerCsv(texto) {
+        texto = texto.replace(/^﻿/, "");
+        const primeira = texto.split(/\r?\n/)[0] || "";
+        const delim = [";", ",", "\t"].sort((a, b) => primeira.split(b).length - primeira.split(a).length)[0];
+        const linhas = []; let linha = [], campo = "", aspas = false;
+        for (let i = 0; i < texto.length; i++) {
+          const c = texto[i];
+          if (aspas) {
+            if (c === '"' && texto[i + 1] === '"') { campo += '"'; i++; }
+            else if (c === '"') aspas = false;
+            else campo += c;
+          } else if (c === '"') aspas = true;
+          else if (c === delim) { linha.push(campo); campo = ""; }
+          else if (c === "\n" || c === "\r") {
+            if (c === "\r" && texto[i + 1] === "\n") i++;
+            linha.push(campo); campo = "";
+            if (linha.some(v => v.trim() !== "")) linhas.push(linha);
+            linha = [];
+          } else campo += c;
+        }
+        linha.push(campo);
+        if (linha.some(v => v.trim() !== "")) linhas.push(linha);
+        const [cab = [], ...resto] = linhas;
+        const cabecalhos = cab.map(h => h.trim());
+        return { cabecalhos, linhas: resto.map(l => Object.fromEntries(cabecalhos.map((h, i) => [h, (l[i] ?? "").trim()]))) };
+      }
+
+      function carregarSheetJs() {
+        if (window.XLSX) return Promise.resolve(window.XLSX);
+        return new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+          s.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error("Leitor de Excel indisponível."));
+          s.onerror = () => reject(new Error("Não foi possível carregar o leitor de Excel. Exporte a planilha como CSV."));
+          document.head.appendChild(s);
+        });
+      }
+
+      async function lerArquivo(arquivo) {
+        if (/\.xlsx?$/i.test(arquivo.name)) {
+          const XLSX = await carregarSheetJs();
+          const wb = XLSX.read(await arquivo.arrayBuffer(), { type: "array" });
+          const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
+          return { cabecalhos: Object.keys(linhas[0] || {}), linhas: linhas.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), String(v).trim()]))) };
+        }
+        const bytes = await arquivo.arrayBuffer();
+        let texto = new TextDecoder("utf-8").decode(bytes);
+        if (texto.includes(" ")) texto = new TextDecoder("windows-1252").decode(bytes); // CSV salvo pelo Excel em português
+        return lerCsv(texto);
+      }
+
+      function numeroFuncionarios(v) {
+        const numeros = String(v ?? "").match(/\d[\d.]*/g);
+        if (!numeros) return null;
+        const n = Number(numeros[0].replace(/\./g, ""));   // em faixas ("100 a 499") usa o menor valor
+        return Number.isFinite(n) ? n : null;
+      }
+
+      function ehSimples(simples, porte) {
+        const s = normalize(simples), p = normalize(porte);
+        return ["sim", "s", "optante", "true", "1", "simples nacional", "simples", "mei"].includes(s) ||
+          s.startsWith("optante") || /\bmei\b/.test(p);
+      }
+
+      function calcularScore(l) {
+        if (!l.cota_estimada) return 0;
+        let score = Math.min(60, l.cota_estimada * 3);
+        if (/\b(rh|recursos humanos|gente|pessoas|pessoal|dp|talent)/.test(normalize(l.contato_cargo))) score += 15;
+        else if (l.contato_nome) score += 8;
+        if (l.email) score += 10;
+        if (l.telefone) score += 5;
+        if (l.funcionarios != null) score += 10;
+        return Math.min(100, score);
+      }
+
+      async function cnpjsDaCarteira() {
+        try {
+          const linhas = await lerTudo("bi_carteira_consultores", "cnpj", null);
+          return new Set(linhas.map(r => soNumeros(r.cnpj)).filter(d => d.length === 14));
+        } catch (_) { return new Set(); }
+      }
+
+      async function prepararImportacao(arquivo) {
+        mensagem(`Lendo ${arquivo.name}…`);
+        try {
+          await processarLinhas(arquivo.name, await lerArquivo(arquivo));
+        } catch (error) {
+          console.error("Importação de leads:", error);
+          mensagem(`Não foi possível ler a planilha: ${error.message}`, "error");
+        } finally {
+          el("leads-arquivo").value = "";
+        }
+      }
+
+      // Recebe as empresas (da planilha ou da API do Econodata) e monta a prévia.
+      async function processarLinhas(origem, { cabecalhos, linhas }) {
+        {
+          const mapa = mapearColunas(cabecalhos);
+          if (!mapa.cnpj) throw new Error("Não encontrei a coluna de CNPJ na planilha.");
+          const clientes = await cnpjsDaCarteira();
+          const existentes = new Set(leads.map(l => l.cnpj));
+          const minhasSubsedes = new Set((currentAccess.subsedes || []).map(subsedePadrao));
+          const abertosPorConsultor = new Map();
+          leads.filter(l => ["novo", "erro"].includes(l.status) && l.consultor_id)
+            .forEach(l => abertosPorConsultor.set(l.consultor_id, (abertosPorConsultor.get(l.consultor_id) || 0) + 1));
+          const lote = `${new Date().toISOString().slice(0, 16).replace("T", " ")} · ${origem}`.slice(0, 120);
+          const resumo = { lidas: linhas.length, invalidos: 0, repetidos: 0, ja_importados: 0, fora: 0 };
+          const vistos = new Set(), novos = [];
+          const pegar = (r, campo) => mapa[campo] ? String(r[mapa[campo]] ?? "").trim() : "";
+
+          linhas.forEach(r => {
+            const cnpj = soNumeros(pegar(r, "cnpj")).padStart(14, "0");
+            if (!/^\d{14}$/.test(cnpj) || /^0+$/.test(cnpj)) { resumo.invalidos++; return; }
+            if (vistos.has(cnpj)) { resumo.repetidos++; return; }
+            vistos.add(cnpj);
+            if (existentes.has(cnpj)) { resumo.ja_importados++; return; }
+
+            const municipio = pegar(r, "municipio"), uf = pegar(r, "uf").toUpperCase().slice(0, 2);
+            const subsede = municipios.get(chaveMunicipio(municipio, uf)) || null;
+            if (modo === "supervisor" && (!subsede || !minhasSubsedes.has(subsede))) { resumo.fora++; return; }
+            const funcionarios = numeroFuncionarios(pegar(r, "funcionarios"));
+            const lead = {
+              cnpj, municipio: municipio || null, uf: uf || null, subsede, lote,
+              razao_social: pegar(r, "razao_social") || null,
+              nome_fantasia: pegar(r, "nome_fantasia") || null,
+              funcionarios,
+              cota_estimada: funcionarios == null ? null : funcionarios >= 7 ? Math.ceil(funcionarios * 0.05) : 0,
+              cnae: pegar(r, "cnae") || null,
+              simples: pegar(r, "simples") || pegar(r, "porte") || null,
+              contato_nome: pegar(r, "contato_nome") || null,
+              contato_cargo: pegar(r, "contato_cargo") || null,
+              email: (pegar(r, "email").split(/[;,\s]+/)[0] || "").toLowerCase() || null,
+              telefone: pegar(r, "telefone").split(/[;,/]/)[0].trim() || null,
+              status: "novo", motivo: null, consultor_id: null, dados: r
+            };
+            if (clientes.has(cnpj)) { lead.status = "ja_cliente"; lead.motivo = "Já é cliente (Carteira dos Consultores)"; }
+            else if (ehSimples(pegar(r, "simples"), pegar(r, "porte"))) { lead.status = "descartado"; lead.motivo = "Simples Nacional/MEI: sem obrigação de cota"; }
+            else if (funcionarios != null && funcionarios < 7) { lead.status = "descartado"; lead.motivo = "Menos de 7 funcionários"; }
+            else if (funcionarios == null) lead.motivo = "Número de funcionários não informado";
+            lead.score = lead.status === "novo" ? calcularScore(lead) : 0;
+            novos.push(lead);
+          });
+
+          // Distribuição: maior score primeiro, sempre para o consultor ativo
+          // da subsede com menos leads abertos (rodízio).
+          novos.filter(l => l.status === "novo" && l.subsede).sort((a, b) => b.score - a.score).forEach(l => {
+            const daSubsede = consultores.filter(c => c.ativo && c.subsede === l.subsede);
+            if (!daSubsede.length) return;
+            daSubsede.sort((a, b) => (abertosPorConsultor.get(a.id) || 0) - (abertosPorConsultor.get(b.id) || 0) || a.nome.localeCompare(b.nome, "pt-BR"));
+            l.consultor_id = daSubsede[0].id;
+            abertosPorConsultor.set(l.consultor_id, (abertosPorConsultor.get(l.consultor_id) || 0) + 1);
+          });
+
+          previa = { arquivo: origem, leads: novos, resumo, mapa };
+          mostrarPrevia();
+          mensagem("");
+        }
+      }
+
+      // ------------------------------------------------ Econodata (API direta)
+      async function econodata(acao, extra = {}) {
+        const { data, error } = await sb.functions.invoke("leads-econodata", { body: { action: acao, ...extra } });
+        if (error) {
+          let detalhe = error.message;
+          try { detalhe = (await error.context?.json())?.error || detalhe; } catch (_) { /* sem JSON */ }
+          if (/Failed to send|not found|404/i.test(detalhe)) detalhe = "a função leads-econodata ainda não foi publicada no Supabase";
+          throw new Error(detalhe);
+        }
+        if (data?.error) throw new Error(data.error);
+        return data;
+      }
+
+      function textoSaldo(saldo) {
+        if (saldo == null) return "—";
+        if (typeof saldo !== "object") return String(saldo);
+        const valor = saldo.saldo ?? saldo.tokens ?? saldo.creditos ?? saldo.disponivel ?? saldo.saldoTokens;
+        if (valor != null && typeof valor !== "object") return Number(valor).toLocaleString("pt-BR");
+        const primeiro = Object.entries(saldo).find(([, v]) => typeof v === "number");
+        return primeiro ? `${Number(primeiro[1]).toLocaleString("pt-BR")} (${primeiro[0]})` : "—";
+      }
+
+      async function abrirEconodata() {
+        const painel = el("leads-econodata");
+        painel.hidden = false;
+        el("leads-econodata-diagnostico").hidden = modo !== "admin";
+        painel.scrollIntoView({ behavior: "smooth", block: "start" });
+        const select = el("leads-econodata-pesquisa");
+        select.replaceChildren(new Option("Carregando pesquisas…", ""));
+        try {
+          const [pesq, saldo] = await Promise.all([econodata("pesquisas"), econodata("saldo").catch(() => null)]);
+          el("leads-econodata-saldo").textContent = `Saldo: ${textoSaldo(saldo?.saldo)}`;
+          const lista = pesq.pesquisas || [];
+          select.replaceChildren(new Option(lista.length ? "Escolha uma pesquisa salva…" : "Nenhuma pesquisa salva no Econodata", ""));
+          lista.forEach(p => select.add(new Option(p.total != null ? `${p.nome} (${Number(p.total).toLocaleString("pt-BR")})` : p.nome, p.nome)));
+          el("leads-econodata-info").textContent = lista.length
+            ? "Cada busca consome tokens do Econodata. Use “Contar empresas” antes para saber o tamanho da pesquisa. A prévia mostra tudo antes de gravar."
+            : "Salve uma pesquisa na plataforma Econodata (Pesquisas → salvar) e clique em Buscar do Econodata de novo.";
+        } catch (error) {
+          select.replaceChildren(new Option("Não foi possível carregar", ""));
+          el("leads-econodata-info").textContent = `Não foi possível conectar ao Econodata: ${error.message}.`;
+        }
+      }
+
+      async function contarEconodata() {
+        const nome = el("leads-econodata-pesquisa").value;
+        if (!nome) { el("leads-econodata-info").textContent = "Escolha uma pesquisa salva."; return; }
+        const botao = el("leads-econodata-contar");
+        setLoading(botao, true, "Contando…");
+        try {
+          const { contagem } = await econodata("contar", { nome });
+          const total = typeof contagem === "object"
+            ? (contagem.total ?? contagem.quantidade ?? contagem.totalEmpresas ?? Object.values(contagem).find(v => typeof v === "number"))
+            : contagem;
+          el("leads-econodata-info").textContent = total != null
+            ? `A pesquisa “${nome}” tem ${Number(total).toLocaleString("pt-BR")} empresa(s). O portal traz até a quantidade máxima escolhida e não importa de novo as que já estão no portal.`
+            : `Resposta do Econodata: ${JSON.stringify(contagem)}`;
+        } catch (error) {
+          el("leads-econodata-info").textContent = `Não foi possível contar: ${error.message}.`;
+        } finally {
+          setLoading(botao, false);
+        }
+      }
+
+      // Guarda onde a última busca de cada pesquisa parou, para a próxima
+      // continuar dali (sem pagar de novo pelas mesmas empresas).
+      const chaveProgresso = nome => `portal-econodata:${currentUser?.id}:${nome}`;
+      function lerProgresso(nome) {
+        try { return JSON.parse(localStorage.getItem(chaveProgresso(nome)) || "null"); } catch (_) { return null; }
+      }
+      function salvarProgresso(nome, valor) {
+        try { valor ? localStorage.setItem(chaveProgresso(nome), JSON.stringify(valor)) : localStorage.removeItem(chaveProgresso(nome)); } catch (_) { /* navegador sem armazenamento */ }
+      }
+      function mostrarProgresso() {
+        const nome = el("leads-econodata-pesquisa").value;
+        const prog = nome ? lerProgresso(nome) : null;
+        const reiniciar = el("leads-econodata-reiniciar");
+        if (reiniciar) reiniciar.hidden = !prog;
+        el("leads-econodata-buscar").textContent = prog?.fim
+          ? "Buscar do início"
+          : prog ? `Buscar próximas (já trouxe ${Number(prog.trazidas).toLocaleString("pt-BR")})` : "Buscar e ver prévia";
+      }
+
+      async function buscarEconodata() {
+        const nome = el("leads-econodata-pesquisa").value;
+        if (!nome) { el("leads-econodata-info").textContent = "Escolha uma pesquisa salva."; return; }
+        const limite = Number(el("leads-econodata-limite").value) || 100;
+        const botao = el("leads-econodata-buscar");
+        const progresso = lerProgresso(nome);
+        const continuar = progresso && !progresso.fim;
+        setLoading(botao, true, "Buscando…");
+        const linhas = [];
+        let cursor = continuar ? progresso.cursor : null;
+        const jaTrazidas = continuar ? Number(progresso.trazidas) || 0 : 0;
+        try {
+          do {
+            const tamanho = Math.min(200, limite - linhas.length);
+            el("leads-econodata-info").textContent = `Buscando no Econodata… ${linhas.length} de até ${limite}`;
+            const pagina = await econodata("buscar", { nome, tamanho, cursor });
+            linhas.push(...(pagina.linhas || []));
+            cursor = pagina.cursor;
+            if (!pagina.linhas?.length) break;
+          } while (cursor && linhas.length < limite);
+          salvarProgresso(nome, { cursor, trazidas: jaTrazidas + linhas.length, fim: !cursor });
+          if (!linhas.length) { el("leads-econodata-info").textContent = "A pesquisa não retornou mais empresas."; return; }
+          el("leads-econodata-info").textContent = `${linhas.length} empresa(s) recebidas do Econodata` +
+            (jaTrazidas ? ` (da ${jaTrazidas + 1}ª em diante)` : "") +
+            (cursor ? ". Na próxima busca, o portal continua de onde parou." : ". Esta pesquisa chegou ao fim.") +
+            " Confira a prévia abaixo.";
+          await processarLinhas(`Econodata: ${nome}`, { cabecalhos: Object.keys(linhas[0]), linhas });
+        } catch (error) {
+          el("leads-econodata-info").textContent = `Não foi possível buscar: ${error.message}.` +
+            (linhas.length ? ` (${linhas.length} empresas chegaram antes do erro.)` : "");
+          if (linhas.length) {
+            salvarProgresso(nome, { cursor, trazidas: jaTrazidas + linhas.length, fim: !cursor });
+            await processarLinhas(`Econodata: ${nome}`, { cabecalhos: Object.keys(linhas[0]), linhas });
+          }
+        } finally {
+          setLoading(botao, false);
+          mostrarProgresso();
+        }
+      }
+
+      async function diagnosticoEconodata() {
+        const nome = el("leads-econodata-pesquisa").value;
+        const saida = el("leads-econodata-diagnostico-saida");
+        if (!nome) { el("leads-econodata-info").textContent = "Escolha uma pesquisa salva."; return; }
+        saida.hidden = false;
+        saida.textContent = "Consultando 1 empresa…";
+        try {
+          const { campos, linha } = await econodata("diagnostico", { nome });
+          saida.textContent = "COMO O PORTAL LEU:\n" + JSON.stringify(linha, null, 2) + "\n\nTODOS OS CAMPOS RECEBIDOS:\n" + JSON.stringify(campos, null, 2);
+        } catch (error) {
+          saida.textContent = `Erro: ${error.message}`;
+        }
+      }
+
+      function mostrarPrevia() {
+        const { leads: novos, resumo, mapa } = previa;
+        const conta = st => novos.filter(l => l.status === st).length;
+        const novosValidos = novos.filter(l => l.status === "novo");
+        const cards = [
+          ["Linhas lidas", resumo.lidas],
+          ["Leads novos", conta("novo")],
+          ["Vagas estimadas", novosValidos.reduce((s, l) => s + (l.cota_estimada || 0), 0)],
+          ["Sem subsede", novosValidos.filter(l => !l.subsede).length],
+          ["Sem consultor", novosValidos.filter(l => l.subsede && !l.consultor_id).length],
+          ["Já são clientes", conta("ja_cliente")],
+          ["Descartados", conta("descartado")],
+          ["Já importados antes", resumo.ja_importados],
+          ["CNPJ inválido ou repetido", resumo.invalidos + resumo.repetidos]
+        ];
+        if (resumo.fora) cards.push(["Fora das suas subsedes", resumo.fora]);
+        el("leads-previa-arquivo").textContent = previa.arquivo;
+        el("leads-previa-resumo").innerHTML = cards.map(([r, v]) => `<div><span>${r}</span><strong>${num(v)}</strong></div>`).join("");
+        const nomesCampos = { cnpj: "CNPJ", razao_social: "Razão social", nome_fantasia: "Nome fantasia", municipio: "Município", uf: "UF", funcionarios: "Funcionários", cnae: "CNAE", simples: "Simples", porte: "Porte", contato_nome: "Contato", contato_cargo: "Cargo", email: "E-mail", telefone: "Telefone" };
+        const achadas = Object.entries(mapa).map(([c, h]) => `${nomesCampos[c]} ← “${h}”`);
+        const faltando = Object.keys(nomesCampos).filter(c => !mapa[c]).map(c => nomesCampos[c]);
+        el("leads-previa-colunas").innerHTML = `<strong>Colunas reconhecidas:</strong> ${escaparHTML(achadas.join(" · "))}` +
+          (faltando.length ? `<br><strong>Não encontradas:</strong> ${escaparHTML(faltando.join(", "))}` : "");
+        const amostra = [...novos].sort((a, b) => (b.status === "novo") - (a.status === "novo") || b.score - a.score).slice(0, 30);
+        el("leads-previa-corpo").innerHTML = amostra.map(l => `<tr>
+          <td><strong>${escaparHTML(l.nome_fantasia || l.razao_social || "—")}</strong><small>${escaparHTML(cnpjFmt(l.cnpj))}</small></td>
+          <td>${escaparHTML(l.municipio || "—")}${l.uf ? " / " + escaparHTML(l.uf) : ""}</td>
+          <td>${escaparHTML(l.subsede || "Sem subsede")}</td>
+          <td>${escaparHTML(nomeConsultor(l.consultor_id) || "—")}</td>
+          <td>${l.funcionarios != null ? num(l.funcionarios) : "—"}</td>
+          <td>${l.cota_estimada ?? "—"}</td><td>${l.score}</td>
+          <td>${seloStatus(l)}</td></tr>`).join("") +
+          (novos.length > amostra.length ? `<tr><td colspan="8">… e mais ${num(novos.length - amostra.length)} empresas.</td></tr>` : "");
+        el("leads-previa-confirmar").disabled = !novos.length;
+        el("leads-previa-confirmar").textContent = `Importar ${num(novos.length)} empresa(s)`;
+        el("leads-previa").hidden = false;
+        el("leads-previa").scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      async function confirmarImportacao() {
+        if (!previa?.leads.length) return;
+        const botao = el("leads-previa-confirmar");
+        setLoading(botao, true, "Importando…");
+        try {
+          const linhas = previa.leads.map(l => ({ ...l, criado_por: currentUser.id }));
+          for (let i = 0; i < linhas.length; i += 500) {
+            const { error } = await sb.from("leads").upsert(linhas.slice(i, i + 500), { onConflict: "cnpj", ignoreDuplicates: true });
+            if (error) throw error;
+          }
+          mensagem(`${num(linhas.length)} empresa(s) importada(s) de ${previa.arquivo}.`, "success");
+          const novosCnpjs = new Set(linhas.filter(l => l.status === "novo").map(l => l.cnpj));
+          previa = null;
+          el("leads-previa").hidden = true;
+          el("leads-filtro-status").value = "abertos";
+          await carregar(true);
+          // Confere sozinho no Pipedrive as empresas novas, para já mostrar
+          // quais existem lá e com qual consultor.
+          const idsNovos = leads.filter(l => novosCnpjs.has(l.cnpj) && l.status === "novo").map(l => l.id);
+          if (idsNovos.length) {
+            mensagem(`${num(linhas.length)} empresa(s) importada(s). Conferindo no Pipedrive…`);
+            await chamarPipedrive("conferir", idsNovos);
+          }
+        } catch (error) {
+          mensagem(`Falha ao importar: ${friendlyError(error)}`, "error");
+        } finally {
+          setLoading(botao, false);
+        }
+      }
+
+      // ------------------------------------------------ consultores (admin)
+      function subsedesPadrao() {
+        return [...new Set([...subsedeMapa.values()].map(v => v.subsede))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+      }
+
+      function renderizarConsultores() {
+        const select = el("leads-consultor-subsede");
+        if (select && !select.options.length) {
+          select.add(new Option("Selecione…", ""));
+          subsedesPadrao().forEach(s => select.add(new Option(s, s)));
+        }
+        const abertos = new Map();
+        leads.filter(l => ["novo", "erro"].includes(l.status) && l.consultor_id)
+          .forEach(l => abertos.set(l.consultor_id, (abertos.get(l.consultor_id) || 0) + 1));
+        const opcoesSubsede = atual => subsedesPadrao().map(s => `<option ${s === atual ? "selected" : ""}>${escaparHTML(s)}</option>`).join("");
+        el("leads-consultores-corpo").innerHTML = consultores.length ? consultores.map(c => `<tr>
+            <td><strong>${escaparHTML(c.nome)}</strong></td>
+            <td>${escaparHTML(c.email)}</td>
+            <td><select data-consultor-subsede="${c.id}">${opcoesSubsede(c.subsede)}</select></td>
+            <td>${c.pipedrive_user_id ? `<span class="leads-status leads-status-enviado">Ligado · ${c.pipedrive_user_id}</span>` : '<span class="leads-status leads-status-erro">Não ligado</span>'}</td>
+            <td>${c.user_id ? "Sim" : "—"}</td>
+            <td>${num(abertos.get(c.id) || 0)}</td>
+            <td><input type="checkbox" data-consultor-ativo="${c.id}" ${c.ativo ? "checked" : ""} aria-label="Ativo"></td>
+            <td><button type="button" class="leads-botao-link" data-consultor-excluir="${c.id}">Excluir</button></td>
+          </tr>`).join("") : '<tr><td colspan="8">Nenhum consultor cadastrado. Adicione acima para os leads serem distribuídos.</td></tr>';
+      }
+
+      // Liga cada consultor ao usuário do Pipedrive e ao login do portal pelo e-mail.
+      async function ligarPipedrive() {
+        const botao = el("leads-ligar-pipedrive");
+        setLoading(botao, true, "Buscando…");
+        try {
+          const { data, error } = await sb.functions.invoke("leads-pipedrive", { body: { action: "usuarios" } });
+          if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || error.message);
+          if (data?.error) throw new Error(data.error);
+          const porEmail = new Map((data.usuarios || []).map(u => [String(u.email).toLowerCase(), u]));
+          const logins = new Map((adminUsers || []).map(u => [String(u.email || "").toLowerCase(), u.id]));
+          let ligados = 0, semPipedrive = [];
+          for (const c of consultores) {
+            const u = porEmail.get(String(c.email).toLowerCase());
+            const campos = {};
+            if (u && u.id !== c.pipedrive_user_id) campos.pipedrive_user_id = u.id;
+            const login = logins.get(String(c.email).toLowerCase());
+            if (login && login !== c.user_id) campos.user_id = login;
+            if (!u) semPipedrive.push(c.nome);
+            if (Object.keys(campos).length) {
+              const { error: e } = await sb.from("consultores").update(campos).eq("id", c.id);
+              if (e) throw e;
+              if (campos.pipedrive_user_id) ligados++;
+            }
+          }
+          mensagem(`${ligados} consultor(es) ligado(s) ao Pipedrive.` +
+            (semPipedrive.length ? ` Sem usuário no Pipedrive com o mesmo e-mail: ${semPipedrive.join(", ")}.` : ""), semPipedrive.length ? "error" : "success");
+          await carregar(true);
+        } catch (error) {
+          mensagem(`Não foi possível buscar os usuários do Pipedrive: ${error.message}`, "error");
+        } finally {
+          setLoading(botao, false);
+        }
+      }
+
+      // ------------------------------------------------ eventos
+      function configurarEventos() {
+        ["leads-filtro-status", "leads-filtro-subsede", "leads-filtro-consultor"].forEach(id =>
+          el(id)?.addEventListener("change", () => { pagina = 1; renderizar(); }));
+        el("leads-busca")?.addEventListener("input", () => { pagina = 1; renderizar(); });
+        el("leads-anterior")?.addEventListener("click", () => { pagina--; renderizar(); });
+        el("leads-proxima")?.addEventListener("click", () => { pagina++; renderizar(); });
+        el("leads-atualizar")?.addEventListener("click", carregar);
+        el("leads-arquivo")?.addEventListener("change", e => { const f = e.target.files?.[0]; if (f) prepararImportacao(f); });
+        el("leads-econodata-abrir")?.addEventListener("click", abrirEconodata);
+        el("leads-econodata-fechar")?.addEventListener("click", () => { el("leads-econodata").hidden = true; });
+        el("leads-econodata-contar")?.addEventListener("click", contarEconodata);
+        el("leads-econodata-buscar")?.addEventListener("click", buscarEconodata);
+        el("leads-econodata-diagnostico")?.addEventListener("click", diagnosticoEconodata);
+        el("leads-econodata-pesquisa")?.addEventListener("change", mostrarProgresso);
+        el("leads-econodata-reiniciar")?.addEventListener("click", () => {
+          const nome = el("leads-econodata-pesquisa").value;
+          if (nome) salvarProgresso(nome, null);
+          mostrarProgresso();
+          el("leads-econodata-info").textContent = "A próxima busca começa do início da pesquisa.";
+        });
+        el("leads-previa-cancelar")?.addEventListener("click", () => { previa = null; el("leads-previa").hidden = true; });
+        el("leads-previa-confirmar")?.addEventListener("click", confirmarImportacao);
+        el("leads-conferir")?.addEventListener("click", () => chamarPipedrive("conferir"));
+        el("leads-enviar")?.addEventListener("click", () => chamarPipedrive("enviar"));
+        el("leads-descartar")?.addEventListener("click", () => mudarStatus("descartado"));
+        el("leads-reabrir")?.addEventListener("click", () => mudarStatus("novo"));
+        el("leads-marcar-pagina")?.addEventListener("change", e => {
+          const ids = [...el("leads-corpo").querySelectorAll(".leads-check")].map(c => Number(c.dataset.lead));
+          ids.forEach(id => e.target.checked ? selecionados.add(id) : selecionados.delete(id));
+          renderizar();
+        });
+        el("leads-corpo")?.addEventListener("change", e => {
+          const alvo = e.target;
+          if (alvo.classList.contains("leads-check")) {
+            const id = Number(alvo.dataset.lead);
+            alvo.checked ? selecionados.add(id) : selecionados.delete(id);
+            alvo.closest("tr")?.classList.toggle("is-selecionado", alvo.checked);
+            atualizarSelecao();
+          } else if (alvo.classList.contains("leads-select-consultor")) {
+            trocarConsultor(Number(alvo.dataset.lead), alvo.value);
+          }
+        });
+        el("leads-consultor-form")?.addEventListener("submit", async e => {
+          e.preventDefault();
+          const nome = el("leads-consultor-nome").value.trim();
+          const email = el("leads-consultor-email").value.trim().toLowerCase();
+          const subsede = el("leads-consultor-subsede").value;
+          if (!nome || !email || !subsede) return;
+          const login = (adminUsers || []).find(u => String(u.email || "").toLowerCase() === email);
+          const { error } = await sb.from("consultores").insert({ nome, email, subsede, user_id: login?.id || null });
+          if (error) { mensagem(/duplicate|unique/i.test(error.message) ? "Já existe um consultor com esse e-mail." : friendlyError(error), "error"); return; }
+          e.target.reset();
+          mensagem(`${nome} adicionado(a). Clique em “Ligar ao Pipedrive pelo e-mail” para ligar ao usuário do Pipedrive.`, "success");
+          await carregar(true);
+        });
+        el("leads-consultores-corpo")?.addEventListener("change", async e => {
+          const alvo = e.target;
+          const id = alvo.dataset.consultorAtivo || alvo.dataset.consultorSubsede;
+          if (!id) return;
+          const campos = alvo.dataset.consultorAtivo ? { ativo: alvo.checked } : { subsede: alvo.value };
+          const { error } = await sb.from("consultores").update(campos).eq("id", id);
+          if (error) mensagem(friendlyError(error), "error");
+          else { const c = consultores.find(x => x.id === id); if (c) Object.assign(c, campos); montarFiltros(); }
+        });
+        el("leads-consultores-corpo")?.addEventListener("click", async e => {
+          const id = e.target.dataset?.consultorExcluir;
+          if (!id) return;
+          const c = consultores.find(x => x.id === id);
+          if (!window.confirm(`Excluir ${c?.nome}? Os leads dele ficam sem consultor.`)) return;
+          const { error } = await sb.from("consultores").delete().eq("id", id);
+          if (error) { mensagem(friendlyError(error), "error"); return; }
+          await carregar();
+        });
+        el("leads-ligar-pipedrive")?.addEventListener("click", ligarPipedrive);
+      }
     })();
