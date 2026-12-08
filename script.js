@@ -7659,10 +7659,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const conexao = window.sb || sb;
         if (!conexao) throw new Error("Conexão com Supabase não encontrada.");
         const campos = "id,chave_origem,periodo_referencia,empresa,cnpj,consultor,cidade,subsede,regiao,aprendiz,data_inicio,data_fim,tipo_contrato,carga_horaria,cartao_futuro,contribuicao_mensal,contribuicao_unica,contribuicao_adm_folha,ativo_no_mes,origem";
-        // Várias páginas ao mesmo tempo; "id" deixa a ordem estável entre as páginas.
+        // Algumas páginas ao mesmo tempo, ordenadas pelo "id" (rápido e estável entre as páginas).
         const todos = await lerEmParalelo(({ contar }) => conexao.from(TABLE)
           .select(campos, contar ? { count: "exact" } : undefined)
-          .order("periodo_referencia", { ascending: true }).order("id", { ascending: true }));
+          .order("id", { ascending: true }));
         const padrao = typeof window.subsedePadrao === "function" ? window.subsedePadrao : v => v;
         return todos.map(r => ({ ...r, subsede_original: r.subsede, subsede: padrao(r.subsede) }));
       }
@@ -8818,33 +8818,24 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     // 4) "dados atualizados em"  6) sair por inatividade  7) trocar/recuperar senha
     // ==================================================
 
-    // 1) Lê uma tabela grande buscando várias páginas ao mesmo tempo (em vez de uma por vez).
-    async function lerEmParalelo(montar, { tamanho = 1000, simultaneas = 4 } = {}) {
-      const primeira = await montar({ contar: true }).range(0, tamanho - 1);
+    // 1) Lê uma tabela grande buscando algumas páginas ao mesmo tempo (em vez de uma por vez).
+    // Não pede contagem ao banco (a contagem exata em tabela grande pode estourar o tempo).
+    async function lerEmParalelo(montar, { tamanho = 1000, simultaneas = 3 } = {}) {
+      const primeira = await montar({}).range(0, tamanho - 1);
       if (primeira.error) throw primeira.error;
       const todos = [...(primeira.data || [])];
-      const total = Number.isFinite(primeira.count) ? primeira.count : null;
       if ((primeira.data || []).length < tamanho) return todos;
-      if (total == null) {
-        // Sem contagem: segue página por página.
-        for (let inicio = tamanho; ; inicio += tamanho) {
-          const { data, error } = await montar({}).range(inicio, inicio + tamanho - 1);
-          if (error) throw error;
-          todos.push(...(data || []));
-          if (!data || data.length < tamanho) break;
+      for (let inicio = tamanho; ; inicio += tamanho * simultaneas) {
+        const lote = Array.from({ length: simultaneas }, (_, i) => inicio + i * tamanho);
+        const respostas = await Promise.all(lote.map(ini => montar({}).range(ini, ini + tamanho - 1)));
+        let acabou = false;
+        for (const r of respostas) {
+          if (r.error) throw r.error;
+          todos.push(...(r.data || []));
+          if (!r.data || r.data.length < tamanho) { acabou = true; break; }
         }
-        return todos;
+        if (acabou) return todos;
       }
-      const inicios = [];
-      for (let inicio = tamanho; inicio < total; inicio += tamanho) inicios.push(inicio);
-      const paginas = new Array(inicios.length);
-      for (let i = 0; i < inicios.length; i += simultaneas) {
-        const lote = inicios.slice(i, i + simultaneas);
-        const respostas = await Promise.all(lote.map(inicio => montar({}).range(inicio, inicio + tamanho - 1)));
-        respostas.forEach((r, j) => { if (r.error) throw r.error; paginas[i + j] = r.data || []; });
-      }
-      paginas.forEach(p => todos.push(...p));
-      return todos;
     }
     window.lerEmParalelo = lerEmParalelo;
 
