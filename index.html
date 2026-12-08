@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261207-consultor-v1">
+      <link rel="stylesheet" href="./style.css?v=20261207-projecao-v2">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261207-consultor-v1" defer></script>
+      <script src="./script.js?v=20261207-projecao-v2" defer></script>
 
       <style>
 
@@ -478,6 +478,7 @@
             </button>
 
             <p id="login-message" role="status" aria-live="polite"></p>
+            <button type="button" class="link-esqueci" id="esqueci-senha">Esqueci minha senha</button>
           </form>
 
           <p class="login-footnote">Acesso protegido · GERAR</p>
@@ -503,6 +504,10 @@
 
           <a class="nav-link" href="#meus-resultados-section" id="meus-resultados-nav-link" hidden>
             <span class="nav-icon">★</span> <span id="meus-resultados-nav-texto">Meus resultados</span>
+          </a>
+
+          <a class="nav-link" href="#projecao-section" id="projecao-nav-link" hidden>
+            <span class="nav-icon">↗</span> Projeção de meta
           </a>
 
           <a class="nav-link" href="#dashboards">
@@ -566,6 +571,11 @@
               Portal BI <span>/</span> <strong>Visão geral</strong>
             </div>
 
+            <div class="busca-geral" id="busca-geral">
+              <input type="search" id="busca-geral-campo" placeholder="Buscar empresa, CNPJ, jovem ou consultor…" autocomplete="off" aria-label="Busca geral">
+              <div class="busca-geral-resultados" id="busca-geral-resultados" hidden></div>
+            </div>
+
             <div class="topbar-user">
               <span class="avatar">BI</span>
               <div>
@@ -573,6 +583,7 @@
                 <small id="user-email"></small>
               </div>
 
+              <button id="trocar-senha-btn" type="button" class="logout-button senha-botao" title="Trocar minha senha">Trocar senha</button>
               <button id="logout-btn" type="button" class="logout-button">
                 Sair ↗
               </button>
@@ -683,6 +694,103 @@
             </div>
           </section>
 
+          <!-- PROJEÇÃO DE META: coordenador e superintendência sugerem, Sr. Francisco define -->
+          <section id="projecao-section" class="dashboard-section pj-section" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">PLANEJAMENTO</p>
+                <h2>Projeção de meta — próximos 4 meses</h2>
+                <p class="muted">O coordenador e a superintendência sugerem a meta de cada unidade, explicando o porquê. O Sr. Francisco compara as duas sugestões com o histórico e define a meta final.</p>
+              </div>
+              <span class="pj-papel" id="pj-papel">—</span>
+            </div>
+            <div class="pj-filtros">
+              <label>Período<select id="pj-ciclo"></select></label>
+              <label>Unidade<select id="pj-unidade"></select></label>
+              <div class="pj-indicadores" role="tablist" aria-label="Indicador">
+                <button type="button" data-pj-indicador="aprendiz_jovens" class="ativo">Aprendiz · jovens</button>
+                <button type="button" data-pj-indicador="aprendiz_faturamento">Aprendiz · faturamento</button>
+                <button type="button" data-pj-indicador="estagio_jovens">Estágio · jovens</button>
+                <button type="button" data-pj-indicador="estagio_faturamento">Estágio · faturamento</button>
+              </div>
+            </div>
+            <p class="pj-mensagem" id="pj-mensagem" role="status" aria-live="polite"></p>
+
+            <div class="pj-grid">
+              <article class="pj-painel pj-wide">
+                <div class="pj-painel-topo">
+                  <div><h3 id="pj-grafico-titulo">Histórico e projeção</h3><p class="muted">Linha cheia: o que foi realizado. À direita: as metas sugeridas e a projeção do portal (calculada pelo ritmo do histórico).</p></div>
+                </div>
+                <div class="pj-grafico-area"><canvas id="pj-grafico"></canvas></div>
+              </article>
+
+              <article class="pj-painel pj-wide">
+                <div class="pj-painel-topo">
+                  <h3>Metas sugeridas mês a mês <span class="ajuda" tabindex="0" role="note" aria-label="A meta parte sempre do resultado do último mês fechado antes do período (para janeiro, o de dezembro). O % embaixo de cada valor é o crescimento sobre o mês anterior. Projeção do portal: a base cresce no ritmo médio dos últimos 6 meses." data-ajuda="A meta parte sempre do resultado do último mês fechado antes do período (para janeiro, o de dezembro). O % embaixo de cada valor é o crescimento sobre o mês anterior. Projeção do portal: a base cresce no ritmo médio dos últimos 6 meses.">?</span></h3>
+                  <button type="button" id="pj-salvar">Salvar</button>
+                </div>
+                <p class="pj-base" id="pj-base">—</p>
+
+                <div class="pj-preencher" id="pj-preencher">
+                  <strong>Preencher rápido</strong>
+                  <label id="pj-preencher-coluna-wrap">Coluna
+                    <select id="pj-preencher-coluna"></select>
+                  </label>
+                  <label>Como
+                    <select id="pj-preencher-modo">
+                      <option value="pct">Crescer % ao mês</option>
+                      <option value="qtd">Crescer uma quantidade ao mês</option>
+                      <option value="final">Chegar num valor no último mês</option>
+                      <option value="projecao">Copiar a projeção do portal</option>
+                    </select>
+                  </label>
+                  <label id="pj-preencher-valor-wrap"><span id="pj-preencher-rotulo">% ao mês</span>
+                    <input type="number" id="pj-preencher-valor" step="0.1" value="2">
+                  </label>
+                  <button type="button" class="pj-secundario" id="pj-preencher-aplicar">Aplicar</button>
+                  <small id="pj-preencher-previa"></small>
+                </div>
+
+                <div class="pj-tabela-scroll">
+                  <table class="pj-tabela">
+                    <thead><tr><th>Mês</th><th>Projeção do portal</th><th>Coordenador</th><th>Superintendência</th><th>Sr. Francisco (meta final)</th></tr></thead>
+                    <tbody id="pj-corpo"></tbody>
+                    <tfoot id="pj-rodape"></tfoot>
+                  </table>
+                </div>
+                <p class="pj-dica">Você também pode digitar o valor de cada mês direto na sua coluna. O % embaixo é o crescimento sobre o mês anterior (o primeiro mês compara com a base).</p>
+              </article>
+
+              <article class="pj-painel pj-wide">
+                <h3>Por que essa meta?</h3>
+                <p class="muted">Cada um explica a sua sugestão. Vale para os 4 meses e todos os indicadores desta unidade.</p>
+                <div class="pj-obs-grid">
+                  <div class="pj-obs" data-origem="coordenador"><strong>Coordenador</strong><textarea id="pj-obs-coordenador" rows="5" placeholder="Ex.: duas empresas grandes devem contratar em fevereiro…"></textarea><small id="pj-obs-coordenador-autor"></small></div>
+                  <div class="pj-obs" data-origem="superintendencia"><strong>Superintendência</strong><textarea id="pj-obs-superintendencia" rows="5" placeholder="Justificativa da superintendência"></textarea><small id="pj-obs-superintendencia-autor"></small></div>
+                  <div class="pj-obs" data-origem="final"><strong>Sr. Francisco</strong><textarea id="pj-obs-final" rows="5" placeholder="Decisão e motivo da meta final"></textarea><small id="pj-obs-final-autor"></small></div>
+                </div>
+              </article>
+
+              <article class="pj-painel pj-wide pj-analise">
+                <h3>Análise <span class="ajuda" tabindex="0" role="note" aria-label="Texto gerado pelo portal comparando cada sugestão com a base (último mês fechado) e com a projeção do portal. Mais de 5% acima da projeção = exige esforço extra; mais de 5% abaixo = conservadora." data-ajuda="Texto gerado pelo portal comparando cada sugestão com a base (último mês fechado) e com a projeção do portal. Mais de 5% acima da projeção = exige esforço extra; mais de 5% abaixo = conservadora.">?</span></h3>
+                <ul id="pj-analise"><li>Escolha uma unidade.</li></ul>
+              </article>
+
+              <article class="pj-painel pj-wide">
+                <div class="pj-painel-topo">
+                  <div><h3>Visão geral das unidades</h3><p class="muted" id="pj-geral-legenda">Totais dos 4 meses no indicador escolhido. Clique numa linha para abrir a unidade.</p></div>
+                  <button type="button" class="cc-botao-excel" id="pj-exportar">⤓ Exportar Excel</button>
+                </div>
+                <div class="pj-tabela-scroll">
+                  <table class="pj-tabela pj-tabela-geral">
+                    <thead><tr><th>Unidade</th><th>Base (último mês)</th><th>Projeção do portal</th><th>Coordenador</th><th>Superintendência</th><th>Sr. Francisco</th><th>Crescimento final</th><th>Situação</th></tr></thead>
+                    <tbody id="pj-geral-corpo"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+          </section>
+
           <!-- MEUS DASHBOARDS -->
           <section class="dashboard-section" id="dashboards">
             <div class="section-heading">
@@ -737,6 +845,7 @@
               <div>
                 <p class="section-kicker">INDICADORES OPERACIONAIS</p>
                 <h2>Controle de Vagas Aprendiz</h2>
+                <p class="atualizado-em" data-atualizado="vagas" hidden></p>
                 <p class="muted">
                   Consulte os indicadores, os gráficos e o detalhamento
                   das vagas diretamente no Portal BI.
@@ -783,7 +892,8 @@
           <!-- CARTEIRA DOS CONSULTORES -->
           <section id="carteira-consultores-section" class="dashboard-section" hidden>
             <div class="section-heading">
-              <div><p class="section-kicker">INDICADORES OPERACIONAIS</p><h2>Carteira dos Consultores</h2><p class="muted">Acompanhe contratos, empresas, consultores, contribuições e crescimento mensal.</p><p class="muted" id="cc-periodo-atual">Referência: mês mais recente</p></div>
+              <div><p class="section-kicker">INDICADORES OPERACIONAIS</p><h2>Carteira dos Consultores</h2>
+                <p class="atualizado-em" data-atualizado="carteira" hidden></p><p class="muted">Acompanhe contratos, empresas, consultores, contribuições e crescimento mensal.</p><p class="muted" id="cc-periodo-atual">Referência: mês mais recente</p></div>
               <button type="button" class="access-pill" id="cc-atualizar">Atualizar dados ↻</button>
             </div>
             <style>
@@ -970,7 +1080,7 @@
             <article class="cc-painel cc-metas-painel" aria-label="Atingimento da meta da subsede">
               <div class="cc-metas-topo">
                 <div>
-                  <h3>Atingimento da meta por consultor</h3>
+                  <h3>Atingimento da meta por consultor <span class="ajuda" tabindex="0" role="note" aria-label="% da meta = jovens ativos do consultor ÷ meta de jovens da regional dele (Metas do Aprendiz, Matriz). A meta é da regional inteira, não individual: a soma dos consultores dá o atingimento da regional." data-ajuda="% da meta = jovens ativos do consultor ÷ meta de jovens da regional dele (Metas do Aprendiz, Matriz). A meta é da regional inteira, não individual: a soma dos consultores dá o atingimento da regional.">?</span></h3>
                   <p class="muted" id="cc-metas-referencia">Carregando metas…</p>
                 </div>
                 <button type="button" class="cc-botao-excel" id="cc-metas-exportar">⤓ Exportar Excel</button>
@@ -1002,7 +1112,7 @@
             <article class="cc-painel cc-ranking-consultores" aria-label="Ranking de consultores">
               <div class="cc-metas-topo">
                 <div>
-                  <h3>Ranking de consultores</h3>
+                  <h3>Ranking de consultores <span class="ajuda" tabindex="0" role="note" aria-label="Ordem pelo % da meta da regional. Movimento compara a posição com o mês anterior. Em vermelho: quem teve menos jovens ativos (ou menos faturamento) que no mês anterior." data-ajuda="Ordem pelo % da meta da regional. Movimento compara a posição com o mês anterior. Em vermelho: quem teve menos jovens ativos (ou menos faturamento) que no mês anterior.">?</span></h3>
                   <p class="muted" id="cc-ranking-referencia">Carregando…</p>
                 </div>
                 <div class="cc-ranking-controles">
@@ -1021,7 +1131,7 @@
               </div>
             </article>
             <div class="cc-graficos">
-              <article class="cc-painel cc-painel-wide"><h3>Evolução da meta mês a mês</h3><p class="muted">Quanto da meta da regional foi atingido em cada mês, em jovens ativos e em faturamento. Acompanha os filtros de consultor, subsede e cidade.</p><div class="cc-grafico-area"><canvas id="cc-grafico-meta-mensal"></canvas></div></article>
+              <article class="cc-painel cc-painel-wide"><h3>Evolução da meta mês a mês <span class="ajuda" tabindex="0" role="note" aria-label="Em cada mês: jovens ativos ÷ meta de jovens e faturamento ÷ meta de faturamento, somando só as regionais que têm meta cadastrada. A linha vermelha é 100% (meta batida)." data-ajuda="Em cada mês: jovens ativos ÷ meta de jovens e faturamento ÷ meta de faturamento, somando só as regionais que têm meta cadastrada. A linha vermelha é 100% (meta batida).">?</span></h3><p class="muted">Quanto da meta da regional foi atingido em cada mês, em jovens ativos e em faturamento. Acompanha os filtros de consultor, subsede e cidade.</p><div class="cc-grafico-area"><canvas id="cc-grafico-meta-mensal"></canvas></div></article>
               <article class="cc-painel"><h3>Evolução mensal de contratos e aprendizes ativos</h3><p class="muted">Histórico do consultor e dos demais filtros selecionados, em todos os meses disponíveis.</p><div class="cc-grafico-area"><canvas id="cc-grafico-periodo"></canvas></div></article>
               <article class="cc-painel"><h3>Evolução mensal do faturamento</h3><p class="muted">Contribuição mensal considerando somente a carteira e os filtros selecionados.</p><div class="cc-grafico-area"><canvas id="cc-grafico-faturamento"></canvas></div></article>
               <article class="cc-painel cc-painel-wide"><h3>Crescimento mensal de contratos (%)</h3><div class="cc-grafico-area"><canvas id="cc-grafico-crescimento"></canvas></div></article>
@@ -1057,6 +1167,7 @@
               <div>
                 <p class="section-kicker">INDICADORES OPERACIONAIS</p>
                 <h2>BI de Substituições</h2>
+                <p class="atualizado-em" data-atualizado="substituicoes" hidden></p>
                 <p class="muted">
                   Acompanhe substituições realizadas, pendências, atrasos e resultados por subsede.
                 </p>
@@ -1123,12 +1234,12 @@
               </article>
 
               <article class="sub-kpi">
-                <span>Pendentes</span>
+                <span>Pendentes <span class="ajuda" tabindex="0" role="note" aria-label="Substituições ainda não realizadas que estão dentro do prazo (até 30 dias)." data-ajuda="Substituições ainda não realizadas que estão dentro do prazo (até 30 dias).">?</span></span>
                 <strong id="sub-pendentes">0</strong>
               </article>
 
               <article class="sub-kpi">
-                <span>Em atraso</span>
+                <span>Em atraso <span class="ajuda" tabindex="0" role="note" aria-label="Substituição não realizada com mais de 30 dias em aberto (ou faixa de atraso de 31 dias ou mais)." data-ajuda="Substituição não realizada com mais de 30 dias em aberto (ou faixa de atraso de 31 dias ou mais).">?</span></span>
                 <strong id="sub-atrasadas">0</strong>
               </article>
             </div>
@@ -1392,7 +1503,8 @@
 
           <!-- METAS DO APRENDIZ -->
           <section id="metas-aprendiz-section" class="dashboard-section" hidden>
-            <div class="section-heading"><div><p class="section-kicker">DESEMPENHO E RESULTADOS</p><h2>Metas do Aprendiz</h2><p class="muted">Acompanhe o realizado, as metas e a evolução mensal por unidade.</p></div><button type="button" id="metas-aprendiz-atualizar" class="access-pill">↻ Atualizar dados</button></div>
+            <div class="section-heading"><div><p class="section-kicker">DESEMPENHO E RESULTADOS</p><h2>Metas do Aprendiz</h2>
+                <p class="atualizado-em" data-atualizado="metas_aprendiz" hidden></p><p class="muted">Acompanhe o realizado, as metas e a evolução mensal por unidade.</p></div><button type="button" id="metas-aprendiz-atualizar" class="access-pill">↻ Atualizar dados</button></div>
             <p id="metas-aprendiz-message" role="status" aria-live="polite"></p>
             <div class="metas-filtros">
               <label>Tipo de unidade<select id="metas-tipo"><option value="Matriz">Matriz</option><option value="Polos">Polos</option></select></label>
@@ -1430,7 +1542,8 @@
 
           <!-- METAS ESTÁGIO -->
           <section id="metas-estagio-section" class="dashboard-section" hidden>
-            <div class="section-heading"><div><p class="section-kicker">DESEMPENHO E RESULTADOS</p><h2>Metas Estágio</h2><p class="muted">Acompanhe faturamento, jovens e metas por unidade. O painel usa sempre o registro mais recente disponível dentro de cada mês.</p></div><button type="button" id="metas-estagio-atualizar" class="access-pill">↻ Atualizar dados</button></div>
+            <div class="section-heading"><div><p class="section-kicker">DESEMPENHO E RESULTADOS</p><h2>Metas Estágio</h2>
+                <p class="atualizado-em" data-atualizado="metas_estagio" hidden></p><p class="muted">Acompanhe faturamento, jovens e metas por unidade. O painel usa sempre o registro mais recente disponível dentro de cada mês.</p></div><button type="button" id="metas-estagio-atualizar" class="access-pill">↻ Atualizar dados</button></div>
             <p id="metas-estagio-message" role="status" aria-live="polite"></p>
             <div class="metas-filtros metas-estagio-filtros">
               <label>Mês de referência<select id="estagio-mes"><option value="">Carregando meses...</option></select></label>
@@ -1611,6 +1724,24 @@
                 </div>
               </section>
 
+              <!-- PROJEÇÃO DE META: QUEM É QUEM -->
+              <section class="admin-card admin-card-wide" id="pj-papeis-card">
+                <h3>
+                  <span class="admin-card-icon">↗</span>
+                  Projeção de meta — superintendência e Sr. Francisco
+                </h3>
+                <p class="muted">Os coordenadores (supervisores) já sugerem a meta das unidades deles. Aqui você indica quem é da superintendência (sugere para todas as unidades) e quem é o Sr. Francisco (define a meta final).</p>
+                <div class="ca-form pj-papeis-form">
+                  <label>Login<select id="pj-papel-usuario"><option value="">Escolha o login</option></select></label>
+                  <label>Papel<select id="pj-papel-tipo"><option value="superintendencia">Superintendência</option><option value="francisco">Sr. Francisco (meta final)</option></select></label>
+                  <button type="button" id="pj-papel-salvar">Salvar</button>
+                </div>
+                <p id="pj-papel-mensagem" role="status" aria-live="polite"></p>
+                <div class="relatorio-tabela-scroll">
+                  <table class="relatorio-tabela"><thead><tr><th>Login</th><th>Papel</th><th></th></tr></thead><tbody id="pj-papeis-lista"><tr><td colspan="3">Carregando…</td></tr></tbody></table>
+                </div>
+              </section>
+
               <!-- RELATÓRIO SEMANAL EM PDF -->
               <section class="admin-card admin-card-wide" id="relatorio-card">
                 <h3>
@@ -1633,5 +1764,27 @@
           </footer>
         </main>
       </div>
-    </body>
+        <!-- Trocar senha / nova senha (recuperação) -->
+    <div class="modal-fundo" id="senha-modal" hidden>
+      <form class="modal-caixa" id="senha-form">
+        <h3 id="senha-titulo">Trocar senha</h3>
+        <p class="muted" id="senha-texto">Escolha uma nova senha com pelo menos 8 caracteres.</p>
+        <label for="senha-nova">Nova senha</label>
+        <input type="password" id="senha-nova" autocomplete="new-password" minlength="8" required>
+        <label for="senha-confirma">Repita a nova senha</label>
+        <input type="password" id="senha-confirma" autocomplete="new-password" minlength="8" required>
+        <p id="senha-mensagem" role="status" aria-live="polite"></p>
+        <div class="modal-botoes">
+          <button type="button" class="modal-secundario" id="senha-cancelar">Cancelar</button>
+          <button type="submit" id="senha-salvar">Salvar nova senha</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Aviso de saída por inatividade -->
+    <div class="inatividade-aviso" id="inatividade-aviso" role="alertdialog" aria-live="assertive" hidden>
+      <span>Você está há um tempo sem usar o portal. Por segurança, vamos sair em <strong id="inatividade-segundos">120</strong> segundos.</span>
+      <button type="button" id="inatividade-continuar">Continuar conectado</button>
+    </div>
+</body>
     </html>
