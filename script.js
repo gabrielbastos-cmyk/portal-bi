@@ -519,7 +519,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         "portal-section", "admin-section", "admin-nav-link",
         "substituicoes-section", "substituicoes-nav-link",
         "ead-section", "ead-nav-link", "metas-aprendiz-section", "metas-aprendiz-nav-link", "metas-estagio-section", "metas-estagio-nav-link", "carteira-consultores-section", "carteira-consultores-nav-link",
-        "meus-resultados-section", "meus-resultados-nav-link"
+        "meus-resultados-section", "meus-resultados-nav-link",
+        "projecao-section", "projecao-nav-link"
       ].forEach(id => {
         if ($(id)) $(id).hidden = true;
       });
@@ -765,6 +766,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       configurarAcessoMetasAprendiz();
       configurarAcessoMetasEstagio();
       if (typeof window.configurarMeusResultados === "function") window.configurarMeusResultados();
+      if (typeof window.configurarProjecao === "function") window.configurarProjecao();
+      if (typeof window.mostrarUltimaAtualizacao === "function") window.mostrarUltimaAtualizacao().catch(() => {});
     }
 
     function aplicarFiltrosDashboards() {
@@ -960,14 +963,66 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       });
     }
 
+    // ==================================================
+    // PROJEÇÃO DE META — QUEM É SUPERINTENDÊNCIA E QUEM É O SR. FRANCISCO (admin)
+    // ==================================================
+    let papeisProjecaoIniciado = false;
+    const NOME_PAPEL_PROJECAO = { superintendencia: "Superintendência", francisco: "Sr. Francisco (meta final)" };
+
+    async function carregarPapeisProjecao() {
+      if (!$("pj-papeis-card") || !sb) return;
+      const sel = $("pj-papel-usuario");
+      if (sel) {
+        const atual = sel.value;
+        sel.replaceChildren(new Option("Escolha o login", ""));
+        adminUsers.filter(u => u.role !== "consultor").sort((a, b) => String(a.email).localeCompare(String(b.email)))
+          .forEach(u => sel.add(new Option(u.email, u.id)));
+        sel.value = atual;
+      }
+      const msg = $("pj-papel-mensagem");
+      const { data, error } = await sb.from("projecao_papeis").select("*");
+      if (error) {
+        if (msg) { msg.textContent = /does not exist|schema cache/i.test(error.message || "") ? "Rode o arquivo projecao.sql no Supabase para ativar a Projeção de meta." : friendlyError(error); msg.className = "message-error"; }
+        return;
+      }
+      const emailDe = new Map(adminUsers.map(u => [u.id, u.email]));
+      $("pj-papeis-lista").innerHTML = (data || []).length ? data.map(p => `<tr><td>${escaparHTML(emailDe.get(p.user_id) || p.user_id)}</td>
+          <td>${NOME_PAPEL_PROJECAO[p.papel] || p.papel}</td>
+          <td><div class="ca-botoes"><button type="button" class="relatorio-remover" data-pj-remover="${escaparHTML(p.user_id)}">Remover</button></div></td></tr>`).join("")
+        : '<tr><td colspan="3">Ninguém cadastrado ainda.</td></tr>';
+    }
+
+    function configurarPapeisProjecao() {
+      if (papeisProjecaoIniciado || !$("pj-papeis-card")) return;
+      papeisProjecaoIniciado = true;
+      const msg = (t, tipo = "success") => { const m = $("pj-papel-mensagem"); if (m) { m.textContent = t; m.className = tipo === "error" ? "message-error" : "message-success"; } };
+      $("pj-papel-salvar")?.addEventListener("click", async () => {
+        const userId = $("pj-papel-usuario").value, papel = $("pj-papel-tipo").value;
+        if (!userId) { msg("Escolha o login.", "error"); return; }
+        const { error } = await sb.from("projecao_papeis").upsert({ user_id: userId, papel }, { onConflict: "user_id" });
+        if (error) { msg(friendlyError(error), "error"); return; }
+        msg(`Salvo: ${adminUsers.find(u => u.id === userId)?.email || "usuário"} agora é ${NOME_PAPEL_PROJECAO[papel]}.`);
+        carregarPapeisProjecao();
+      });
+      $("pj-papeis-lista")?.addEventListener("click", async e => {
+        const id = e.target.dataset?.pjRemover;
+        if (!id || !window.confirm("Tirar este login da Projeção de meta?")) return;
+        const { error } = await sb.from("projecao_papeis").delete().eq("user_id", id);
+        if (error) { msg(friendlyError(error), "error"); return; }
+        carregarPapeisProjecao();
+      });
+    }
+
     async function carregarAdministracao() {
       configurarRelatorio();
       carregarRelatorio();
       configurarAcessoConsultores();
+      configurarPapeisProjecao();
       try {
         const result = await adminCall("list_users");
         adminUsers = result.users || [];
         carregarAcessoConsultores();
+        carregarPapeisProjecao();
         preencherListaUsuarios();
         renderizarDashboardsAdministrativos();
       } catch (error) {
@@ -1530,21 +1585,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       if (!sb || !currentUser || !currentProfile) return;
       definirMensagemSubstituicoes("Carregando dados de substituições...");
 
-      const all = [];
-      const pageSize = 1000;
-      let offset = 0;
-
-      while (true) {
-        const { data, error } = await sb.from(SUB_VIEW)
-          .select(SUB_FIELDS.join(","))
-          .range(offset, offset + pageSize - 1);
-
-        if (error) throw error;
-        const page = data || [];
-        all.push(...page);
-        if (page.length < pageSize) break;
-        offset += pageSize;
-      }
+      // Várias páginas ao mesmo tempo (mais rápido).
+      const all = await lerEmParalelo(({ contar }) => sb.from(SUB_VIEW).select(SUB_FIELDS.join(","), contar ? { count: "exact" } : undefined));
 
       subRegistros = all.map(normalizarRegistroSubstituicao);
       subPaginaAtual = 1;
@@ -5203,6 +5245,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     const REGISTROS_POR_PAGINA = 20;
 
     let registros = [];
+    window.dadosVagas = () => registros;
     let charts = {};
     let carregamentoEmAndamento = false;
     let paginaAtual = 1;
@@ -5384,35 +5427,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         );
       }
 
-      const todos = [];
-      let inicio = 0;
-
-      while (true) {
-        const fim = inicio + PAGE_SIZE - 1;
-
-        const { data, error } = await sb
-          .from(VIEW)
-          .select("*")
-          .range(inicio, fim);
-
-        if (error) {
-          throw new Error(
-            `Erro ao consultar a view ${VIEW}: ${error.message}`
-          );
-        }
-
-        const lote = data || [];
-
-        todos.push(...lote);
-
-        if (lote.length < PAGE_SIZE) {
-          break;
-        }
-
-        inicio += PAGE_SIZE;
-      }
-
-      return todos;
+      // Busca várias páginas ao mesmo tempo (mais rápido).
+      return await lerEmParalelo(({ contar }) => sb.from(VIEW).select("*", contar ? { count: "exact" } : undefined))
+        .catch(error => { throw new Error(`Erro ao consultar a view ${VIEW}: ${error.message}`); });
     }
 
     /* =====================================================
@@ -7642,13 +7659,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const conexao = window.sb || sb;
         if (!conexao) throw new Error("Conexão com Supabase não encontrada.");
         const campos = "id,chave_origem,periodo_referencia,empresa,cnpj,consultor,cidade,subsede,regiao,aprendiz,data_inicio,data_fim,tipo_contrato,carga_horaria,cartao_futuro,contribuicao_mensal,contribuicao_unica,contribuicao_adm_folha,ativo_no_mes,origem";
-        const todos = [], tamanho = 1000;
-        for (let inicio = 0; ; inicio += tamanho) {
-          const { data, error } = await conexao.from(TABLE).select(campos).order("periodo_referencia", { ascending: true }).range(inicio, inicio + tamanho - 1);
-          if (error) throw error;
-          todos.push(...(data || []));
-          if (!data || data.length < tamanho) break;
-        }
+        // Várias páginas ao mesmo tempo; "id" deixa a ordem estável entre as páginas.
+        const todos = await lerEmParalelo(({ contar }) => conexao.from(TABLE)
+          .select(campos, contar ? { count: "exact" } : undefined)
+          .order("periodo_referencia", { ascending: true }).order("id", { ascending: true }));
         const padrao = typeof window.subsedePadrao === "function" ? window.subsedePadrao : v => v;
         return todos.map(r => ({ ...r, subsede_original: r.subsede, subsede: padrao(r.subsede) }));
       }
@@ -7997,7 +8011,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             buscarTodos(),
             buscarMetasSubsede().catch(e => { console.warn("Metas da subsede:", e); metasErro = e.message || "erro desconhecido"; return []; })
           ]);
-          dados=novos; metasSubsede=metasLidas; montarFiltros(); renderizar(); resumoInicioCarteira(); mensagem(`${inteiro(dados.length)} contratos carregados. Mês mais recente selecionado automaticamente; os gráficos históricos mostram todos os períodos disponíveis.`,"success"); }
+          dados=novos; metasSubsede=metasLidas; montarFiltros(); renderizar(); resumoInicioCarteira(); window.mostrarUltimaAtualizacao?.().catch(()=>{}); mensagem(`${inteiro(dados.length)} contratos carregados. Mês mais recente selecionado automaticamente; os gráficos históricos mostram todos os períodos disponíveis.`,"success"); }
         catch(e){ console.error("Carteira dos Consultores:",e); mensagem("Não foi possível carregar a Carteira dos Consultores: "+(e.message||"erro desconhecido")+". Confira as permissões SELECT da tabela bi_carteira_consultores no Supabase.","error"); }
         finally{carregando=false;if(botao)botao.disabled=false;}
       }
@@ -8036,6 +8050,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       // Chamado pelo portal somente quando o usuário tem acesso ao módulo.
       // A visibilidade da seção é decidida em aplicarAcessoVagasAprendiz().
       // Nomes de consultor da Carteira (usado no cadastro de acesso dos consultores).
+      window.dadosCarteira = () => dados;
       window.nomesCarteira = () => [...new Set(dados.map(r => txt(r.consultor)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
       window.inicializarCarteiraConsultores=function(){
         if(!(window.sb||sb))return;
@@ -8344,4 +8359,667 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         if (opcao) { sel.value = opcao.value; sel.dispatchEvent(new Event("change")); }
         el("meus-resultados-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
       };
+    })();
+
+    // ==================================================
+    // PROJEÇÃO DE META — próximos 4 meses
+    // A meta parte do resultado do último mês fechado antes do período (para
+    // janeiro, o de dezembro) e cresce mês a mês: por valor, % ao mês ou
+    // quantidade ao mês. Coordenador e superintendência sugerem; o Sr. Francisco
+    // define a meta final. Banco: projecao.sql.
+    // ==================================================
+    (() => {
+      const el = id => document.getElementById(id);
+      const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const ORIGENS = ["coordenador", "superintendencia", "final"];
+      const NOME_ORIGEM = { coordenador: "Coordenador", superintendencia: "Superintendência", final: "Sr. Francisco" };
+      const INDICADORES = {
+        aprendiz_jovens: { nome: "Aprendiz · jovens", fonte: "aprendiz", campo: "jovens", dinheiro: false },
+        aprendiz_faturamento: { nome: "Aprendiz · faturamento", fonte: "aprendiz", campo: "faturamento", dinheiro: true },
+        estagio_jovens: { nome: "Estágio · jovens", fonte: "estagio", campo: "jovens", dinheiro: false },
+        estagio_faturamento: { nome: "Estágio · faturamento", fonte: "estagio", campo: "faturamento", dinheiro: true }
+      };
+      const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+      const addMes = (ym, n) => { const [a, m] = ym.split("-").map(Number); const d = new Date(a, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+      const rotuloMes = ym => ym ? `${MESES[Number(ym.slice(5, 7)) - 1]}/${ym.slice(2, 4)}` : "—";
+      const mesHoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+      const unidadeProjecao = nome => { const p = subsedePadrao(nome); return /^polos\b/i.test(p) ? p : regionalMeta(nome); };
+
+      let iniciado = false, papel = null, indicador = "aprendiz_jovens", grafico = null;
+      let historico = [], metas = new Map(), observacoes = new Map();
+      const edicoes = new Map(), edicoesObs = new Map();
+
+      const editaveis = () => papel === "admin" ? ORIGENS
+        : papel === "superintendencia" ? ["superintendencia"] : papel === "francisco" ? ["final"] : papel === "coordenador" ? ["coordenador"] : [];
+      const ciclo = () => el("pj-ciclo")?.value || addMes(mesHoje(), 1);
+      const mesesCiclo = () => [0, 1, 2, 3].map(i => addMes(ciclo(), i));
+      const unidade = () => el("pj-unidade")?.value || "";
+      const info = (ind = indicador) => INDICADORES[ind];
+      const arred = (v, ind = indicador) => v == null ? null : info(ind).dinheiro ? Math.round(v / 100) * 100 : Math.round(v);
+      const fmt = (v, ind = indicador) => v == null || Number.isNaN(v) ? "—" : info(ind).dinheiro
+        ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(v)
+        : Math.round(v).toLocaleString("pt-BR");
+      const pct = v => v == null || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+      const cresc = (v, antes) => v != null && antes > 0 ? v / antes - 1 : null;
+      const chaveMeta = (mes, un, ind, origem) => `${mes}|${un}|${ind}|${origem}`;
+      const chaveObs = (cic, un, origem) => `${cic}|${un}|${origem}`;
+
+      function mensagem(texto, tipo = "info") {
+        const m = el("pj-mensagem");
+        if (!m) return;
+        m.textContent = texto || "";
+        m.dataset.tipo = tipo;
+      }
+
+      // ---------- dados
+      function serie(un, ind = indicador) {
+        const { fonte, campo } = info(ind);
+        const mapa = new Map();
+        historico.filter(r => r.fonte === fonte && r.unidade === un).forEach(r => mapa.set(r.mes, (mapa.get(r.mes) || 0) + (Number(r[campo]) || 0)));
+        return mapa;
+      }
+      function metaOficial(un, ind = indicador) {
+        const { fonte, campo } = info(ind);
+        const c = campo === "jovens" ? "meta_jovens" : "meta_faturamento";
+        const mapa = new Map();
+        historico.filter(r => r.fonte === fonte && r.unidade === un).forEach(r => mapa.set(r.mes, (mapa.get(r.mes) || 0) + (Number(r[c]) || 0)));
+        return mapa;
+      }
+      function valorMeta(mes, un, ind, origem) {
+        const k = chaveMeta(mes, un, ind, origem);
+        if (edicoes.has(k)) { const v = edicoes.get(k); return v === "" || v == null ? null : Number(v); }
+        return metas.has(k) ? Number(metas.get(k).valor) : null;
+      }
+
+      // Base: resultado do último mês fechado antes do período (para janeiro, dezembro).
+      function base(mapa) {
+        const meses = [...mapa.keys()].filter(m => m < ciclo() && mapa.get(m) > 0).sort();
+        const mes = meses.at(-1);
+        return mes ? { mes, valor: mapa.get(mes), esperado: addMes(ciclo(), -1) } : null;
+      }
+      // Ritmo: crescimento médio ao mês nos últimos 6 meses até a base.
+      function ritmo(mapa, b) {
+        if (!b) return null;
+        const fatores = [];
+        for (let i = 0, m = b.mes; i < 6; i++, m = addMes(m, -1)) {
+          const atual = mapa.get(m), antes = mapa.get(addMes(m, -1));
+          if (atual > 0 && antes > 0) fatores.push(atual / antes);
+        }
+        if (!fatores.length) return null;
+        const r = Math.pow(fatores.reduce((p, f) => p * f, 1), 1 / fatores.length) - 1;
+        return Math.max(-0.05, Math.min(0.05, r));
+      }
+      function projetar(mapa, ind = indicador) {
+        const b = base(mapa), r = ritmo(mapa, b);
+        if (!b) return [null, null, null, null];
+        return [1, 2, 3, 4].map(i => arred(b.valor * Math.pow(1 + (r ?? 0), i), ind));
+      }
+
+      function resumoUnidade(un, ind = indicador) {
+        const meses = mesesCiclo(), mapa = serie(un, ind), b = base(mapa), proj = projetar(mapa, ind);
+        const r = { base: b, ritmo: ritmo(mapa, b), proj, projFim: proj[3] };
+        ORIGENS.forEach(o => {
+          const vals = meses.map(m => valorMeta(m, un, ind, o));
+          r[o] = vals.every(v => v != null) ? vals : null;
+          r[o + "Fim"] = r[o] ? r[o][3] : null;
+        });
+        return r;
+      }
+      const noPeriodo = (fimV, b) => cresc(fimV, b?.valor);
+      const aoMes = (fimV, b) => { const t = noPeriodo(fimV, b); return t == null || t <= -1 ? null : Math.pow(1 + t, 1 / 4) - 1; };
+
+      // ---------- preencher rápido
+      function valoresPreencher(un) {
+        const mapa = serie(un), b = base(mapa), modo = el("pj-preencher-modo").value, n = Number(el("pj-preencher-valor").value);
+        if (modo === "projecao") return projetar(mapa);
+        if (!b) return null;
+        if (!Number.isFinite(n)) return null;
+        return [1, 2, 3, 4].map(i => arred(
+          modo === "pct" ? b.valor * Math.pow(1 + n / 100, i)
+          : modo === "qtd" ? b.valor + n * i
+          : b.valor + (n - b.valor) * i / 4));
+      }
+      function atualizarPreencher() {
+        const d = info(), modo = el("pj-preencher-modo").value;
+        el("pj-preencher-rotulo").textContent = modo === "pct" ? "% ao mês"
+          : modo === "qtd" ? (d.dinheiro ? "R$ a mais por mês" : "Jovens a mais por mês")
+          : `Valor em ${rotuloMes(mesesCiclo()[3])}`;
+        el("pj-preencher-valor-wrap").hidden = modo === "projecao";
+        el("pj-preencher-valor").step = modo === "pct" ? "0.1" : d.dinheiro ? "100" : "1";
+        const vals = unidade() ? valoresPreencher(unidade()) : null;
+        const b = base(serie(unidade()));
+        el("pj-preencher-previa").textContent = vals && b
+          ? `${rotuloMes(b.mes)}: ${fmt(b.valor)} → ` + mesesCiclo().map((m, i) => `${rotuloMes(m)} ${fmt(vals[i])}`).join(" · ")
+          : "Sem resultado anterior para usar como base.";
+      }
+      function aplicarPreencher() {
+        const un = unidade(), origem = el("pj-preencher-coluna").value, vals = valoresPreencher(un);
+        if (!origem || !vals) { mensagem("Não dá para preencher: falta o resultado do último mês desta unidade.", "error"); return; }
+        mesesCiclo().forEach((m, i) => { if (vals[i] != null) edicoes.set(chaveMeta(m, un, indicador, origem), vals[i]); });
+        renderizar();
+        mensagem(`Coluna ${NOME_ORIGEM[origem]} preenchida. Confira e clique em Salvar.`);
+      }
+
+      // ---------- tela
+      function renderizar() {
+        const un = unidade();
+        if (!un) return;
+        const meses = mesesCiclo(), mapa = serie(un), oficial = metaOficial(un), d = info(), b = base(mapa);
+        const proj = projetar(mapa), r = ritmo(mapa, b);
+        const pode = editaveis();
+        el("pj-grafico-titulo").textContent = `${un} · ${d.nome}`;
+        el("pj-base").innerHTML = b
+          ? `Base: <strong>${fmt(b.valor)}</strong> em ${rotuloMes(b.mes)} (último resultado fechado)` +
+            (b.mes !== b.esperado ? ` <span class="pj-aviso">— ainda não há resultado de ${rotuloMes(b.esperado)}; quando entrar, a base muda sozinha.</span>` : "") +
+            (r != null ? ` · ritmo dos últimos 6 meses: <strong>${pct(r)}</strong> ao mês` : "")
+          : "Sem resultado anterior para esta unidade neste indicador.";
+        const celula = (origem, i) => {
+          const m = meses[i], v = valorMeta(m, un, indicador, origem);
+          const antes = i === 0 ? b?.valor : valorMeta(meses[i - 1], un, indicador, origem);
+          const g = cresc(v, antes);
+          const sm = `<small class="pj-cresc ${g > 0 ? "pj-sobe" : g < 0 ? "pj-cai" : ""}">${v == null ? "" : pct(g)}</small>`;
+          if (pode.includes(origem)) {
+            return `<td class="pj-editavel"><input type="number" min="0" step="${d.dinheiro ? 100 : 1}" inputmode="decimal"
+              data-pj-chave="${esc(chaveMeta(m, un, indicador, origem))}" data-pj-i="${i}" value="${v == null ? "" : v}" aria-label="${NOME_ORIGEM[origem]} ${rotuloMes(m)}">${sm}</td>`;
+          }
+          return `<td>${fmt(v)}${sm}</td>`;
+        };
+        el("pj-corpo").innerHTML = meses.map((m, i) => {
+          const gp = cresc(proj[i], i === 0 ? b?.valor : proj[i - 1]);
+          return `<tr><th scope="row">${rotuloMes(m)}</th>
+            <td class="pj-projecao">${fmt(proj[i])}<small class="pj-cresc">${proj[i] == null ? "" : pct(gp)}</small></td>
+            ${ORIGENS.map(o => celula(o, meses.indexOf(m))).join("")}</tr>`;
+        }).join("");
+        renderizarRodape(un);
+        renderizarObservacoes(un, pode);
+        renderizarAnalise(un);
+        renderizarGrafico(un, mapa, oficial, meses, proj);
+        renderizarGeral();
+        // preencher rápido
+        const sel = el("pj-preencher-coluna"), atual = sel.value;
+        sel.replaceChildren(...pode.map(o => new Option(NOME_ORIGEM[o], o)));
+        sel.value = pode.includes(atual) ? atual : (pode[0] || "");
+        el("pj-preencher-coluna-wrap").hidden = pode.length <= 1;
+        el("pj-preencher").hidden = !pode.length;
+        el("pj-salvar").disabled = !pode.length;
+        atualizarPreencher();
+      }
+
+      function renderizarRodape(un) {
+        const r = resumoUnidade(un);
+        const linha = (rotulo, f) => `<tr><th>${rotulo}</th>${[r.projFim, ...ORIGENS.map(o => r[o + "Fim"])].map((v, i) => `<td>${f(v, i)}</td>`).join("")}</tr>`;
+        el("pj-rodape").innerHTML =
+          linha(`Crescimento no período<br><small>${rotuloMes(r.base?.mes)} → ${rotuloMes(mesesCiclo()[3])}</small>`, v => `<strong class="${noPeriodo(v, r.base) > 0 ? "pj-sobe" : noPeriodo(v, r.base) < 0 ? "pj-cai" : ""}">${pct(noPeriodo(v, r.base))}</strong>`) +
+          linha("Média ao mês", v => pct(aoMes(v, r.base)));
+      }
+
+      function renderizarObservacoes(un, pode) {
+        ORIGENS.forEach(o => {
+          const k = chaveObs(ciclo(), un, o), salvo = observacoes.get(k);
+          const t = el(`pj-obs-${o}`);
+          t.value = edicoesObs.has(k) ? edicoesObs.get(k) : (salvo?.texto || "");
+          t.readOnly = !pode.includes(o);
+          t.closest(".pj-obs").classList.toggle("pj-obs-leitura", !pode.includes(o));
+          t.dataset.pjChave = k;
+          const quando = salvo?.atualizado_em && !Number.isNaN(new Date(salvo.atualizado_em).getTime())
+            ? new Date(salvo.atualizado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "";
+          el(`pj-obs-${o}-autor`).textContent = salvo ? [salvo.autor_email, quando].filter(Boolean).join(" · ") || "Salvo" : "Ainda não preenchido.";
+        });
+      }
+
+      function renderizarAnalise(un) {
+        const r = resumoUnidade(un), itens = [], fimMes = rotuloMes(mesesCiclo()[3]);
+        if (!r.base) { el("pj-analise").innerHTML = "<li>Sem resultado anterior para esta unidade neste indicador.</li>"; return; }
+        itens.push(`O ponto de partida é o resultado de <strong>${rotuloMes(r.base.mes)}: ${fmt(r.base.valor)}</strong>.` +
+          (r.ritmo != null ? ` Nos últimos 6 meses a unidade variou em média <strong>${pct(r.ritmo)} ao mês</strong>.` : ""));
+        if (r.projFim != null) itens.push(`Mantendo esse ritmo, a projeção do portal chega a <strong>${fmt(r.projFim)}</strong> em ${fimMes} (${pct(noPeriodo(r.projFim, r.base))} no período).`);
+        ORIGENS.forEach(o => {
+          const v = r[o + "Fim"];
+          if (v == null) return;
+          const vsProj = cresc(v, r.projFim);
+          const leitura = vsProj == null ? "" : vsProj > 0.05 ? ` Fica ${pct(vsProj)} acima da projeção: <em>vai exigir esforço extra</em>.`
+            : vsProj < -0.05 ? ` Fica ${pct(vsProj).replace("-", "")} abaixo da projeção: <em>meta conservadora</em>.`
+            : " Está <em>alinhada à projeção do portal</em>.";
+          itens.push(`<strong>${NOME_ORIGEM[o]}:</strong> chega a ${fmt(v)} em ${fimMes} — <strong>${pct(noPeriodo(v, r.base))}</strong> no período (média de ${pct(aoMes(v, r.base))} ao mês).${leitura}`);
+        });
+        if (r.coordenadorFim != null && r.superintendenciaFim != null) {
+          const dif = cresc(r.coordenadorFim, r.superintendenciaFim);
+          itens.push(Math.abs(dif) < 0.01
+            ? "Coordenador e superintendência sugeriram praticamente a mesma meta."
+            : `O coordenador está <strong>${pct(Math.abs(dif)).replace("+", "")}</strong> ${dif > 0 ? "acima" : "abaixo"} da superintendência em ${fimMes} (${fmt(Math.abs(r.coordenadorFim - r.superintendenciaFim))} de diferença). ${dif > 0 ? "O coordenador está mais otimista." : "A superintendência está mais otimista."}`);
+        }
+        if (r.finalFim != null && r.coordenadorFim != null && r.superintendenciaFim != null) {
+          const dc = Math.abs(r.finalFim - r.coordenadorFim), ds = Math.abs(r.finalFim - r.superintendenciaFim);
+          const entre = (r.finalFim - r.coordenadorFim) * (r.finalFim - r.superintendenciaFim) <= 0;
+          itens.push(`A meta final do Sr. Francisco ficou ${entre ? "entre as duas sugestões" : r.finalFim > Math.max(r.coordenadorFim, r.superintendenciaFim) ? "acima das duas sugestões" : "abaixo das duas sugestões"}, mais perto da sugestão ${dc <= ds ? "do coordenador" : "da superintendência"} (${pct(cresc(r.finalFim, r.coordenadorFim))} vs coordenador, ${pct(cresc(r.finalFim, r.superintendenciaFim))} vs superintendência).`);
+        }
+        const faltam = ORIGENS.filter(o => r[o] == null).map(o => NOME_ORIGEM[o]);
+        if (faltam.length) itens.push(`Ainda falta preencher os 4 meses: ${faltam.join(", ")}.`);
+        el("pj-analise").innerHTML = itens.map(t => `<li>${t}</li>`).join("");
+      }
+
+      function renderizarGrafico(un, mapa, oficial, meses, proj) {
+        if (!window.Chart || !el("pj-grafico")) return;
+        const b = base(mapa);
+        const inicio = addMes(meses[0], -12);
+        const hist = []; for (let m = inicio; m < meses[0]; m = addMes(m, 1)) hist.push(m);
+        const labels = [...hist, ...meses].map(rotuloMes);
+        const ponte = arr => hist.map(m => b && m === b.mes ? b.valor : null).concat(arr);
+        const futuro = origem => ponte(meses.map(m => valorMeta(m, un, indicador, origem)));
+        grafico?.destroy?.();
+        grafico = new Chart(el("pj-grafico"), {
+          type: "line",
+          data: { labels, datasets: [
+            { label: "Realizado", data: hist.map(m => mapa.get(m) ?? null).concat(meses.map(() => null)), borderColor: "#14304f", backgroundColor: "#14304f18", fill: true, tension: .25, pointRadius: 3, spanGaps: true },
+            { label: "Meta oficial", data: hist.map(m => oficial.get(m) || null).concat(meses.map(() => null)), borderColor: "#9aa6b6", borderDash: [4, 4], pointRadius: 0, tension: .25, spanGaps: true },
+            { label: "Projeção do portal", data: ponte(proj), borderColor: "#7b899c", borderDash: [2, 4], pointRadius: 3, tension: .25, spanGaps: true },
+            { label: "Coordenador", data: futuro("coordenador"), borderColor: "#245b91", pointRadius: 4, tension: .25, spanGaps: true },
+            { label: "Superintendência", data: futuro("superintendencia"), borderColor: "#d97706", pointRadius: 4, tension: .25, spanGaps: true },
+            { label: "Sr. Francisco (final)", data: futuro("final"), borderColor: "#16835b", borderWidth: 3, pointRadius: 5, tension: .25, spanGaps: true }
+          ] },
+          options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
+            plugins: { legend: { position: "bottom" }, datalabels: { display: false },
+              tooltip: { callbacks: { label: ctx => ctx.raw == null ? null : `${ctx.dataset.label}: ${fmt(ctx.raw)}` } } },
+            scales: { y: { beginAtZero: false, grace: "10%", ticks: { callback: v => fmt(v) } }, x: { ticks: { maxRotation: 0, autoSkip: false } } } }
+        });
+      }
+
+      function unidadesPermitidas() {
+        const todas = listaSubsedesRelatorio();
+        if (papel !== "coordenador") return todas;
+        const minhas = new Set((currentAccess.subsedes || []).map(unidadeProjecao).filter(Boolean));
+        historico.forEach(r => minhas.add(r.unidade));
+        return todas.filter(u => minhas.has(u));
+      }
+
+      function renderizarGeral() {
+        const d = info(), fimMes = rotuloMes(mesesCiclo()[3]);
+        el("pj-geral-legenda").textContent = `${d.nome}: valores de ${fimMes} (fim do período) e crescimento da meta final sobre a base. Clique numa linha para abrir a unidade.`;
+        el("pj-geral-corpo").innerHTML = unidadesPermitidas().map(un => {
+          const r = resumoUnidade(un);
+          const situacao = r.final ? "Definida" : r.coordenador && r.superintendencia ? "Aguardando Sr. Francisco"
+            : `Falta ${[!r.coordenador ? "coordenador" : "", !r.superintendencia ? "superintendência" : ""].filter(Boolean).join(" e ")}`;
+          const g = noPeriodo(r.finalFim, r.base);
+          return `<tr data-pj-unidade="${esc(un)}" class="${un === unidade() ? "pj-selecionada" : ""}">
+            <td><strong>${esc(un)}</strong></td><td>${r.base ? `${fmt(r.base.valor)} <small>${rotuloMes(r.base.mes)}</small>` : "—"}</td><td>${fmt(r.projFim)}</td>
+            <td>${fmt(r.coordenadorFim)}</td><td>${fmt(r.superintendenciaFim)}</td><td><strong>${fmt(r.finalFim)}</strong></td>
+            <td class="${g > 0 ? "pj-sobe" : g < 0 ? "pj-cai" : ""}">${pct(g)}</td>
+            <td><span class="pj-situacao ${situacao === "Definida" ? "ok" : situacao.startsWith("Aguardando") ? "aguardando" : "falta"}">${esc(situacao)}</span></td></tr>`;
+        }).join("") || '<tr><td colspan="8">Nenhuma unidade disponível.</td></tr>';
+      }
+
+      function exportar() {
+        const abas = Object.keys(INDICADORES).map(ind => {
+          const linhas = [];
+          unidadesPermitidas().forEach(un => {
+            const mapa = serie(un, ind), b = base(mapa), proj = projetar(mapa, ind);
+            mesesCiclo().forEach((m, i) => {
+              const f = valorMeta(m, un, ind, "final"), fAntes = i === 0 ? b?.valor : valorMeta(mesesCiclo()[i - 1], un, ind, "final");
+              linhas.push([un, rotuloMes(m), b ? rotuloMes(b.mes) : "", b?.valor ?? null, proj[i],
+                valorMeta(m, un, ind, "coordenador"), valorMeta(m, un, ind, "superintendencia"), f, cresc(f, fAntes)]);
+            });
+          });
+          const tipo = INDICADORES[ind].dinheiro ? "moeda" : "inteiro";
+          return { nome: INDICADORES[ind].nome.replace(" · ", " - "), titulo: `Projeção de meta — ${INDICADORES[ind].nome} — ${rotuloMes(mesesCiclo()[0])} a ${rotuloMes(mesesCiclo()[3])}`,
+            colunas: [{ titulo: "Unidade" }, { titulo: "Mês" }, { titulo: "Mês da base" }, { titulo: "Base", tipo }, { titulo: "Projeção do portal", tipo },
+              { titulo: "Coordenador", tipo }, { titulo: "Superintendência", tipo }, { titulo: "Sr. Francisco (final)", tipo }, { titulo: "Final: crescimento sobre o mês anterior", tipo: "pct" }], linhas };
+        });
+        const obs = { nome: "Observações", titulo: `Justificativas — ${rotuloMes(ciclo())} a ${rotuloMes(addMes(ciclo(), 3))}`, colunas: [{ titulo: "Unidade" }, { titulo: "Quem" }, { titulo: "Observação" }, { titulo: "Autor" }],
+          linhas: unidadesPermitidas().flatMap(un => ORIGENS.map(o => { const x = observacoes.get(chaveObs(ciclo(), un, o)); return x ? [un, NOME_ORIGEM[o], x.texto, x.autor_email] : null; }).filter(Boolean)) };
+        baixarExcel(`projecao-de-meta-${ciclo()}.xlsx`, [...abas, obs]);
+      }
+
+      async function carregar() {
+        mensagem("Carregando…");
+        try {
+          const [h, m, o] = await Promise.all([
+            sb.rpc("portal_projecao_historico"),
+            sb.from("projecao_metas").select("*"),
+            sb.from("projecao_observacoes").select("*")
+          ]);
+          const erro = h.error || m.error || o.error;
+          if (erro) throw erro;
+          historico = (h.data || []).map(r => ({ ...r, unidade: unidadeProjecao(r.unidade) || r.unidade }));
+          metas = new Map((m.data || []).map(r => [chaveMeta(r.mes, r.unidade, r.indicador, r.origem), r]));
+          observacoes = new Map((o.data || []).map(r => [chaveObs(r.ciclo, r.unidade, r.origem), r]));
+          const sel = el("pj-unidade"), atual = sel.value;
+          const uns = unidadesPermitidas();
+          sel.replaceChildren(...uns.map(u => new Option(u, u)));
+          sel.value = uns.includes(atual) ? atual : (uns[0] || "");
+          const cSel = el("pj-ciclo"), cAtual = cSel.value;
+          const lista = [...new Set([addMes(mesHoje(), 0), addMes(mesHoje(), 1), addMes(mesHoje(), 2), ...[...observacoes.values()].map(x => x.ciclo)])].sort();
+          cSel.replaceChildren(...lista.map(c => new Option(`${rotuloMes(c)} a ${rotuloMes(addMes(c, 3))}`, c)));
+          cSel.value = lista.includes(cAtual) ? cAtual : addMes(mesHoje(), 1);
+          mensagem(uns.length ? "" : "Nenhuma unidade liberada para você. Peça ao administrador.", uns.length ? "info" : "error");
+          renderizar();
+        } catch (error) {
+          mensagem(/does not exist|schema cache|Could not find/i.test(error?.message || "")
+            ? "A Projeção de meta ainda não foi instalada: rode o arquivo projecao.sql no Supabase."
+            : `Não foi possível carregar a projeção: ${friendlyError(error)}`, "error");
+        }
+      }
+
+      async function salvar() {
+        const botao = el("pj-salvar"), pode = editaveis();
+        const linhas = [], apagar = [];
+        edicoes.forEach((v, k) => {
+          const [mes, un, ind, origem] = k.split("|");
+          if (!pode.includes(origem)) return;
+          if (v == null || v === "") apagar.push({ mes, unidade: un, indicador: ind, origem });
+          else linhas.push({ mes, unidade: un, indicador: ind, origem, valor: Number(v) });
+        });
+        const obs = [];
+        edicoesObs.forEach((texto, k) => { const [cic, un, origem] = k.split("|"); if (pode.includes(origem)) obs.push({ ciclo: cic, unidade: un, origem, texto }); });
+        if (!linhas.length && !apagar.length && !obs.length) { mensagem("Nada novo para salvar."); return; }
+        if (linhas.some(l => !(l.valor >= 0))) { mensagem("Confira os valores: use só números positivos.", "error"); return; }
+        setLoading(botao, true, "Salvando…");
+        try {
+          if (linhas.length) { const { error } = await sb.from("projecao_metas").upsert(linhas, { onConflict: "mes,unidade,indicador,origem" }); if (error) throw error; }
+          for (const a of apagar) {
+            const { error } = await sb.from("projecao_metas").delete().eq("mes", a.mes).eq("unidade", a.unidade).eq("indicador", a.indicador).eq("origem", a.origem);
+            if (error) throw error;
+          }
+          if (obs.length) { const { error } = await sb.from("projecao_observacoes").upsert(obs, { onConflict: "ciclo,unidade,origem" }); if (error) throw error; }
+          edicoes.clear(); edicoesObs.clear();
+          await carregar();
+          mensagem(`Salvo: ${linhas.length + apagar.length} valor(es)${obs.length ? " e a observação" : ""}.`, "success");
+        } catch (error) {
+          mensagem(/row-level security/i.test(error?.message || "")
+            ? "Você não tem permissão para salvar nesta unidade ou nesta coluna."
+            : `Não foi possível salvar: ${friendlyError(error)}`, "error");
+        } finally {
+          setLoading(botao, false);
+        }
+      }
+
+      async function configurar() {
+        const section = el("projecao-section"), nav = el("projecao-nav-link");
+        if (!section || !nav || !currentUser) return;
+        papel = null;
+        if (currentProfile?.role === "admin") papel = "admin";
+        else {
+          const { data } = await sb.from("projecao_papeis").select("papel").eq("user_id", currentUser.id).maybeSingle().then(r => r, () => ({ data: null }));
+          if (data?.papel) papel = data.papel;
+          else if (currentProfile?.role === "supervisor") papel = "coordenador";
+        }
+        section.hidden = !papel;
+        nav.hidden = !papel;
+        if (!papel) return;
+        el("pj-papel").textContent = { admin: "Você: administrador (pode preencher tudo)", superintendencia: "Você: superintendência", francisco: "Você: Sr. Francisco — meta final", coordenador: "Você: coordenador" }[papel];
+        if (iniciado) return;
+        iniciado = true;
+        el("pj-unidade").addEventListener("change", renderizar);
+        el("pj-ciclo").addEventListener("change", renderizar);
+        document.querySelectorAll("[data-pj-indicador]").forEach(btn => btn.addEventListener("click", () => {
+          indicador = btn.dataset.pjIndicador;
+          document.querySelectorAll("[data-pj-indicador]").forEach(x => x.classList.toggle("ativo", x === btn));
+          renderizar();
+          el("pj-preencher-modo").dispatchEvent(new Event("change")); // ajusta o valor sugerido (jovens x R$)
+        }));
+        el("pj-corpo").addEventListener("input", e => {
+          const k = e.target.dataset?.pjChave;
+          if (!k) return;
+          edicoes.set(k, e.target.value === "" ? "" : Number(e.target.value));
+          // Atualiza os % da coluna sem redesenhar a tabela (não perde o cursor).
+          const [, un, , origem] = k.split("|"), meses = mesesCiclo(), mapa = serie(un), b = base(mapa);
+          el("pj-corpo").querySelectorAll(`input[data-pj-chave$="|${origem}"]`).forEach(inp => {
+            const i = Number(inp.dataset.pjI), v = inp.value === "" ? null : Number(inp.value);
+            const antes = i === 0 ? b?.valor : valorMeta(meses[i - 1], un, indicador, origem);
+            const g = cresc(v, antes), sm = inp.parentElement.querySelector("small");
+            if (sm) { sm.textContent = v == null ? "" : pct(g); sm.className = `pj-cresc ${g > 0 ? "pj-sobe" : g < 0 ? "pj-cai" : ""}`; }
+          });
+          renderizarRodape(un);
+          renderizarAnalise(un);
+          renderizarGrafico(un, mapa, metaOficial(un), meses, projetar(mapa));
+          renderizarGeral();
+        });
+        document.querySelectorAll(".pj-obs textarea").forEach(t => t.addEventListener("input", () => edicoesObs.set(t.dataset.pjChave, t.value)));
+        el("pj-salvar").addEventListener("click", salvar);
+        el("pj-preencher-modo").addEventListener("change", () => {
+          const modo = el("pj-preencher-modo").value, d = info();
+          const b = base(serie(unidade()));
+          el("pj-preencher-valor").value = modo === "pct" ? 2 : modo === "qtd" ? (d.dinheiro ? 1000 : 5) : modo === "final" ? (b ? arred(b.valor * 1.05) : "") : "";
+          atualizarPreencher();
+        });
+        el("pj-preencher-valor").addEventListener("input", atualizarPreencher);
+        el("pj-preencher-aplicar").addEventListener("click", aplicarPreencher);
+        el("pj-exportar").addEventListener("click", exportar);
+        el("pj-geral-corpo").addEventListener("click", e => {
+          const tr = e.target.closest("tr[data-pj-unidade]");
+          if (!tr) return;
+          el("pj-unidade").value = tr.dataset.pjUnidade;
+          renderizar();
+          el("pj-grafico")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+        window.addEventListener("beforeunload", e => { if (edicoes.size || edicoesObs.size) { e.preventDefault(); e.returnValue = ""; } });
+        await carregar();
+      }
+
+      window.configurarProjecao = () => configurar().catch(e => console.error("Projeção:", e));
+    })();
+
+    // ==================================================
+    // MELHORIAS GERAIS
+    // 1) leitura mais rápida  2) tabelas no celular  3) busca geral
+    // 4) "dados atualizados em"  6) sair por inatividade  7) trocar/recuperar senha
+    // ==================================================
+
+    // 1) Lê uma tabela grande buscando várias páginas ao mesmo tempo (em vez de uma por vez).
+    async function lerEmParalelo(montar, { tamanho = 1000, simultaneas = 4 } = {}) {
+      const primeira = await montar({ contar: true }).range(0, tamanho - 1);
+      if (primeira.error) throw primeira.error;
+      const todos = [...(primeira.data || [])];
+      const total = Number.isFinite(primeira.count) ? primeira.count : null;
+      if ((primeira.data || []).length < tamanho) return todos;
+      if (total == null) {
+        // Sem contagem: segue página por página.
+        for (let inicio = tamanho; ; inicio += tamanho) {
+          const { data, error } = await montar({}).range(inicio, inicio + tamanho - 1);
+          if (error) throw error;
+          todos.push(...(data || []));
+          if (!data || data.length < tamanho) break;
+        }
+        return todos;
+      }
+      const inicios = [];
+      for (let inicio = tamanho; inicio < total; inicio += tamanho) inicios.push(inicio);
+      const paginas = new Array(inicios.length);
+      for (let i = 0; i < inicios.length; i += simultaneas) {
+        const lote = inicios.slice(i, i + simultaneas);
+        const respostas = await Promise.all(lote.map(inicio => montar({}).range(inicio, inicio + tamanho - 1)));
+        respostas.forEach((r, j) => { if (r.error) throw r.error; paginas[i + j] = r.data || []; });
+      }
+      paginas.forEach(p => todos.push(...p));
+      return todos;
+    }
+    window.lerEmParalelo = lerEmParalelo;
+
+    // 2) Tabelas no celular: cada linha vira um cartão com o nome da coluna ao lado do valor.
+    (() => {
+      const rotular = tabela => {
+        const titulos = [...tabela.querySelectorAll("thead th")].map(th => th.textContent.replace(/\?/g, "").replace(/\s+/g, " ").trim());
+        if (!titulos.length) return;
+        tabela.querySelectorAll("tbody tr, tfoot tr").forEach(tr => {
+          [...tr.children].forEach((td, i) => { if (titulos[i] && td.dataset.label !== titulos[i]) td.dataset.label = titulos[i]; });
+        });
+      };
+      let pendente = false;
+      const tudo = () => { pendente = false; document.querySelectorAll(".main-content table").forEach(rotular); };
+      new MutationObserver(() => { if (!pendente) { pendente = true; requestAnimationFrame(tudo); } })
+        .observe(document.body, { childList: true, subtree: true });
+    })();
+
+    // 3) Busca geral no topo: procura nos dados que o usuário já tem acesso.
+    (() => {
+      const campo = $("busca-geral-campo"), caixa = $("busca-geral-resultados");
+      if (!campo || !caixa) return;
+      const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const so = v => String(v ?? "").replace(/\D/g, "");
+      const contem = (termo, digitos, ...valores) => valores.some(v => normalize(v).includes(termo) || (digitos.length >= 4 && so(v).includes(digitos)));
+      const visivel = id => { const s = $(id); return s && !s.hidden; };
+      let temporizador = null;
+
+      function buscar(texto) {
+        const termo = normalize(texto), digitos = texto.replace(/\D/g, "").length === texto.replace(/[\s.\-/]/g, "").length ? so(texto) : "";
+        if (termo.length < 3) { caixa.hidden = true; return; }
+        const grupos = [];
+        // Carteira: só o mês mais recente de cada contrato
+        if (visivel("carteira-consultores-section") && typeof window.dadosCarteira === "function") {
+          const dados = window.dadosCarteira();
+          const ultimo = new Map();
+          dados.filter(r => contem(termo, digitos, r.empresa, r.cnpj, r.aprendiz, r.consultor)).forEach(r => {
+            const k = `${so(r.cnpj)}|${normalize(r.aprendiz)}`;
+            if (!ultimo.has(k) || String(r.periodo_referencia) > String(ultimo.get(k).periodo_referencia)) ultimo.set(k, r);
+          });
+          const itens = [...ultimo.values()].slice(0, 8);
+          if (itens.length) grupos.push({ titulo: "Carteira dos Consultores", alvo: "#carteira-consultores-section", filtro: ["cc-filtro-empresa", texto], total: ultimo.size,
+            itens: itens.map(r => [r.empresa || "—", [r.aprendiz, r.consultor, r.subsede, String(r.periodo_referencia || "").slice(0, 7)].filter(Boolean).join(" · ")]) });
+        }
+        if (visivel("substituicoes-section") && Array.isArray(subRegistros)) {
+          const achados = subRegistros.filter(r => contem(termo, digitos, r.jovem, r.empresa, r.angariador, r.jovem_substituto));
+          if (achados.length) grupos.push({ titulo: "Substituições", alvo: "#substituicoes-section", total: achados.length,
+            itens: achados.slice(0, 8).map(r => [r.jovem || "—", [r.empresa, r.subsede, r._realizada ? "Realizada" : r._atrasada ? "Em atraso" : "Pendente"].filter(Boolean).join(" · ")]) });
+        }
+        if (visivel("vagas-aprendiz-section") && typeof window.dadosVagas === "function") {
+          const achados = window.dadosVagas().filter(r => contem(termo, digitos, r.empresa, r.cnpj, r.curso_bi || r.curso, r.angariador, r.solicitado_por));
+          if (achados.length) grupos.push({ titulo: "Vagas Aprendiz", alvo: "#vagas-aprendiz-section", filtro: ["vagas-busca", texto], total: achados.length,
+            itens: achados.slice(0, 8).map(r => [r.empresa || "—", [r.curso_bi || r.curso, r.subsede, r.status_simplificado || r.status].filter(Boolean).join(" · ")]) });
+        }
+        caixa.innerHTML = grupos.length ? grupos.map((g, i) => `<div class="busca-grupo">
+            <div class="busca-grupo-topo"><strong>${esc(g.titulo)}</strong><button type="button" data-busca-grupo="${i}">${g.total > g.itens.length ? `Ver os ${g.total}` : "Abrir"} →</button></div>
+            ${g.itens.map(([a, b]) => `<button type="button" class="busca-item" data-busca-grupo="${i}"><span>${esc(a)}</span><small>${esc(b)}</small></button>`).join("")}
+          </div>`).join("") : '<p class="busca-vazio">Nada encontrado nas áreas que você acessa.</p>';
+        caixa.hidden = false;
+        caixa._grupos = grupos;
+      }
+
+      campo.addEventListener("input", () => { clearTimeout(temporizador); temporizador = setTimeout(() => buscar(campo.value.trim()), 250); });
+      campo.addEventListener("focus", () => { if (campo.value.trim().length >= 3) buscar(campo.value.trim()); });
+      campo.addEventListener("keydown", e => { if (e.key === "Escape") { caixa.hidden = true; campo.blur(); } });
+      document.addEventListener("click", e => { if (!e.target.closest("#busca-geral")) caixa.hidden = true; });
+      caixa.addEventListener("click", e => {
+        const b = e.target.closest("[data-busca-grupo]");
+        if (!b) return;
+        const g = caixa._grupos?.[Number(b.dataset.buscaGrupo)];
+        if (!g) return;
+        caixa.hidden = true;
+        if (g.filtro) {
+          const f = $(g.filtro[0]);
+          if (f) { f.value = g.filtro[1]; f.dispatchEvent(new Event("input", { bubbles: true })); f.dispatchEvent(new Event("change", { bubbles: true })); }
+        }
+        document.querySelector(g.alvo)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    })();
+
+    // 4) "Dados atualizados em" em cada área.
+    async function mostrarUltimaAtualizacao() {
+      if (!sb || !currentUser) return;
+      const { data, error } = await sb.rpc("portal_ultima_atualizacao");
+      const datas = !error && data ? data : {};
+      document.querySelectorAll("[data-atualizado]").forEach(p => {
+        const chave = p.dataset.atualizado, quando = datas[chave];
+        const partes = [];
+        if (quando) partes.push(`Dados atualizados em ${new Date(quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`);
+        if (chave === "carteira" && typeof window.dadosCarteira === "function") {
+          const meses = window.dadosCarteira().map(r => String(r.periodo_referencia || "").slice(0, 7)).filter(Boolean).sort();
+          if (meses.length) { const [a, m] = meses.at(-1).split("-"); partes.push(`dados até ${new Date(Number(a), Number(m) - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}`); }
+        }
+        p.textContent = partes.join(" · ");
+        p.hidden = !partes.length;
+        if (quando) {
+          const dias = (Date.now() - new Date(quando).getTime()) / 864e5;
+          p.classList.toggle("atualizado-antigo", dias > 7);
+          if (dias > 7) p.textContent += " — atenção: faz mais de 7 dias";
+        }
+      });
+    }
+    window.mostrarUltimaAtualizacao = mostrarUltimaAtualizacao;
+
+    // 6) Sai sozinho depois de 30 minutos sem uso (avisa 2 minutos antes).
+    (() => {
+      const LIMITE = 30 * 60 * 1000, AVISO = 2 * 60 * 1000;
+      let ultimoUso = Date.now(), contagem = null;
+      const aviso = $("inatividade-aviso");
+      const usou = () => {
+        ultimoUso = Date.now();
+        if (aviso && !aviso.hidden) { aviso.hidden = true; clearInterval(contagem); contagem = null; }
+      };
+      ["mousemove", "keydown", "click", "scroll", "touchstart"].forEach(ev => document.addEventListener(ev, usou, { passive: true, capture: true }));
+      $("inatividade-continuar")?.addEventListener("click", usou);
+      setInterval(async () => {
+        if (!currentUser || $("portal-section")?.hidden) { ultimoUso = Date.now(); return; }
+        const parado = Date.now() - ultimoUso;
+        if (parado >= LIMITE) {
+          try { await sb.auth.signOut(); } catch (_) { /* a página recarrega de qualquer jeito */ }
+          try { sessionStorage.setItem("portal-saiu-inatividade", "1"); } catch (_) { /* sem armazenamento */ }
+          window.location.reload();
+        } else if (parado >= LIMITE - AVISO && aviso && aviso.hidden) {
+          aviso.hidden = false;
+          clearInterval(contagem);
+          contagem = setInterval(() => {
+            const restante = Math.max(0, Math.ceil((LIMITE - (Date.now() - ultimoUso)) / 1000));
+            if ($("inatividade-segundos")) $("inatividade-segundos").textContent = restante;
+          }, 1000);
+        }
+      }, 15000);
+      try {
+        if (sessionStorage.getItem("portal-saiu-inatividade")) {
+          sessionStorage.removeItem("portal-saiu-inatividade");
+          showMessage("login-message", "Você saiu automaticamente depois de 30 minutos sem usar o portal. Entre de novo.", "success");
+        }
+      } catch (_) { /* sem armazenamento */ }
+    })();
+
+    // 7) Trocar a senha e "Esqueci minha senha".
+    (() => {
+      const modal = $("senha-modal");
+      if (!modal) return;
+      const abrir = (titulo, texto) => {
+        $("senha-titulo").textContent = titulo;
+        $("senha-texto").textContent = texto;
+        $("senha-nova").value = ""; $("senha-confirma").value = "";
+        clearMessage("senha-mensagem");
+        modal.hidden = false;
+        setTimeout(() => $("senha-nova").focus(), 50);
+      };
+      window.abrirTrocaSenha = abrir;
+      $("trocar-senha-btn")?.addEventListener("click", () => abrir("Trocar senha", "Escolha uma nova senha com pelo menos 8 caracteres."));
+      $("senha-cancelar")?.addEventListener("click", () => { modal.hidden = true; });
+      $("senha-form")?.addEventListener("submit", async e => {
+        e.preventDefault();
+        const nova = $("senha-nova").value, confirma = $("senha-confirma").value;
+        if (nova.length < 8) { showMessage("senha-mensagem", "A senha precisa ter pelo menos 8 caracteres."); return; }
+        if (nova !== confirma) { showMessage("senha-mensagem", "As duas senhas estão diferentes."); return; }
+        const botao = $("senha-salvar");
+        setLoading(botao, true, "Salvando…");
+        try {
+          const { error } = await sb.auth.updateUser({ password: nova });
+          if (error) throw error;
+          showMessage("senha-mensagem", "Senha alterada! Use a nova senha no próximo acesso.", "success");
+          setTimeout(() => { modal.hidden = true; }, 1500);
+        } catch (error) {
+          showMessage("senha-mensagem", /same|different from the old/i.test(error?.message || "") ? "A nova senha precisa ser diferente da atual." : friendlyError(error));
+        } finally {
+          setLoading(botao, false);
+        }
+      });
+      $("esqueci-senha")?.addEventListener("click", async () => {
+        const email = $("email")?.value.trim();
+        if (!email) { showMessage("login-message", "Digite seu e-mail no campo acima e clique de novo em \"Esqueci minha senha\"."); $("email")?.focus(); return; }
+        const botao = $("esqueci-senha");
+        setLoading(botao, true, "Enviando…");
+        try {
+          const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+          if (error) throw error;
+          showMessage("login-message", `Se ${email} tiver acesso ao portal, chega um e-mail com o link para criar uma nova senha. Confira também o spam.`, "success");
+        } catch (error) {
+          showMessage("login-message", friendlyError(error));
+        } finally {
+          setLoading(botao, false);
+        }
+      });
+      // Quando a pessoa volta pelo link do e-mail, o Supabase avisa "PASSWORD_RECOVERY".
+      sb?.auth?.onAuthStateChange?.(event => {
+        if (event === "PASSWORD_RECOVERY") setTimeout(() => abrir("Criar nova senha", "Você entrou pelo link de recuperação. Escolha sua nova senha (pelo menos 8 caracteres)."), 300);
+      });
     })();
