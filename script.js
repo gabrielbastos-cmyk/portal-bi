@@ -1,4 +1,4 @@
-    "use strict";
+"use strict";
 
     let sb = window.sb; // Atualizado novamente nos carregamentos para evitar falha se Supabase iniciar depois do script.
     const $ = id => document.getElementById(id);
