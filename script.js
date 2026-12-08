@@ -3495,6 +3495,21 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         row?.cnpj_estabelecimento || row?.cnpj || "";
     }
 
+    // Em qual CNPJ o curso foi aprovado: no CNPJ da sede (matriz, ordem 0001)
+    // ou no CNPJ próprio da unidade (filial).
+    function presencialOrigemCnpj(row) {
+      const cnpj = String(presencialCnpjUnidade(row) || "").replace(/\D/g, "");
+      if (cnpj.length !== 14) return "";
+      return cnpj.slice(8, 12) === "0001" ? "sede" : "proprio";
+    }
+    const PRESENCIAL_ORIGEM_ROTULO = { sede: "CNPJ da sede", proprio: "CNPJ próprio da unidade" };
+    function presencialResumoOrigem(registros) {
+      const sede = registros.filter(r => presencialOrigemCnpj(r) === "sede").length;
+      const proprio = registros.filter(r => presencialOrigemCnpj(r) === "proprio").length;
+      if (!sede && !proprio) return "";
+      return `<small class="ead-presencial-origem-resumo">Aprovados no <strong>CNPJ próprio</strong>: ${proprio.toLocaleString("pt-BR")} · no <strong>CNPJ da sede</strong>: ${sede.toLocaleString("pt-BR")}</small>`;
+    }
+
     function presencialTipoEstabelecimento(row) {
       const tipoInformado = normalize(
         row?.tipo_estabelecimento || row?.tipo_unidade || row?.tipo_cadastro ||
@@ -4028,14 +4043,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const identificadorCuritiba = presencialIdentificadorUnidadeCuritiba(row);
         const nomeUnidade = String(row.nome_unidade || row.unidade || row.nome || "").trim();
         const identificadorUnidade = presencialIdentificadorAgrupamento(row);
-        const chave = `${normalize(municipio)}|${normalize(uf)}|${normalize(subsede)}|${identificadorUnidade}`;
+        // Um cartão por município (as unidades/endereços do município ficam juntos).
+        // Exceção: Curitiba continua separada em Centro e Sede.
+        const chave = `${normalize(municipio)}|${normalize(uf)}|${normalize(subsede)}|${identificadorCuritiba || ""}`;
 
         if (!grupos.has(chave)) {
           const rotuloUnidade = identificadorCuritiba === "curitiba-centro"
             ? "Curitiba — Centro"
             : identificadorCuritiba === "curitiba-sede"
               ? "Curitiba — Sede"
-              : presencialRotuloCartao(row);
+              : municipio;
 
           grupos.set(chave, {
             municipio,
@@ -4052,6 +4069,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         }
 
         const grupo = grupos.get(chave);
+        grupo.unidades.add(identificadorUnidade);
         const chaveCurso = presencialChaveCursoUnico(row);
         if (!grupo.registros.has(chaveCurso)) {
           grupo.registros.set(chaveCurso, row);
@@ -4062,12 +4080,22 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       return [...grupos.values()].map(grupo => {
         const registrosUnicos = [...grupo.registros.values()];
+        // Um registro por endereço diferente (para mostrar os endereços no cartão).
+        const porEndereco = new Map();
+        registrosUnicos.forEach(r => {
+          const e = normalize(presencialEnderecoExibicao(r));
+          if (e && e !== "nao informado" && !porEndereco.has(e)) porEndereco.set(e, r);
+        });
         return {
           ...grupo,
+          // Com uma unidade só, o Consultar abre direto nela; com várias, abre todas do município.
+          identificadorUnidade: grupo.unidades.size === 1 ? [...grupo.unidades][0] : "",
           registros: registrosUnicos,
+          registrosEndereco: [...porEndereco.values()],
           totalCursosAprovados: registrosUnicos.length,
           totalCursosDiferentes: grupo.cursos.size,
-          totalUnidades: 1
+          // Unidades = endereços diferentes (o mesmo endereço pode ter vários cadastros).
+          totalUnidades: porEndereco.size || grupo.unidades.size
         };
       }).sort((a, b) =>
         String(a.rotuloUnidade || a.municipio).localeCompare(
@@ -4184,9 +4212,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             <strong>${escaparHTML(item.rotuloUnidade || item.municipio)} - ${escaparHTML(item.uf)}</strong>
             <small>
               ${item.totalCursosAprovados.toLocaleString("pt-BR")} cursos aprovados
-              · ${item.totalUnidades.toLocaleString("pt-BR")} unidades
+              · ${item.totalUnidades.toLocaleString("pt-BR")} ${item.totalUnidades === 1 ? "unidade" : "unidades"}
             </small>
-            ${presencialHtmlEndereco(item.registros?.[0])}
+            ${presencialResumoOrigem(item.registros || [])}
+            ${(item.registrosEndereco || []).slice(0, 4).map(presencialHtmlEndereco).join("")}
+            ${(item.registrosEndereco || []).length > 4 ? `<small class="ead-presencial-endereco-lista">+ ${item.registrosEndereco.length - 4} endereço(s) — clique em Consultar</small>` : ""}
           </div>
           <button
             type="button"
@@ -4253,14 +4283,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const status = presencialStatusExibicao(row);
         const portaria = row.portaria || row.numero_portaria || row.portaria_autorizacao || "";
         return `
-          <article class="ead-presencial-curso">
+          <article class="ead-presencial-curso" data-origem-cnpj="${presencialOrigemCnpj(row)}">
             <div class="ead-presencial-curso-topo">
               <strong>${index + 1}. ${escaparHTML(valorTexto(row.curso, "Curso não informado"))}</strong>
               <span>${escaparHTML(status)}</span>
+              ${presencialOrigemCnpj(row) ? `<span class="ead-origem-selo ead-origem-${presencialOrigemCnpj(row)}">Aprovado no ${PRESENCIAL_ORIGEM_ROTULO[presencialOrigemCnpj(row)]}</span>` : ""}
             </div>
             <div class="ead-presencial-curso-grade">
               <div><small>Unidade</small><strong>${escaparHTML(presencialRotuloUnidade(row))}</strong></div>
-              <div><small>CNPJ</small><strong>${escaparHTML(presencialFormatarCnpjPortal(presencialCnpjUnidade(row)))}</strong></div>
+              <div><small>CNPJ da aprovação</small><strong>${escaparHTML(presencialFormatarCnpjPortal(presencialCnpjUnidade(row)))}</strong></div>
               <div><small>CBO</small><strong>${escaparHTML(valorTexto(row.cbo || row.codigo_cbo))}</strong></div>
               <div><small>Protocolo</small><strong>${escaparHTML(valorTexto(row.protocolo || row.numero_protocolo))}</strong></div>
               <div><small>Data de aprovação / protocolo</small><strong>${escaparHTML(presencialFormatarDataPortal(row.data_protocolo || row.data_aprovacao))}</strong></div>
@@ -4294,10 +4325,29 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           <span><strong>${unidades.size.toLocaleString("pt-BR")}</strong> unidades</span>
         </div>
 
+        ${(() => {
+          const proprio = registrosExibicao.filter(r => presencialOrigemCnpj(r) === "proprio").length;
+          const sede = registrosExibicao.filter(r => presencialOrigemCnpj(r) === "sede").length;
+          if (!proprio && !sede) return "";
+          return `<div class="ead-origem-filtro" role="group" aria-label="Filtrar pelo CNPJ da aprovação">
+            <button type="button" class="ativo" data-filtro-origem="">Todos (${registrosExibicao.length})</button>
+            <button type="button" data-filtro-origem="proprio">CNPJ próprio da unidade (${proprio})</button>
+            <button type="button" data-filtro-origem="sede">CNPJ da sede (${sede})</button>
+          </div>`;
+        })()}
+
         <div class="ead-presencial-lista-cursos">
           ${cursosHtml || '<p class="ead-presencial-vazio">Nenhum curso aprovado encontrado para este município e subsede.</p>'}
         </div>
       `;
+
+      container.querySelectorAll("[data-filtro-origem]").forEach(botao => botao.addEventListener("click", () => {
+        const origem = botao.dataset.filtroOrigem;
+        container.querySelectorAll("[data-filtro-origem]").forEach(b => b.classList.toggle("ativo", b === botao));
+        container.querySelectorAll(".ead-presencial-curso").forEach(card => {
+          card.hidden = Boolean(origem) && card.dataset.origemCnpj !== origem;
+        });
+      }));
 
       container.querySelectorAll(".ead-presencial-select-turma").forEach(select => {
         const row = registrosExibicao[Number(select.dataset.presencialTurma)];
@@ -4337,7 +4387,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           <article class="ead-presencial-municipio">
             <div class="ead-presencial-municipio-info">
               <strong>${escaparHTML(item.rotuloUnidade || item.municipio)} - ${escaparHTML(item.uf)}</strong>
-              <small>${item.totalCursosAprovados.toLocaleString("pt-BR")} cursos aprovados · ${item.totalUnidades.toLocaleString("pt-BR")} unidades</small>
+              <small>${item.totalCursosAprovados.toLocaleString("pt-BR")} cursos aprovados · ${item.totalUnidades.toLocaleString("pt-BR")} ${item.totalUnidades === 1 ? "unidade" : "unidades"}</small>
+              ${presencialResumoOrigem(item.registros || [])}
+              ${(item.registrosEndereco || []).slice(0, 4).map(presencialHtmlEndereco).join("")}
             </div>
             <button type="button" class="ead-presencial-consultar"
               data-presencial-municipio="${escaparHTML(item.municipio)}"
