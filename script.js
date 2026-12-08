@@ -8606,21 +8606,35 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const labels = [...hist, ...meses].map(rotuloMes);
         const ponte = arr => hist.map(m => b && m === b.mes ? b.valor : null).concat(arr);
         const futuro = origem => ponte(meses.map(m => valorMeta(m, un, indicador, origem)));
+        const d = info();
+        // Número curto em cima de cada ponto (R$ em mil para caber).
+        const curto = v => d.dinheiro
+          ? (v >= 1e6 ? `R$ ${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : `R$ ${(v / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil`)
+          : Math.round(v).toLocaleString("pt-BR");
+        const nHist = hist.length;
+        // Mostra o número só nos meses que pertencem à linha (não repete o ponto da base nas linhas futuras).
+        const rotulo = (cor, align, soFuturo) => ({
+          display: ctx => ctx.dataset.data[ctx.dataIndex] != null && (!soFuturo || ctx.dataIndex >= nHist) ? "auto" : false,
+          align, anchor: align === "bottom" ? "start" : "end", offset: 4, clamp: true,
+          color: cor, font: { weight: "700", size: 10 }, formatter: v => curto(v),
+          backgroundColor: "rgba(255,255,255,.85)", borderRadius: 4, padding: { top: 1, bottom: 1, left: 3, right: 3 }
+        });
         grafico?.destroy?.();
         grafico = new Chart(el("pj-grafico"), {
           type: "line",
           data: { labels, datasets: [
-            { label: "Realizado", data: hist.map(m => mapa.get(m) ?? null).concat(meses.map(() => null)), borderColor: "#14304f", backgroundColor: "#14304f18", fill: true, tension: .25, pointRadius: 3, spanGaps: true },
-            { label: "Meta oficial", data: hist.map(m => oficial.get(m) || null).concat(meses.map(() => null)), borderColor: "#9aa6b6", borderDash: [4, 4], pointRadius: 0, tension: .25, spanGaps: true },
-            { label: "Projeção do portal", data: ponte(proj), borderColor: "#7b899c", borderDash: [2, 4], pointRadius: 3, tension: .25, spanGaps: true },
-            { label: "Coordenador", data: futuro("coordenador"), borderColor: "#245b91", pointRadius: 4, tension: .25, spanGaps: true },
-            { label: "Superintendência", data: futuro("superintendencia"), borderColor: "#d97706", pointRadius: 4, tension: .25, spanGaps: true },
-            { label: "Sr. Francisco (final)", data: futuro("final"), borderColor: "#16835b", borderWidth: 3, pointRadius: 5, tension: .25, spanGaps: true }
+            { label: "Realizado", data: hist.map(m => mapa.get(m) ?? null).concat(meses.map(() => null)), borderColor: "#14304f", backgroundColor: "#14304f18", fill: true, tension: .25, pointRadius: 3, spanGaps: true, datalabels: rotulo("#14304f", "top", false) },
+            { label: "Meta oficial", data: hist.map(m => oficial.get(m) || null).concat(meses.map(() => null)), borderColor: "#9aa6b6", borderDash: [4, 4], pointRadius: 0, tension: .25, spanGaps: true, datalabels: { display: false } },
+            { label: "Projeção do portal", data: ponte(proj), borderColor: "#7b899c", borderDash: [2, 4], pointRadius: 3, tension: .25, spanGaps: true, datalabels: rotulo("#5b6b80", "bottom", true) },
+            { label: "Coordenador", data: futuro("coordenador"), borderColor: "#245b91", pointRadius: 4, tension: .25, spanGaps: true, datalabels: rotulo("#245b91", "top", true) },
+            { label: "Superintendência", data: futuro("superintendencia"), borderColor: "#d97706", pointRadius: 4, tension: .25, spanGaps: true, datalabels: rotulo("#b45309", "top", true) },
+            { label: "Sr. Francisco (final)", data: futuro("final"), borderColor: "#16835b", borderWidth: 3, pointRadius: 5, tension: .25, spanGaps: true, datalabels: rotulo("#16835b", "top", true) }
           ] },
           options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
-            plugins: { legend: { position: "bottom" }, datalabels: { display: false },
+            layout: { padding: { top: 22, right: 18 } },
+            plugins: { legend: { position: "bottom" },
               tooltip: { callbacks: { label: ctx => ctx.raw == null ? null : `${ctx.dataset.label}: ${fmt(ctx.raw)}` } } },
-            scales: { y: { beginAtZero: false, grace: "10%", ticks: { callback: v => fmt(v) } }, x: { ticks: { maxRotation: 0, autoSkip: false } } } }
+            scales: { y: { beginAtZero: false, grace: "12%", ticks: { callback: v => fmt(v) } }, x: { ticks: { maxRotation: 0, autoSkip: false } } } }
         });
       }
 
