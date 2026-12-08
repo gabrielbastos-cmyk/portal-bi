@@ -1129,6 +1129,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       { key: "carteira_consultores", label: "Carteira de Consultores" },
       { key: "vagas_aprendiz", label: "Vagas Aprendiz" },
       { key: "substituicoes", label: "Controle de Substituições" },
+      { key: "projecao_metas", label: "Projeção de meta (sugerir a meta das subsedes dele)" },
       { key: "dashboards", label: "Dashboards" }
     ];
 
@@ -8754,7 +8755,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         else {
           const { data } = await sb.from("projecao_papeis").select("papel").eq("user_id", currentUser.id).maybeSingle().then(r => r, () => ({ data: null }));
           if (data?.papel) papel = data.papel;
-          else if (currentProfile?.role === "supervisor") papel = "coordenador";
+          // Coordenador (supervisor) só entra se o admin liberou o módulo "Projeção de meta".
+          else if (currentProfile?.role === "supervisor" && moduloPermitido("projecao_metas")) papel = "coordenador";
         }
         section.hidden = !papel;
         nav.hidden = !papel;
