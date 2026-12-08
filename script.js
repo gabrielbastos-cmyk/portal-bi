@@ -3495,18 +3495,44 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         row?.cnpj_estabelecimento || row?.cnpj || "";
     }
 
-    // Em qual CNPJ o curso foi aprovado: no CNPJ da sede (matriz, ordem 0001)
-    // ou no CNPJ próprio da unidade (filial).
+    // Em qual CNPJ o curso foi aprovado:
+    //  - "sede": no CNPJ da unidade sede da subsede (ex.: curso do polo Araquari aprovado
+    //    no CNPJ de Joinville) ou no CNPJ da matriz (ordem 0001);
+    //  - "proprio": no CNPJ da própria unidade/polo.
+    // CNPJs da sede de cada subsede = CNPJs usados pela unidade que tem o nome da subsede.
+    let presencialCacheSede = { ref: null, tamanho: -1, mapa: new Map() };
+    function presencialCnpjsSede(subsede) {
+      const base = presencialGeoRegistros || [];
+      if (presencialCacheSede.ref !== base || presencialCacheSede.tamanho !== base.length) {
+        const mapa = new Map();
+        presencialRegistrosAprovados().forEach(row => {
+          const sub = normalize(row.subsede), nome = normalize(presencialNomeUnidadeCanonico(row) || row.municipio);
+          const cnpj = String(presencialCnpjUnidade(row) || "").replace(/\D/g, "");
+          if (!sub || cnpj.length !== 14) return;
+          // A unidade sede é a que tem o mesmo nome da subsede (ex.: Joinville na subsede Joinville).
+          if (nome === sub || normalize(row.municipio) === sub && nome === normalize(row.municipio)) {
+            if (!mapa.has(sub)) mapa.set(sub, new Set());
+            mapa.get(sub).add(cnpj);
+          }
+        });
+        presencialCacheSede = { ref: base, tamanho: base.length, mapa };
+      }
+      return presencialCacheSede.mapa.get(normalize(subsede)) || new Set();
+    }
     function presencialOrigemCnpj(row) {
       const cnpj = String(presencialCnpjUnidade(row) || "").replace(/\D/g, "");
       if (cnpj.length !== 14) return "";
-      return cnpj.slice(8, 12) === "0001" ? "sede" : "proprio";
+      const sub = normalize(row.subsede), nome = normalize(presencialNomeUnidadeCanonico(row) || row.municipio);
+      const ehASede = nome === sub;
+      if (ehASede) return "proprio"; // a própria sede aprovou no CNPJ dela
+      if (cnpj.slice(8, 12) === "0001" || presencialCnpjsSede(row.subsede).has(cnpj)) return "sede";
+      return "proprio";
     }
-    const PRESENCIAL_ORIGEM_ROTULO = { sede: "CNPJ da sede", proprio: "CNPJ próprio da unidade" };
+    const PRESENCIAL_ORIGEM_ROTULO = { sede: "CNPJ da sede da subsede", proprio: "CNPJ próprio da unidade" };
     function presencialResumoOrigem(registros) {
       const sede = registros.filter(r => presencialOrigemCnpj(r) === "sede").length;
       const proprio = registros.filter(r => presencialOrigemCnpj(r) === "proprio").length;
-      if (!sede && !proprio) return "";
+      if (!sede) return ""; // tudo no CNPJ da própria unidade: não precisa avisar
       return `<small class="ead-presencial-origem-resumo">Aprovados no <strong>CNPJ próprio</strong>: ${proprio.toLocaleString("pt-BR")} · no <strong>CNPJ da sede</strong>: ${sede.toLocaleString("pt-BR")}</small>`;
     }
 
@@ -3862,7 +3888,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             presencialUltimaConsulta.uf,
             presencialUltimaConsulta.subsede,
             presencialUltimaConsulta.unidadeCuritiba || "",
-            presencialUltimaConsulta.unidadeId || ""
+            presencialUltimaConsulta.unidadeId || "",
+            "",
+            presencialUltimaConsulta.nomeUnidade || ""
           );
         }
       } catch (error) {
@@ -4043,16 +4071,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const identificadorCuritiba = presencialIdentificadorUnidadeCuritiba(row);
         const nomeUnidade = String(row.nome_unidade || row.unidade || row.nome || "").trim();
         const identificadorUnidade = presencialIdentificadorAgrupamento(row);
-        // Um cartão por município (as unidades/endereços do município ficam juntos).
-        // Exceção: Curitiba continua separada em Centro e Sede.
-        const chave = `${normalize(municipio)}|${normalize(uf)}|${normalize(subsede)}|${identificadorCuritiba || ""}`;
+        // Um cartão por unidade/polo (pelo nome da unidade: Joinville, Araquari, Itapoá...).
+        // Os vários cadastros/endereços da mesma unidade ficam juntos.
+        // Curitiba continua separada em Centro e Sede.
+        const nomePolo = presencialNomeUnidadeCanonico(row) || municipio;
+        const chave = `${normalize(municipio)}|${normalize(uf)}|${normalize(subsede)}|${identificadorCuritiba || ""}|${normalize(nomePolo)}`;
 
         if (!grupos.has(chave)) {
           const rotuloUnidade = identificadorCuritiba === "curitiba-centro"
             ? "Curitiba — Centro"
             : identificadorCuritiba === "curitiba-sede"
               ? "Curitiba — Sede"
-              : municipio;
+              : nomePolo;
 
           grupos.set(chave, {
             municipio,
@@ -4061,6 +4091,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             identificadorUnidade,
             rotuloUnidade,
             nomeUnidade,
+            nomePolo,
             endereco: presencialEnderecoExibicao(row),
             registros: new Map(),
             unidades: new Set([identificadorUnidade]),
@@ -4226,6 +4257,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             data-presencial-subsede="${escaparHTML(subsede)}"
             data-presencial-unidade-curitiba="${escaparHTML(item.identificadorCuritiba || "")}"
             data-presencial-unidade-id="${escaparHTML(item.identificadorUnidade || "")}"
+            data-presencial-nome-unidade="${escaparHTML(item.identificadorCuritiba ? "" : (item.nomePolo || ""))}"
           >Consultar</button>
         </article>
       `).join("");
@@ -4254,7 +4286,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       `;
     }
 
-    function presencialRenderizarCursosDoMunicipio(municipio, uf, subsede, unidadeCuritiba = "", unidadeId = "", cursoSelecionado = "") {
+    function presencialRenderizarCursosDoMunicipio(municipio, uf, subsede, unidadeCuritiba = "", unidadeId = "", cursoSelecionado = "", nomeUnidade = "") {
       const container = $("ead-mapa-detalhes");
       if (!container) return;
 
@@ -4264,6 +4296,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         presencialSubsedeCompativel(row.subsede, subsede) &&
         (!unidadeCuritiba || presencialIdentificadorUnidadeCuritiba(row) === unidadeCuritiba) &&
         (!unidadeId || presencialIdentificadorAgrupamento(row) === unidadeId) &&
+        (!nomeUnidade || normalize(presencialNomeUnidadeCanonico(row) || row.municipio) === normalize(nomeUnidade)) &&
         (!cursoSelecionado || normalize(row.curso) === normalize(cursoSelecionado))
       );
 
@@ -4276,7 +4309,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         String(a.curso || "").localeCompare(String(b.curso || ""), "pt-BR")
       );
 
-      presencialUltimaConsulta = { municipio, uf, subsede, unidadeCuritiba, unidadeId };
+      presencialUltimaConsulta = { municipio, uf, subsede, unidadeCuritiba, unidadeId, nomeUnidade };
       const unidades = new Set(registrosExibicao.map(presencialIdentificadorAgrupamento).filter(Boolean));
 
       const cursosHtml = registrosExibicao.map((row, index) => {
@@ -4314,7 +4347,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       container.innerHTML = `
         <div class="ead-presencial-detalhe-topo">
           <div>
-            <h4>${escaparHTML(unidadeCuritiba === "curitiba-centro" ? "Curitiba — Centro" : unidadeCuritiba === "curitiba-sede" ? "Curitiba — Sede" : municipio)} - ${escaparHTML(uf)}</h4>
+            <h4>${escaparHTML(unidadeCuritiba === "curitiba-centro" ? "Curitiba — Centro" : unidadeCuritiba === "curitiba-sede" ? "Curitiba — Sede" : (nomeUnidade || municipio))} - ${escaparHTML(uf)}</h4>
             <p>${cursoSelecionado ? `Curso pesquisado: ${escaparHTML(cursoSelecionado)} · ` : ""}Cursos presenciais aprovados · Subsede ${escaparHTML(subsede)}</p>
           </div>
           <button type="button" class="ead-mapa-botao" id="ead-presencial-voltar-subsede">← Voltar à pesquisa</button>
@@ -4328,11 +4361,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         ${(() => {
           const proprio = registrosExibicao.filter(r => presencialOrigemCnpj(r) === "proprio").length;
           const sede = registrosExibicao.filter(r => presencialOrigemCnpj(r) === "sede").length;
-          if (!proprio && !sede) return "";
+          if (!sede) return "";
           return `<div class="ead-origem-filtro" role="group" aria-label="Filtrar pelo CNPJ da aprovação">
             <button type="button" class="ativo" data-filtro-origem="">Todos (${registrosExibicao.length})</button>
             <button type="button" data-filtro-origem="proprio">CNPJ próprio da unidade (${proprio})</button>
-            <button type="button" data-filtro-origem="sede">CNPJ da sede (${sede})</button>
+            <button type="button" data-filtro-origem="sede">CNPJ da sede da subsede (${sede})</button>
           </div>`;
         })()}
 
@@ -4396,7 +4429,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               data-presencial-uf="${escaparHTML(item.uf)}"
               data-presencial-subsede="${escaparHTML(subsede)}"
               data-presencial-unidade-curitiba="${escaparHTML(item.identificadorCuritiba || "")}"
-              data-presencial-unidade-id="${escaparHTML(item.identificadorUnidade || "")}">Consultar</button>
+              data-presencial-unidade-id="${escaparHTML(item.identificadorUnidade || "")}"
+              data-presencial-nome-unidade="${escaparHTML(item.identificadorCuritiba ? "" : (item.nomePolo || ""))}">Consultar</button>
           </article>
         `).join("") || '<p class="ead-presencial-vazio">Nenhum curso aprovado foi encontrado para esta subsede.</p>'}
       `;
@@ -4418,7 +4452,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             botao.dataset.presencialSubsede,
             botao.dataset.presencialUnidadeCuritiba || "",
             botao.dataset.presencialUnidadeId || "",
-            botao.dataset.presencialCurso || ""
+            botao.dataset.presencialCurso || "",
+            botao.dataset.presencialNomeUnidade || ""
           );
         });
       });
