@@ -1,4 +1,4 @@
-"use strict";
+    "use strict";
 
     let sb = window.sb; // Atualizado novamente nos carregamentos para evitar falha se Supabase iniciar depois do script.
     const $ = id => document.getElementById(id);
@@ -767,6 +767,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       configurarAcessoMetasEstagio();
       if (typeof window.configurarMeusResultados === "function") window.configurarMeusResultados();
       if (typeof window.configurarProjecao === "function") window.configurarProjecao();
+      if (typeof window.carregarAtividadesConsultores === "function") window.carregarAtividadesConsultores();
       if (typeof window.mostrarUltimaAtualizacao === "function") window.mostrarUltimaAtualizacao().catch(() => {});
     }
 
@@ -851,6 +852,30 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     function configurarRelatorio() {
       if (relatorioIniciado || !$("relatorio-card")) return;
       relatorioIniciado = true;
+      $("relatorio-consultor")?.addEventListener("focus", () => {
+        const nomes = typeof window.nomesCarteira === "function" ? window.nomesCarteira() : [];
+        $("relatorio-consultores-lista").innerHTML = nomes.map(n => `<option value="${n.replace(/"/g, "&quot;")}"></option>`).join("");
+      });
+      $("relatorio-baixar-consultor")?.addEventListener("click", async () => {
+        const nome = $("relatorio-consultor").value.trim(), botao = $("relatorio-baixar-consultor");
+        if (!nome) { mensagemRelatorio("Digite o nome do consultor.", "error"); return; }
+        setLoading(botao, true, "Gerando PDF…");
+        try {
+          const { data, error } = await sb.functions.invoke("relatorio-semanal", { body: { acao: "baixar_consultor", consultor: nome } });
+          if (error || !data?.pdf_base64) throw new Error(await erroDaFuncao(error, data));
+          const bytes = Uint8Array.from(atob(data.pdf_base64), c => c.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+          const a = document.createElement("a");
+          a.href = url; a.download = data.nome || "relatorio-consultor.pdf"; a.style.display = "none";
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+          mensagemRelatorio(`PDF de ${nome} gerado.`);
+        } catch (error) {
+          mensagemRelatorio(`Não foi possível gerar o PDF: ${error.message}`, "error");
+        } finally {
+          setLoading(botao, false);
+        }
+      });
       $("relatorio-baixar")?.addEventListener("click", async () => {
         const botao = $("relatorio-baixar");
         setLoading(botao, true, "Gerando PDF…");
@@ -7635,8 +7660,30 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         return [...new Set(lista.map(r => periodoKey(r.periodo_referencia)).filter(Boolean))].sort();
       }
 
+      // Total de cada subsede/regional no mês (TODOS os consultores, sem filtros),
+      // para saber quanto % do resultado é de cada consultor.
+      function totaisPorSubsede(mes) {
+        const t = new Map();
+        dados.forEach(r => {
+          if (periodoKey(r.periodo_referencia) !== mes) return;
+          const k = chaveSubsede(r.subsede) || "sem subsede";
+          if (!t.has(k)) t.set(k, { ativos: 0, faturamento: 0 });
+          if (ativo(r)) t.get(k).ativos++;
+          t.get(k).faturamento += valor(r.contribuicao_mensal);
+        });
+        return t;
+      }
+      function comParticipacao(linhas, mes) {
+        const t = totaisPorSubsede(mes);
+        return linhas.map(l => {
+          const tot = t.get(l.chave) || { ativos: 0, faturamento: 0 };
+          return { ...l, totalAtivos: tot.ativos, totalFat: tot.faturamento,
+            partJ: tot.ativos > 0 ? l.ativos / tot.ativos * 100 : null, partF: tot.faturamento > 0 ? l.faturamento / tot.faturamento * 100 : null };
+        });
+      }
+
       function ordenarRanking(linhas, criterio) {
-        const chave = l => criterio === "faturamento" ? (l.pf ?? -1) : (l.pj ?? -1);
+        const chave = l => criterio === "faturamento" ? (l.partF ?? -1) : (l.partJ ?? -1);
         const bruto = l => criterio === "faturamento" ? l.faturamento : l.ativos;
         return [...linhas].sort((a, b) => chave(b) - chave(a) || bruto(b) - bruto(a) || a.consultor.localeCompare(b.consultor, "pt-BR"));
       }
@@ -7646,14 +7693,14 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const meses = mesesDisponiveis(historico);
         const periodo = periodoSelecionado() || meses.at(-1) || "";
         const anterior = meses.filter(m => m < periodo).at(-1) || "";
-        const atual = ordenarRanking(calcularMetasConsultores(historico, periodo).linhas.filter(l => l.consultor !== "Sem consultor"), criterio);
-        const antes = anterior ? ordenarRanking(calcularMetasConsultores(historico, anterior).linhas.filter(l => l.consultor !== "Sem consultor"), criterio) : [];
+        const atual = ordenarRanking(comParticipacao(calcularMetasConsultores(historico, periodo).linhas, periodo).filter(l => l.consultor !== "Sem consultor"), criterio);
+        const antes = anterior ? ordenarRanking(comParticipacao(calcularMetasConsultores(historico, anterior).linhas, anterior).filter(l => l.consultor !== "Sem consultor"), criterio) : [];
         const chaveL = l => `${l.consultor}|${l.chave}`;
         const mapaAntes = new Map(antes.map((l, i) => [chaveL(l), { ...l, posicao: i + 1 }]));
         const itens = atual.map((l, i) => {
           const a = mapaAntes.get(chaveL(l));
-          const pctAtual = criterio === "faturamento" ? l.pf : l.pj;
-          const pctAntes = a ? (criterio === "faturamento" ? a.pf : a.pj) : null;
+          const pctAtual = criterio === "faturamento" ? l.partF : l.partJ;
+          const pctAntes = a ? (criterio === "faturamento" ? a.partF : a.partJ) : null;
           return {
             ...l, posicao: i + 1, posicaoAnterior: a?.posicao ?? null,
             varAtivos: a ? l.ativos - a.ativos : null,
@@ -7673,7 +7720,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const { periodo, anterior, itens, caiu, criterio } = calcularRanking();
         const fat = criterio === "faturamento";
         el("cc-ranking-referencia").textContent = periodo
-          ? `${periodoLabel(periodo)}${anterior ? ` comparado com ${periodoLabel(anterior)}` : " (sem mês anterior para comparar)"} · ordem pelo % da meta de ${fat ? "faturamento" : "jovens"} da regional`
+          ? `${periodoLabel(periodo)}${anterior ? ` comparado com ${periodoLabel(anterior)}` : " (sem mês anterior para comparar)"} · ordem por quanto % do total de ${fat ? "faturamento" : "jovens"} da subsede é de cada consultor`
           : "Sem período disponível.";
         const sinal = (v, formato) => v == null ? '<small class="cc-var">—</small>'
           : `<small class="cc-var ${v > 0 ? "cc-var-sobe" : v < 0 ? "cc-var-cai" : ""}">${v > 0 ? "+" : ""}${formato(v)}</small>`;
@@ -7682,16 +7729,17 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           : x.subiu < 0 ? `<span class="cc-mov cc-mov-cai" title="Caiu ${-x.subiu} posição(ões)">▼ ${-x.subiu}</span>`
           : '<span class="cc-mov" title="Mesma posição">=</span>';
         const medalha = p => p === 1 ? "🥇" : p === 2 ? "🥈" : p === 3 ? "🥉" : `${p}º`;
-        const pp = v => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} p.p.`;
+        const pp = v => Math.abs(v) < 0.05 ? "0 p.p." : `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} p.p.`;
+        const part = v => v == null ? "—" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
         corpo.innerHTML = itens.length ? itens.map(x => {
           const caiuAgora = (fat ? x.varFat : x.varAtivos) < 0;
           return `<tr class="${caiuAgora ? "cc-ranking-caiu" : ""}">
             <td class="cc-ranking-pos">${medalha(x.posicao)}</td><td>${movimento(x)}</td>
             <td><strong>${escape(x.consultor)}</strong><small>${escape(x.subsede)}</small></td>
             <td>${inteiro(x.ativos)}${sinal(x.varAtivos, inteiro)}</td>
-            <td class="${pctClasse(x.pj)}">${pctTexto(x.pj)}${!fat ? sinal(x.varPct, pp) : ""}</td>
+            <td class="cc-part"><strong>${part(x.partJ)}</strong><small>de ${inteiro(x.totalAtivos)} jovens da subsede</small>${!fat ? sinal(x.varPct, pp) : ""}</td>
             <td>${moeda(x.faturamento)}${sinal(x.varFat, moeda)}</td>
-            <td class="${pctClasse(x.pf)}">${pctTexto(x.pf)}${fat ? sinal(x.varPct, pp) : ""}</td>
+            <td class="cc-part"><strong>${part(x.partF)}</strong><small>de ${moeda(x.totalFat)}</small>${fat ? sinal(x.varPct, pp) : ""}</td>
           </tr>`;
         }).join("") : '<tr><td colspan="7">Nenhum consultor para os filtros selecionados.</td></tr>';
         const alerta = el("cc-ranking-alerta");
@@ -8080,10 +8128,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               {titulo:"Faturamento",tipo:"moeda"},{titulo:"Meta de faturamento",tipo:"moeda"},{titulo:"% da meta (faturamento)",tipo:"pct"}],
             linhas:[...r.linhas.map(l=>[l.consultor,l.subsede,l.meta?.subsede||nomeRegional(l.subsede),l.ativos,l.meta?.mj??null,fr(l.pj),l.faturamento,l.meta?.mf??null,fr(l.pf)]),
               ["Total do filtro","","",r.somaAtivos,r.somaMj||null,fr(r.ptj),r.somaFat,r.somaMf||null,fr(r.ptf)]] },
-          { nome:"Ranking", titulo:`Ranking de consultores — ${rotuloPeriodo}${rank.anterior?` comparado com ${periodoLabel(rank.anterior)}`:""} · ordem pelo % da meta de ${rank.criterio==="faturamento"?"faturamento":"jovens"}`,
+          { nome:"Ranking", titulo:`Ranking de consultores — ${rotuloPeriodo}${rank.anterior?` comparado com ${periodoLabel(rank.anterior)}`:""} · ordem pelo % do total de ${rank.criterio==="faturamento"?"faturamento":"jovens"} da subsede`,
             colunas:[{titulo:"Posição",tipo:"inteiro"},{titulo:"Consultor"},{titulo:"Subsede"},{titulo:"Jovens ativos",tipo:"inteiro"},{titulo:"Variação de jovens no mês",tipo:"inteiro"},
-              {titulo:"% da meta (jovens)",tipo:"pct"},{titulo:"Faturamento",tipo:"moeda"},{titulo:"Variação de faturamento no mês",tipo:"moeda"},{titulo:"Posição no mês anterior",tipo:"inteiro"}],
-            linhas:rank.itens.map(x=>[x.posicao,x.consultor,x.subsede,x.ativos,x.varAtivos,fr(x.pj),x.faturamento,x.varFat,x.posicaoAnterior]) },
+              {titulo:"% do total de jovens da subsede",tipo:"pct"},{titulo:"Total de jovens da subsede",tipo:"inteiro"},{titulo:"Faturamento",tipo:"moeda"},{titulo:"Variação de faturamento no mês",tipo:"moeda"},
+              {titulo:"% do faturamento da subsede",tipo:"pct"},{titulo:"Faturamento total da subsede",tipo:"moeda"},{titulo:"Posição no mês anterior",tipo:"inteiro"}],
+            linhas:rank.itens.map(x=>[x.posicao,x.consultor,x.subsede,x.ativos,x.varAtivos,fr(x.partJ),x.totalAtivos,x.faturamento,x.varFat,fr(x.partF),x.totalFat,x.posicaoAnterior]) },
           { nome:"Contratos", titulo:`Contratos — ${inteiro(lista.length)} registro(s)`,
             colunas:[{titulo:"Período"},{titulo:"Consultor"},{titulo:"Subsede"},{titulo:"Empresa"},{titulo:"CNPJ"},{titulo:"Aprendiz"},{titulo:"Cidade"},{titulo:"Tipo de contrato"},{titulo:"Cartão Futuro"},{titulo:"Situação"},{titulo:"Contribuição mensal",tipo:"moeda"}],
             linhas:lista.map(x=>[periodoKey(x.periodo_referencia),x.consultor,x.subsede,x.empresa,formatarCnpj(x.cnpj),x.aprendiz,x.cidade,x.tipo_contrato,classificarCartaoFuturo(x.cartao_futuro)==="com"?"Com Cartão Futuro":"Sem Cartão Futuro",ativo(x)?"Ativo":"Inativo",x.contribuicao_mensal]) }
@@ -8154,7 +8203,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     (() => {
       const el = id => document.getElementById(id);
       const txt = v => v == null ? "" : String(v).trim();
-      const chave = v => normalize(v).replace(/\s+/g, " ");
+      // Sem acento, sem pontuação ("Elaine Domiciano." = "Elaine Domiciano").
+      const chave = v => normalize(v).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
       const inteiro = v => Number(v || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
       const moeda = v => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(v) || 0);
       const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -8179,7 +8229,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       let iniciado = false, carregando = false, grafico = null;
       let perfil = null;            // { nome, outros_nomes, subsede }
-      let contratos = [], metas = [], posicao = null, subs = [], vagas = [];
+      let contratos = [], metas = [], posicao = null, subs = [], vagas = [], totais = [], atividades = [];
+      const unidadeSel = () => el("mr-unidade")?.value || "";
+      const segundaFeira = (d = new Date()) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+      const dataBR = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString("pt-BR") : "—";
 
       const ehAdmin = () => currentProfile?.role === "admin";
       const nomes = () => perfil ? [perfil.nome, ...(perfil.outros_nomes || [])].map(chave).filter(Boolean) : [];
@@ -8220,6 +8273,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         iniciado = true;
         el("mr-atualizar")?.addEventListener("click", carregar);
         el("mr-mes")?.addEventListener("change", renderizar);
+        el("mr-unidade")?.addEventListener("change", renderizar);
+        el("mr-ativ-semana")?.addEventListener("change", preencherSemana);
+        el("mr-ativ-salvar")?.addEventListener("click", salvarSemana);
+        el("mr-pdf")?.addEventListener("click", baixarPdf);
         el("mr-exportar")?.addEventListener("click", exportar);
         el("mr-ver-como")?.addEventListener("focus", () => { if (el("mr-ver-como").options.length <= 1) preencherVerComo(); });
         el("mr-ver-como")?.addEventListener("change", async e => {
@@ -8271,14 +8328,27 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           const meus = nomes();
           const doConsultor = r => meus.includes(chave(r.consultor));
           const campos = "periodo_referencia,empresa,cnpj,consultor,cidade,subsede,aprendiz,tipo_contrato,cartao_futuro,contribuicao_mensal,ativo_no_mes";
-          const [c, m, p, s, v] = await Promise.all([
+          const [c, m, p, s, v, t, a] = await Promise.all([
             lerTudo(() => admin ? sb.from("bi_carteira_consultores").select(campos).eq("consultor", perfil.nome) : sb.from("bi_carteira_consultores").select(campos)),
             lerTudo(() => sb.from("bi_aprendiz_historico").select("data_referencia,subsede,meta_numero_jovens,meta_faturamento").eq("tipo", "Matriz")).catch(() => []),
             sb.rpc("portal_minha_posicao", admin ? { p_nome: perfil.nome } : {}).then(r => r.data || null, () => null),
             lerTudo(() => sb.from(SUB_VIEW).select(SUB_FIELDS.join(","))).catch(() => []),
-            lerTudo(() => sb.from("vw_vagas_aprendiz_bi").select("*")).catch(() => [])
+            lerTudo(() => sb.from("vw_vagas_aprendiz_bi").select("*")).catch(() => []),
+            sb.rpc("portal_totais_subsede").then(r => r.data || [], () => []),
+            (admin ? sb.from("consultor_atividades").select("*").eq("consultor", perfil.nome) : sb.from("consultor_atividades").select("*").eq("user_id", currentUser.id))
+              .order("semana", { ascending: false }).limit(26).then(r => r.data || [], () => [])
           ]);
           contratos = admin ? c.filter(doConsultor) : c;
+          totais = t.map(x => ({ ...x, subsede: subsedePadrao(x.subsede) }));
+          atividades = a;
+          // Unidades em que o consultor tem contratos (para o filtro).
+          const uSel = el("mr-unidade"), uAnterior = uSel?.value || "";
+          if (uSel) {
+            const unidades = [...new Set(contratos.map(r => subsedePadrao(r.subsede)).filter(Boolean))].sort((x, y) => x.localeCompare(y, "pt-BR"));
+            uSel.replaceChildren(new Option(unidades.length > 1 ? "Todas as unidades (global)" : "Todas", ""), ...unidades.map(u => new Option(u, u)));
+            uSel.value = unidades.includes(uAnterior) ? uAnterior : "";
+            el("mr-unidade-wrap").hidden = unidades.length <= 1;
+          }
           // Subsede do consultor: a cadastrada no acesso ou a mais comum na carteira dele.
           if (!perfil.subsede) {
             const cont = new Map();
@@ -8320,12 +8390,23 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         return ultimo ? porMes.get(ultimo) : null;
       }
 
+      // Números do consultor no mês (na unidade escolhida ou em todas) e o total da
+      // unidade (todos os consultores) para calcular a participação dele.
       function resumoMes(mes) {
-        const linhas = contratos.filter(r => periodoKey(r.periodo_referencia) === mes);
+        const un = unidadeSel();
+        const linhas = contratos.filter(r => periodoKey(r.periodo_referencia) === mes && (!un || subsedePadrao(r.subsede) === un));
         const ativos = linhas.filter(ativo).length;
         const fat = linhas.reduce((t, r) => t + (Number(r.contribuicao_mensal) || 0), 0);
-        const meta = metaDoMes(mes);
-        return { linhas, ativos, fat, meta, pj: pctMeta(ativos, meta?.mj || 0), pf: pctMeta(fat, meta?.mf || 0) };
+        const unidadesDoMes = un ? [un] : [...new Set(linhas.map(r => subsedePadrao(r.subsede)))];
+        const doTotal = totais.filter(x => x.mes === mes && unidadesDoMes.includes(x.subsede));
+        const totalAtivos = doTotal.reduce((t, x) => t + (Number(x.ativos) || 0), 0);
+        const totalFat = doTotal.reduce((t, x) => t + (Number(x.faturamento) || 0), 0);
+        // A meta só faz sentido para a regional cadastrada do consultor.
+        const mesmaRegional = !un || chave(regionalMeta(un)) === chave(regionalMeta(perfil.subsede));
+        const meta = mesmaRegional ? metaDoMes(mes) : null;
+        return { linhas, ativos, fat, meta, unidadesDoMes, totalAtivos, totalFat,
+          partJ: totalAtivos > 0 ? ativos / totalAtivos * 100 : null, partF: totalFat > 0 ? fat / totalFat * 100 : null,
+          pj: pctMeta(ativos, meta?.mj || 0), pf: pctMeta(fat, meta?.mf || 0) };
       }
 
       function renderizar() {
@@ -8335,7 +8416,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const atual = resumoMes(mes), antes = anterior ? resumoMes(anterior) : null;
         const regionalNome = regionalMeta(perfil.subsede) || "—";
         el("mr-titulo").textContent = ehAdmin() ? `Resultados de ${perfil.nome}` : `Olá, ${perfil.nome.split(" ")[0]}!`;
-        el("mr-subtitulo").textContent = `${periodoLabel(mes)} · subsede ${subsedePadrao(perfil.subsede) || "—"} · a meta é da regional ${regionalNome} inteira, não individual.`;
+        const rotuloUnidades = unidadeSel() || (atual.unidadesDoMes.length > 1 ? `todas as suas unidades (${atual.unidadesDoMes.join(", ")})` : (atual.unidadesDoMes[0] || subsedePadrao(perfil.subsede) || "—"));
+        el("mr-subtitulo").textContent = `${periodoLabel(mes)} · ${rotuloUnidades}`;
 
         const pos = posicao?.atual && posicao.mes === mes ? posicao.atual : null;
         const posAntes = pos && posicao?.antes ? posicao.antes : null;
@@ -8343,11 +8425,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const cartao = (titulo, valor, detalhe, classeValor = "", classeDetalhe = "") => `
           <article class="mr-card"><span>${esc(titulo)}</span><strong class="${classeValor}">${esc(valor)}</strong><small class="${classeDetalhe}">${esc(detalhe)}</small></article>`;
         const dAtivos = antes ? atual.ativos - antes.ativos : null, dFat = antes ? atual.fat - antes.fat : null;
+        const ondeTotal = unidadeSel() ? unidadeSel() : atual.unidadesDoMes.length > 1 ? "suas unidades" : (atual.unidadesDoMes[0] || "unidade");
+        const pctP = v => v == null ? "—" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
         el("mr-cards").innerHTML = [
           cartao("Jovens ativos", inteiro(atual.ativos), variacao(dAtivos, inteiro), "", classeVar(dAtivos)),
-          cartao("Sua parte da meta de jovens", pctTexto(atual.pj), atual.meta ? `${inteiro(atual.ativos)} de ${inteiro(atual.meta.mj)} da regional ${regionalNome}` : "Sem meta cadastrada para a regional", pctClasse(atual.pj)),
+          cartao("Sua participação nos jovens", pctP(atual.partJ),
+            atual.totalAtivos ? `${inteiro(atual.ativos)} de ${inteiro(atual.totalAtivos)} jovens de ${ondeTotal}` + (atual.meta ? ` · ${pctTexto(atual.pj)} da meta da regional ${regionalNome}` : "") : "Total da unidade indisponível", "mr-posicao"),
           cartao("Faturamento", moeda(atual.fat), variacao(dFat, moeda), "", classeVar(dFat)),
-          cartao("Sua parte da meta de faturamento", pctTexto(atual.pf), atual.meta ? `${moeda(atual.fat)} de ${moeda(atual.meta.mf)}` : "Sem meta cadastrada para a regional", pctClasse(atual.pf)),
+          cartao("Sua participação no faturamento", pctP(atual.partF),
+            atual.totalFat ? `${moeda(atual.fat)} de ${moeda(atual.totalFat)} de ${ondeTotal}` + (atual.meta ? ` · ${pctTexto(atual.pf)} da meta` : "") : "Total da unidade indisponível", "mr-posicao"),
           pos
             ? cartao("Sua posição no ranking", `${pos.pos}º de ${pos.total}`,
                 `Na regional: ${pos.pos_regional}º de ${pos.total_regional}` + (mov == null ? "" : mov > 0 ? ` · subiu ${mov}` : mov < 0 ? ` · caiu ${-mov}` : " · mesma posição"),
@@ -8403,12 +8489,90 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             <td>${esc(r.empresa || r.razao_social || "—")}</td><td>${esc(r.curso_bi || r.curso || r.nome_curso || "—")}</td><td>${r.dias == null ? "—" : inteiro(r.dias)}</td></tr>`).join("")
           : '<tr><td colspan="3">Nenhuma vaga em aberto.</td></tr>';
 
+        renderizarAtividades();
+
         // Contratos do mês
         el("mr-contratos-corpo").innerHTML = atual.linhas.length ? atual.linhas
           .sort((a, b) => txt(a.empresa).localeCompare(txt(b.empresa), "pt-BR"))
           .map(r => `<tr><td>${esc(r.empresa || "—")}</td><td>${esc(r.cnpj || "—")}</td><td>${esc(r.aprendiz || "—")}</td><td>${esc(r.cidade || "—")}</td>
             <td>${esc(r.tipo_contrato || "—")}</td><td>${ativo(r) ? "Ativo" : "Inativo"}</td><td>${moeda(r.contribuicao_mensal)}</td></tr>`).join("")
           : '<tr><td colspan="7">Nenhum contrato neste mês.</td></tr>';
+      }
+
+      // ---------- reuniões e ligações por semana
+      function renderizarAtividades() {
+        const sel = el("mr-ativ-semana");
+        if (!sel) return;
+        const atual = sel.value;
+        const semanas = Array.from({ length: 8 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 7 * i); return segundaFeira(d); });
+        sel.replaceChildren(...semanas.map((w, i) => {
+          const fim = new Date(w + "T12:00:00"); fim.setDate(fim.getDate() + 6);
+          return new Option(`${i === 0 ? "Esta semana" : i === 1 ? "Semana passada" : "Semana"} · ${dataBR(w)} a ${fim.toLocaleDateString("pt-BR")}`, w);
+        }));
+        sel.value = semanas.includes(atual) ? atual : semanas[0];
+        // Admin (prévia) só consulta; quem preenche é o próprio consultor.
+        el("mr-ativ-form").hidden = !ehConsultor();
+        preencherSemana();
+        const ult4 = atividades.slice(0, 4);
+        const media = campo => ult4.length ? Math.round(ult4.reduce((t, x) => t + (Number(x[campo]) || 0), 0) / ult4.length) : 0;
+        el("mr-ativ-resumo").textContent = atividades.length
+          ? `Média das últimas ${ult4.length} semana(s): ${inteiro(media("reunioes"))} reuniões · ${inteiro(media("ligacoes"))} ligações`
+          : "Nenhuma semana preenchida";
+        el("mr-ativ-corpo").innerHTML = atividades.length ? atividades.map(x => `<tr><td>${dataBR(x.semana)}</td><td>${inteiro(x.reunioes)}</td><td>${inteiro(x.ligacoes)}</td><td>${esc(x.observacao || "—")}</td></tr>`).join("")
+          : `<tr><td colspan="4">${ehConsultor() ? "Preencha a primeira semana acima." : "O consultor ainda não preencheu nenhuma semana."}</td></tr>`;
+      }
+      function preencherSemana() {
+        const w = el("mr-ativ-semana")?.value, x = atividades.find(a => a.semana === w);
+        el("mr-ativ-reunioes").value = x ? x.reunioes : "";
+        el("mr-ativ-ligacoes").value = x ? x.ligacoes : "";
+        el("mr-ativ-obs").value = x?.observacao || "";
+      }
+      async function salvarSemana() {
+        const msg = el("mr-ativ-mensagem"), botao = el("mr-ativ-salvar");
+        const reunioes = Number(el("mr-ativ-reunioes").value || 0), ligacoes = Number(el("mr-ativ-ligacoes").value || 0);
+        if (!(reunioes >= 0 && ligacoes >= 0)) { msg.textContent = "Use só números (0 ou mais)."; msg.dataset.tipo = "error"; return; }
+        setLoading(botao, true, "Salvando…");
+        try {
+          const { error } = await sb.from("consultor_atividades").upsert({
+            user_id: currentUser.id, semana: el("mr-ativ-semana").value, reunioes, ligacoes, observacao: el("mr-ativ-obs").value.trim() || null
+          }, { onConflict: "user_id,semana" });
+          if (error) throw error;
+          const { data } = await sb.from("consultor_atividades").select("*").eq("user_id", currentUser.id).order("semana", { ascending: false }).limit(26);
+          atividades = data || atividades;
+          renderizarAtividades();
+          msg.textContent = "Semana salva!"; msg.dataset.tipo = "success";
+        } catch (error) {
+          msg.textContent = /does not exist|schema cache/i.test(error?.message || "") ? "Falta rodar o consultores-v2.sql no Supabase." : `Não foi possível salvar: ${friendlyError(error)}`;
+          msg.dataset.tipo = "error";
+        } finally {
+          setLoading(botao, false);
+        }
+      }
+
+      // ---------- PDF do consultor (gerado pela função relatorio-semanal)
+      async function baixarPdf() {
+        const botao = el("mr-pdf");
+        setLoading(botao, true, "Gerando PDF…");
+        try {
+          const corpo = { acao: "baixar_consultor" };
+          if (ehAdmin()) corpo.consultor = perfil?.nome;
+          const { data, error } = await sb.functions.invoke("relatorio-semanal", { body: corpo });
+          if (error || !data?.pdf_base64) {
+            let detalhe = data?.error || error?.message || "";
+            try { const j = await error?.context?.json(); detalhe = j?.error || detalhe; } catch (_) { /* sem JSON */ }
+            throw new Error(detalhe || "erro ao gerar");
+          }
+          const bytes = Uint8Array.from(atob(data.pdf_base64), c => c.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+          const a = document.createElement("a");
+          a.href = url; a.download = data.nome || "meu-relatorio.pdf"; a.style.display = "none";
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+        } catch (error) {
+          mensagem(`Não foi possível gerar o PDF: ${error.message}`, "error");
+        } finally {
+          setLoading(botao, false);
+        }
       }
 
       function resumoInicio() {
@@ -8472,6 +8636,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const rotuloMes = ym => ym ? `${MESES[Number(ym.slice(5, 7)) - 1]}/${ym.slice(2, 4)}` : "—";
       const mesHoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
       const unidadeProjecao = nome => { const p = subsedePadrao(nome); return /^polos\b/i.test(p) ? p : regionalMeta(nome); };
+      // Quadrimestres: 1º = jan a abr, 2º = mai a ago, 3º = set a dez.
+      const inicioQuadrimestre = ym => { const [a, m] = ym.split("-").map(Number); return `${a}-${String(Math.floor((m - 1) / 4) * 4 + 1).padStart(2, "0")}`; };
+      const numeroQuadrimestre = ym => Math.floor((Number(ym.slice(5, 7)) - 1) / 4) + 1;
+      const nomeQuadrimestre = ym => `${numeroQuadrimestre(ym)}º Quadrimestre ${ym.slice(0, 4)}`;
 
       let iniciado = false, papel = null, indicador = "aprendiz_jovens", grafico = null;
       let historico = [], metas = new Map(), observacoes = new Map();
@@ -8576,9 +8744,20 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         el("pj-preencher-valor").step = modo === "pct" ? "0.1" : d.dinheiro ? "100" : "1";
         const vals = unidade() ? valoresPreencher(unidade()) : null;
         const b = base(serie(unidade()));
-        el("pj-preencher-previa").textContent = vals && b
-          ? `${rotuloMes(b.mes)}: ${fmt(b.valor)} → ` + mesesCiclo().map((m, i) => `${rotuloMes(m)} ${fmt(vals[i])}`).join(" · ")
-          : "Sem resultado anterior para usar como base.";
+        if (el("pj-flag")) el("pj-flag").textContent = `Definição ${nomeQuadrimestre(ciclo())}`;
+        if (!vals || !b) { el("pj-preencher-previa").innerHTML = "Sem resultado anterior para usar como base."; return; }
+        const linha = `${rotuloMes(b.mes)}: ${fmt(b.valor)} → ` + mesesCiclo().map((m, i) => `${rotuloMes(m)} ${fmt(vals[i])}`).join(" · ");
+        // Conversão: % → quantos a mais; quantidade → quantos % a mais.
+        const unidadeTxt = d.dinheiro ? "" : " jovens";
+        const difMes1 = vals[0] - b.valor, difTotal = vals[3] - b.valor;
+        const pctMes1 = cresc(vals[0], b.valor), pctTotal = cresc(vals[3], b.valor), pctMedio = aoMes(vals[3], b);
+        const qtd = v => `${v > 0 ? "+" : ""}${d.dinheiro ? fmt(v) : Math.round(v).toLocaleString("pt-BR")}${unidadeTxt}`;
+        const conversao = modo === "pct"
+          ? `Isso dá <strong>${qtd(difMes1)}</strong> no 1º mês e <strong>${qtd(difTotal)}</strong> no quadrimestre (de ${fmt(b.valor)} para ${fmt(vals[3])}).`
+          : modo === "qtd"
+            ? `Isso é <strong>${pct(pctMes1)}</strong> no 1º mês, <strong>${pct(pctTotal)}</strong> no quadrimestre (média de ${pct(pctMedio)} ao mês).`
+            : `No quadrimestre: <strong>${qtd(difTotal)}</strong> (${pct(pctTotal)}), média de ${pct(pctMedio)} ao mês.`;
+        el("pj-preencher-previa").innerHTML = `${esc(linha)}<br><span class="pj-conversao">${conversao}</span>`;
       }
       function aplicarPreencher() {
         const un = unidade(), origem = el("pj-preencher-coluna").value, vals = valoresPreencher(un);
@@ -8789,9 +8968,14 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           sel.replaceChildren(...uns.map(u => new Option(u, u)));
           sel.value = uns.includes(atual) ? atual : (uns[0] || "");
           const cSel = el("pj-ciclo"), cAtual = cSel.value;
-          const lista = [...new Set([addMes(mesHoje(), 0), addMes(mesHoje(), 1), addMes(mesHoje(), 2), ...[...observacoes.values()].map(x => x.ciclo)])].sort();
-          cSel.replaceChildren(...lista.map(c => new Option(`${rotuloMes(c)} a ${rotuloMes(addMes(c, 3))}`, c)));
-          cSel.value = lista.includes(cAtual) ? cAtual : addMes(mesHoje(), 1);
+          // Períodos = quadrimestres do ano atual e do próximo (e os que já têm sugestões).
+          const ano = Number(mesHoje().slice(0, 4));
+          const lista = [...new Set([ano, ano + 1].flatMap(a => [`${a}-01`, `${a}-05`, `${a}-09`])
+            .concat([...observacoes.values()].map(x => inicioQuadrimestre(x.ciclo))))].sort();
+          cSel.replaceChildren(...lista.map(c => new Option(`${nomeQuadrimestre(c)} (${rotuloMes(c)} a ${rotuloMes(addMes(c, 3))})`, c)));
+          // Padrão: o próximo quadrimestre que ainda não começou.
+          const proximo = lista.find(c => c > mesHoje()) || lista.at(-1);
+          cSel.value = lista.includes(cAtual) ? cAtual : proximo;
           mensagem(uns.length ? "" : "Nenhuma unidade liberada para você. Peça ao administrador.", uns.length ? "info" : "error");
           renderizar();
         } catch (error) {
@@ -9116,4 +9300,47 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       sb?.auth?.onAuthStateChange?.(event => {
         if (event === "PASSWORD_RECOVERY") setTimeout(() => abrir("Criar nova senha", "Você entrou pelo link de recuperação. Escolha sua nova senha (pelo menos 8 caracteres)."), 300);
       });
+    })();
+
+    // ==================================================
+    // CARTEIRA: REUNIÕES E LIGAÇÕES DOS CONSULTORES (admin e supervisor)
+    // ==================================================
+    (() => {
+      const el = id => document.getElementById(id);
+      let linhas = [];
+      const segunda = (d = new Date()) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+      async function carregar() {
+        const painel = el("cc-atividades");
+        if (!painel || !currentUser || !["admin", "supervisor"].includes(currentProfile?.role)) return;
+        const desde = new Date(); desde.setDate(desde.getDate() - 35);
+        const { data, error } = await sb.from("consultor_atividades").select("*").gte("semana", segunda(desde)).order("semana", { ascending: false });
+        if (error) { painel.hidden = true; return; }   // tabela ainda não criada: não mostra o painel
+        const esta = segunda(), semanas4 = [0, 1, 2, 3].map(i => { const d = new Date(); d.setDate(d.getDate() - 7 * i); return segunda(d); });
+        const por = new Map();
+        (data || []).forEach(r => {
+          const k = r.user_id;
+          if (!por.has(k)) por.set(k, { consultor: r.consultor || "—", subsede: subsedePadrao(r.subsede) || "—", registros: [] });
+          por.get(k).registros.push(r);
+        });
+        linhas = [...por.values()].map(x => {
+          const atual = x.registros.find(r => r.semana === esta);
+          const ult = x.registros.filter(r => semanas4.includes(r.semana));
+          const media = c => ult.length ? ult.reduce((t, r) => t + (Number(r[c]) || 0), 0) / 4 : 0;
+          return { ...x, reunioes: atual?.reunioes ?? null, ligacoes: atual?.ligacoes ?? null, mediaR: media("reunioes"), mediaL: media("ligacoes"),
+            ultima: x.registros.map(r => r.atualizado_em).sort().at(-1) };
+        }).sort((a, b) => b.mediaR - a.mediaR || a.consultor.localeCompare(b.consultor, "pt-BR"));
+        painel.hidden = !linhas.length;
+        const n = v => v == null ? '<span class="cc-sem-anotacao">não anotou</span>' : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+        el("cc-atividades-corpo").innerHTML = linhas.map(x => `<tr><td><strong>${escaparHTML(x.consultor)}</strong></td><td>${escaparHTML(x.subsede)}</td>
+          <td>${n(x.reunioes)}</td><td>${n(x.ligacoes)}</td><td>${n(x.mediaR)}</td><td>${n(x.mediaL)}</td>
+          <td>${x.ultima ? new Date(x.ultima).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—"}</td></tr>`).join("");
+      }
+      document.addEventListener("click", e => {
+        if (e.target.id !== "cc-atividades-exportar") return;
+        baixarExcel(`reunioes-e-ligacoes-${dataArquivo()}.xlsx`, [{ nome: "Reuniões e ligações", titulo: "Reuniões e ligações dos consultores — semana atual e média de 4 semanas",
+          colunas: [{ titulo: "Consultor" }, { titulo: "Subsede" }, { titulo: "Reuniões (esta semana)", tipo: "inteiro" }, { titulo: "Ligações (esta semana)", tipo: "inteiro" },
+            { titulo: "Média de reuniões (4 sem.)", tipo: "numero" }, { titulo: "Média de ligações (4 sem.)", tipo: "numero" }],
+          linhas: linhas.map(x => [x.consultor, x.subsede, x.reunioes, x.ligacoes, x.mediaR, x.mediaL]) }]);
+      });
+      window.carregarAtividadesConsultores = () => carregar().catch(() => {});
     })();
