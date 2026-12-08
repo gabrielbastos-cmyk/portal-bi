@@ -3253,3 +3253,13 @@
 .pj-tabela-geral td small { display: inline; margin-left: 4px; }
 
 #pj-salvar { min-height: 40px; margin: 0; padding: 8px 22px; }
+
+/* EaD: CNPJ em que o curso foi aprovado */
+.ead-presencial-origem-resumo { display: block; margin-top: 3px; color: #5b6b80; font-size: 12px; }
+.ead-origem-selo { display: inline-block; margin-left: 6px; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.ead-origem-proprio { background: #e6f6ee; color: #146c4a; }
+.ead-origem-sede { background: #eaf1fb; color: #245b91; }
+.ead-origem-filtro { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 14px; padding: 4px; border-radius: 11px; background: #eef2f7; }
+.ead-origem-filtro button { min-height: 34px; margin: 0; padding: 6px 12px; border: 0; border-radius: 8px; background: transparent; color: #5b6b80; font-size: 12px; font-weight: 700; box-shadow: none; cursor: pointer; }
+.ead-origem-filtro button.ativo { background: #fff; color: var(--navy); box-shadow: 0 1px 3px rgba(20, 48, 79, .15); }
+.ead-presencial-curso[hidden] { display: none !important; }
