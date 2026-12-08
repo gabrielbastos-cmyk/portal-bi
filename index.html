@@ -669,8 +669,10 @@
                 <label id="mr-ver-como-wrap" hidden>Ver como o consultor (prévia do admin)
                   <select id="mr-ver-como"><option value="">Escolha um consultor</option></select>
                 </label>
+                <label id="mr-unidade-wrap" hidden>Unidade<select id="mr-unidade"><option value="">Todas as unidades (global)</option></select></label>
                 <label>Mês<select id="mr-mes"><option value="">—</option></select></label>
                 <button type="button" id="mr-atualizar" class="mr-botao">↻ Atualizar</button>
+                <button type="button" id="mr-pdf" class="mr-botao mr-botao-claro">⤓ Meu relatório (PDF)</button>
               </div>
             </div>
             <p id="mr-mensagem" class="mr-mensagem" role="status" aria-live="polite"></p>
@@ -687,6 +689,19 @@
                 <p class="muted">Onde você é o angariador ou quem solicitou. As mais antigas primeiro.</p>
                 <div class="cc-tabela-scroll"><table class="mr-tabela"><thead><tr><th>Empresa</th><th>Curso</th><th>Dias</th></tr></thead><tbody id="mr-vagas-corpo"><tr><td colspan="3">Carregando…</td></tr></tbody></table></div>
               </article>
+              <article class="cc-painel mr-wide" id="mr-atividades-painel">
+                <div class="mr-painel-topo"><h3>Reuniões e ligações por semana</h3><span class="mr-contagem" id="mr-ativ-resumo">—</span></div>
+                <p class="muted">Toda semana, anote quantas reuniões você agendou e quantas ligações fez. Você pode corrigir uma semana anterior escolhendo a semana.</p>
+                <div class="mr-ativ-form" id="mr-ativ-form">
+                  <label>Semana<select id="mr-ativ-semana"></select></label>
+                  <label>Reuniões agendadas<input type="number" id="mr-ativ-reunioes" min="0" max="1000" inputmode="numeric" placeholder="0"></label>
+                  <label>Ligações feitas<input type="number" id="mr-ativ-ligacoes" min="0" max="10000" inputmode="numeric" placeholder="0"></label>
+                  <label class="mr-ativ-obs">Observação (opcional)<input type="text" id="mr-ativ-obs" maxlength="300" placeholder="Ex.: 2 visitas presenciais em Sarandi"></label>
+                  <button type="button" id="mr-ativ-salvar" class="mr-botao">Salvar semana</button>
+                </div>
+                <p class="mr-mensagem" id="mr-ativ-mensagem" role="status" aria-live="polite"></p>
+                <div class="cc-tabela-scroll"><table class="mr-tabela"><thead><tr><th>Semana</th><th>Reuniões agendadas</th><th>Ligações feitas</th><th>Observação</th></tr></thead><tbody id="mr-ativ-corpo"><tr><td colspan="4">Carregando…</td></tr></tbody></table></div>
+              </article>
               <article class="cc-painel mr-wide">
                 <div class="mr-painel-topo"><h3>Meus contratos no mês</h3><button type="button" class="cc-botao-excel" id="mr-exportar">⤓ Exportar Excel</button></div>
                 <div class="cc-tabela-scroll"><table class="mr-tabela"><thead><tr><th>Empresa</th><th>CNPJ</th><th>Aprendiz / Contrato</th><th>Cidade</th><th>Tipo</th><th>Situação</th><th>Contribuição mensal</th></tr></thead><tbody id="mr-contratos-corpo"><tr><td colspan="7">Carregando…</td></tr></tbody></table></div>
@@ -699,8 +714,8 @@
             <div class="section-heading">
               <div>
                 <p class="section-kicker">PLANEJAMENTO</p>
-                <h2>Projeção de meta — próximos 4 meses</h2>
-                <p class="muted">O coordenador e a superintendência sugerem a meta de cada unidade, explicando o porquê. O Sr. Francisco compara as duas sugestões com o histórico e define a meta final.</p>
+                <h2>Projeção de meta por quadrimestre</h2>
+                <p class="muted">Quadrimestres: 1º (jan a abr), 2º (mai a ago) e 3º (set a dez). O coordenador e a superintendência sugerem a meta de cada unidade, explicando o porquê. O Sr. Francisco compara as duas sugestões com o histórico e define a meta final.</p>
               </div>
               <span class="pj-papel" id="pj-papel">—</span>
             </div>
@@ -748,6 +763,7 @@
                     <input type="number" id="pj-preencher-valor" step="0.1" value="2">
                   </label>
                   <button type="button" class="pj-secundario" id="pj-preencher-aplicar">Aplicar</button>
+                  <span class="pj-flag" id="pj-flag">Definição 1º Quadrimestre</span>
                   <small id="pj-preencher-previa"></small>
                 </div>
 
@@ -1108,16 +1124,33 @@
               </div>
               <p class="cc-metas-aviso" id="cc-metas-aviso" role="status" aria-live="polite"></p>
             </article>
+            <!-- REUNIÕES E LIGAÇÕES DOS CONSULTORES (preenchido por eles na Área do consultor) -->
+            <article class="cc-painel cc-atividades" id="cc-atividades" hidden>
+              <div class="cc-metas-topo">
+                <div>
+                  <h3>Reuniões e ligações dos consultores</h3>
+                  <p class="muted">O que cada consultor anotou na Área do consultor. Semana atual e média das últimas 4 semanas.</p>
+                </div>
+                <button type="button" class="cc-botao-excel" id="cc-atividades-exportar">⤓ Exportar Excel</button>
+              </div>
+              <div class="cc-tabela-scroll">
+                <table class="cc-ranking-tabela">
+                  <thead><tr><th>Consultor</th><th>Subsede</th><th>Reuniões (esta semana)</th><th>Ligações (esta semana)</th><th>Média de reuniões (4 sem.)</th><th>Média de ligações (4 sem.)</th><th>Última anotação</th></tr></thead>
+                  <tbody id="cc-atividades-corpo"></tbody>
+                </table>
+              </div>
+            </article>
+
             <!-- RANKING DE CONSULTORES -->
             <article class="cc-painel cc-ranking-consultores" aria-label="Ranking de consultores">
               <div class="cc-metas-topo">
                 <div>
-                  <h3>Ranking de consultores <span class="ajuda" tabindex="0" role="note" aria-label="Ordem pelo % da meta da regional. Movimento compara a posição com o mês anterior. Em vermelho: quem teve menos jovens ativos (ou menos faturamento) que no mês anterior." data-ajuda="Ordem pelo % da meta da regional. Movimento compara a posição com o mês anterior. Em vermelho: quem teve menos jovens ativos (ou menos faturamento) que no mês anterior.">?</span></h3>
+                  <h3>Ranking de consultores <span class="ajuda" tabindex="0" role="note" aria-label="% do total = jovens (ou faturamento) do consultor ÷ total de todos os consultores da subsede no mês. Ex.: a subsede tem 900 jovens e o consultor 300 → 33,3%. Movimento compara a posição com o mês anterior. Em vermelho: quem teve menos que no mês anterior." data-ajuda="% do total = jovens (ou faturamento) do consultor ÷ total de todos os consultores da subsede no mês. Ex.: a subsede tem 900 jovens e o consultor 300 → 33,3%. Movimento compara a posição com o mês anterior. Em vermelho: quem teve menos que no mês anterior.">?</span></h3>
                   <p class="muted" id="cc-ranking-referencia">Carregando…</p>
                 </div>
                 <div class="cc-ranking-controles">
                   <label>Ordenar por
-                    <select id="cc-ranking-criterio"><option value="jovens">% da meta de jovens</option><option value="faturamento">% da meta de faturamento</option></select>
+                    <select id="cc-ranking-criterio"><option value="jovens">% do total de jovens</option><option value="faturamento">% do total de faturamento</option></select>
                   </label>
                   <button type="button" class="cc-botao-excel" id="cc-ranking-exportar">⤓ Exportar Excel</button>
                 </div>
@@ -1125,7 +1158,7 @@
               <p class="cc-ranking-alerta" id="cc-ranking-alerta" hidden></p>
               <div class="cc-tabela-scroll">
                 <table class="cc-ranking-tabela">
-                  <thead><tr><th>Posição</th><th>Movimento</th><th>Consultor</th><th>Jovens ativos <small>(vs mês anterior)</small></th><th>% meta jovens</th><th>Faturamento <small>(vs mês anterior)</small></th><th>% meta faturamento</th></tr></thead>
+                  <thead><tr><th>Posição</th><th>Movimento</th><th>Consultor</th><th>Jovens ativos <small>(vs mês anterior)</small></th><th>% do total de jovens</th><th>Faturamento <small>(vs mês anterior)</small></th><th>% do faturamento</th></tr></thead>
                   <tbody id="cc-ranking-corpo"><tr><td colspan="7">Carregando…</td></tr></tbody>
                 </table>
               </div>
@@ -1748,11 +1781,16 @@
                   <span class="admin-card-icon">⤓</span>
                   Relatório semanal (PDF)
                 </h3>
-                <p class="muted">Gera na hora um PDF com metas por regional, ranking de consultores, substituições em andamento e vagas em aberto. Escolha a subsede (ou todas) e baixe para enviar por e-mail.</p>
+                <p class="muted">Gera na hora um PDF com metas por regional, ranking de consultores, substituições em andamento e vagas em aberto. Escolha a subsede (ou todas) e baixe para enviar por e-mail. Também dá para baixar o PDF de um consultor: números dele, participação em cada unidade, evolução, reuniões e ligações, substituições e vagas.</p>
                 <div class="relatorio-acoes">
                   <select id="relatorio-previa-subsede" aria-label="Subsede do PDF"><option value="">Todas as subsedes</option></select>
                   <button type="button" id="relatorio-baixar">⤓ Baixar PDF</button>
                 </div>
+                <div class="relatorio-acoes">
+                  <input id="relatorio-consultor" list="relatorio-consultores-lista" placeholder="PDF de um consultor: comece a digitar o nome" aria-label="Consultor do PDF">
+                  <button type="button" id="relatorio-baixar-consultor">⤓ Baixar PDF do consultor</button>
+                </div>
+                <datalist id="relatorio-consultores-lista"></datalist>
                 <p id="relatorio-mensagem" role="status" aria-live="polite"></p>
               </section>
             </div>
