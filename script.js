@@ -9157,10 +9157,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         });
       }
 
-      function unidadesPermitidas() {
-        // Lista oficial + unidades que existem nos dados (ex.: Central de Atendimento no Estágio).
-        const extras = historico.map(r => subsedeDe(r.unidade)).filter(Boolean);
-        const oficiais = listaSubsedesRelatorio(), vistos = new Set(oficiais.map(normalize));
+      function unidadesPermitidas(ind = indicador) {
+        // Lista oficial + unidades que só existem nos dados deste indicador (ex.: Central de Atendimento, só no Estágio).
+        // "Polos Curitiba" não entra: os polos já aparecem dentro de Curitiba.
+        // Aprendiz: "Polos Curitiba" já aparece detalhado dentro de Curitiba. Estágio: fica como unidade própria.
+        const fonte = info(ind).fonte, tiraPolos = fonte === "aprendiz";
+        const foraDaLista = u => (tiraPolos && /^polos\b/i.test(normalize(u))) || /central de atendimento/i.test(normalize(u));
+        const extras = historico.filter(r => r.fonte === fonte).map(r => subsedeDe(r.unidade)).filter(Boolean)
+          .filter(u => !(tiraPolos && /^polos\b/i.test(normalize(u))));
+        const oficiais = listaSubsedesRelatorio().filter(u => !foraDaLista(u)), vistos = new Set(oficiais.map(normalize));
         const todas = [...oficiais];
         extras.forEach(u => { if (!vistos.has(normalize(u))) { vistos.add(normalize(u)); todas.push(u); } });
         todas.sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -9170,6 +9175,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const minhas = new Set((currentAccess.subsedes || []).map(unidadeProjecao).filter(Boolean));
         historico.forEach(r => minhas.add(r.unidade));
         return todas.filter(u => minhas.has(u));
+      }
+
+      function preencherUnidades() {
+        const sel = el("pj-unidade"), atual = sel.value, uns = unidadesPermitidas();
+        sel.replaceChildren(...uns.map(u => new Option(u, u)));
+        sel.value = uns.includes(atual) ? atual : (uns[0] || "");
+        return uns;
       }
 
       function renderizarGeral() {
@@ -9195,7 +9207,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       function exportar() {
         const abas = Object.keys(INDICADORES).map(ind => {
           const linhas = [];
-          unidadesPermitidas().flatMap(u => { const l = locaisDe(u, ind); return l.length > 1 ? [TOTAL + u, ...l] : l; }).forEach(un => {
+          unidadesPermitidas(ind).flatMap(u => { const l = locaisDe(u, ind); return l.length > 1 ? [TOTAL + u, ...l] : l; }).forEach(un => {
             const mapa = serie(un, ind), b = base(mapa), proj = projetar(mapa, ind);
             mesesCiclo().forEach((m, i) => {
               const f = valorMeta(m, un, ind, "final"), fAntes = i === 0 ? b?.valor : valorMeta(mesesCiclo()[i - 1], un, ind, "final");
@@ -9231,10 +9243,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           });
           metas = new Map((m.data || []).map(r => [chaveMeta(r.mes, r.unidade, r.indicador, r.origem), r]));
           observacoes = new Map((o.data || []).map(r => [chaveObs(r.ciclo, r.unidade, r.origem), r]));
-          const sel = el("pj-unidade"), atual = sel.value;
-          const uns = unidadesPermitidas();
-          sel.replaceChildren(...uns.map(u => new Option(u, u)));
-          sel.value = uns.includes(atual) ? atual : (uns[0] || "");
+          const uns = preencherUnidades();
           const cSel = el("pj-ciclo"), cAtual = cSel.value;
           // Períodos = quadrimestres do ano atual e do próximo (e os que já têm sugestões).
           const ano = Number(mesHoje().slice(0, 4));
@@ -9332,6 +9341,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         document.querySelectorAll("[data-pj-indicador]").forEach(btn => btn.addEventListener("click", () => {
           indicador = btn.dataset.pjIndicador;
           document.querySelectorAll("[data-pj-indicador]").forEach(x => x.classList.toggle("ativo", x === btn));
+          preencherUnidades();
           renderizar();
           el("pj-preencher-modo").dispatchEvent(new Event("change")); // ajusta o valor sugerido (jovens x R$)
         }));
