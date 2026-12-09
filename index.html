@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261209-polos6">
+      <link rel="stylesheet" href="./style.css?v=20261209-contatos">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261209-polos6" defer></script>
+      <script src="./script.js?v=20261209-contatos" defer></script>
 
       <style>
 
@@ -539,6 +539,10 @@
             hidden
           >
             <span class="nav-icon">⌖</span> Análise Geográfica EaD
+          </a>
+
+          <a class="nav-link" href="#contatos-section" id="contatos-nav-link" hidden>
+            <span class="nav-icon">☎</span> Contatos GERAR
           </a>
 
           <a class="nav-link" href="#metas-aprendiz-section" id="metas-aprendiz-nav-link" hidden>
@@ -1595,6 +1599,22 @@
               atendimento EaD. Casos que exijam análise adicional devem ser
               avaliados pela equipe responsável.
             </p>
+          </section>
+
+          <!-- CONTATOS DA EQUIPE GERAR -->
+          <section id="contatos-section" class="dashboard-section" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">FALE COM A GENTE</p>
+                <h2>Contatos da equipe GERAR</h2>
+                <p class="muted">Quem é responsável por cada assunto. Clique na pessoa para ver telefone, WhatsApp e e-mail.</p>
+              </div>
+            </div>
+            <div class="ct-organograma" id="ct-organograma"></div>
+            <dialog class="ct-modal" id="ct-modal" aria-labelledby="ct-modal-nome">
+              <button type="button" class="ct-fechar" id="ct-fechar" aria-label="Fechar">×</button>
+              <div id="ct-modal-conteudo"></div>
+            </dialog>
           </section>
 
 
