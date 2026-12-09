@@ -3401,3 +3401,49 @@
 #equipe-card .eq-checks label { white-space: nowrap; }
 #eq-lista td { vertical-align: middle; text-align: left; }
 #equipe-card .eq-botoes { grid-column: 1 / -1; justify-content: flex-start; }
+
+/* ===== Administração organizada em abas ===== */
+.admin-abas { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; padding: 6px; background: #eef2f8; border-radius: 14px; }
+.admin-abas button { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border: 0; border-radius: 10px; background: transparent;
+  color: #5b6b80; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: none; min-height: 0; width: auto; }
+.admin-abas button span { font-size: 14px; }
+.admin-abas button:hover { background: #fff; color: var(--navy); }
+.admin-abas button.ativo { background: #fff; color: var(--navy); box-shadow: 0 2px 8px rgba(23,54,93,.12); }
+.admin-aba-ajuda { margin: 0 0 16px; color: #6b7a8f; font-size: 13px; }
+#admin-section .admin-card[hidden] { display: none !important; }
+#admin-section .admin-card > h3 + p.muted { margin-top: -4px; }
+
+/* Cadastrar usuário em uma linha */
+#usuario-novo-card #user-create-form { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr auto; gap: 6px 12px; align-items: end; }
+#usuario-novo-card #user-create-form label { grid-row: 1; margin: 0; }
+#usuario-novo-card #user-create-form input, #usuario-novo-card #user-create-form select { grid-row: 2; margin: 0; }
+#usuario-novo-card #user-create-form button { grid-row: 2; margin: 0; white-space: nowrap; }
+#usuario-novo-card #user-create-message { grid-column: 1 / -1; margin: 4px 0 0; }
+
+/* Permissões em colunas */
+.perm-topo { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 14px; }
+.perm-topo label { flex: 1 1 320px; margin: 0; }
+.perm-topo select { margin-top: 4px; }
+.perm-topo .perm-excluir { margin: 0 !important; color: #b42318; }
+.perm-colunas { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; align-items: start; }
+.perm-colunas:has(.perm-supervisor[hidden]) { grid-template-columns: 1fr; }
+.perm-supervisor { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.perm-supervisor[hidden] { display: none; }
+.perm-coluna { border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: #fbfcfe; min-width: 0; }
+.perm-coluna h4, #permission-dashboard-list h4 { margin: 0 0 10px; font-size: 13px; color: var(--navy); }
+#perm-coluna-dashboards:has(#permission-dashboard-list:empty) { display: none; }
+.perm-coluna .permission-choice-list, #permission-dashboard-list { max-height: 380px; overflow-y: auto; }
+#permissoes-card .permission-option, #permission-dashboard-list label { display: flex; align-items: center; gap: 8px; padding: 7px 9px; margin: 0 0 5px;
+  border: 1px solid var(--border); border-radius: 9px; background: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+#permissoes-card input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--navy); }
+#permissoes-card .permission-option:has(input:checked), #permission-dashboard-list label:has(input:checked) { border-color: #9fb6d3; background: #eef4fb; }
+#permissoes-card #permission-subsede-search { margin: 0 0 8px; }
+#permissoes-card .permission-choice-actions { display: flex; gap: 6px; margin-bottom: 8px; }
+#permissoes-card .permission-choice-actions button { padding: 6px 10px; font-size: 12px; min-height: 0; margin: 0; }
+.perm-rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.perm-rodape #save-permissions-btn { margin: 0; }
+.perm-rodape #permission-message { margin: 0; }
+@media (max-width: 1000px) { .perm-colunas, .perm-supervisor { grid-template-columns: 1fr; } #usuario-novo-card #user-create-form { grid-template-columns: 1fr; } #usuario-novo-card #user-create-form > * { grid-row: auto !important; } }
+#permissoes-card .perm-topo .perm-excluir { background: #fff !important; border: 1px solid #f1c4c0 !important; color: #b42318 !important; box-shadow: none; }
+#permissoes-card .perm-topo .perm-excluir:hover { background: #fdf1f0 !important; }
+#permissoes-card #permission-module-list { max-height: none; }
