@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261209-semrota">
+      <link rel="stylesheet" href="./style.css?v=20261209-leapy">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261209-semrota" defer></script>
+      <script src="./script.js?v=20261209-leapy" defer></script>
 
       <style>
 
@@ -1888,14 +1888,15 @@
                   <span class="admin-card-icon">◉</span>
                   Parceiros — jovens do grupo
                 </h3>
-                <p class="muted">Ligue o login do parceiro (ex.: Leapy) ao <strong>identificador</strong> das empresas dele na Carteira. Ele passa a ver a aba <strong>Meus jovens</strong> só com os jovens dessas empresas, e a Análise Geográfica aparece para ele como <strong>Localidade GERAR</strong>. Crie o login antes, como Supervisor.</p>
+                <p class="muted">Ligue o login do parceiro (ex.: Leapy) às empresas dele na Carteira digitando <strong>uma parte do identificador</strong> — ex.: <strong>LEAPY</strong> pega todos os identificadores que têm a palavra LEAPY (CAD 2 - LEAPY - BOTICARIO, CAD2 | LEAPY - VITRU…). Para mais de um termo, separe por vírgula. Ele passa a ver a aba <strong>Meus jovens</strong> só com os jovens dessas empresas, e a Análise Geográfica aparece para ele como <strong>Localidade GERAR</strong>. Crie o login antes, como Supervisor.</p>
                 <div class="pa-form">
                   <label>Login<select id="pa-usuario"><option value="">Escolha o login</option></select></label>
                   <label>Nome do parceiro<input id="pa-nome" placeholder="Ex.: Leapy"></label>
-                  <label>Identificador(es) <small>(separe por vírgula)</small><input id="pa-ids" list="pa-ids-lista" placeholder="Ex.: LEAPY"></label>
+                  <label>Termo do identificador <small>(vale para todos que contêm)</small><input id="pa-ids" placeholder="Ex.: LEAPY"></label>
                   <button type="button" id="pa-salvar">Salvar parceiro</button>
                 </div>
                 <datalist id="pa-ids-lista"></datalist>
+                <p class="pa-previa" id="pa-previa"></p>
                 <p id="pa-mensagem" role="status" aria-live="polite"></p>
                 <div class="relatorio-tabela-scroll">
                   <table class="relatorio-tabela"><thead><tr><th>Login</th><th>Parceiro</th><th>Identificadores</th><th></th></tr></thead><tbody id="pa-lista"><tr><td colspan="4">Carregando…</td></tr></tbody></table>
