@@ -392,7 +392,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       ["Londrina", "Londrina", "Londrina"],
       ["Maringá", "Maringá", "Maringá"]
     ];
-    let subsedeMapa = new Map();
+    let subsedeMapa = new Map(), subsedeOriginais = [];
 
     function chaveNomeSubsede(value) {
       return normalize(value).replace(/\s+/g, " ");
@@ -410,6 +410,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         if (!mapa.has(chave)) mapa.set(chave, item);
       });
       subsedeMapa = mapa;
+      subsedeOriginais = linhas.map(([original]) => String(original || "").trim()).filter(Boolean);
     }
     definirMapaSubsedes(SUBSEDE_MAPA_PADRAO);
 
@@ -806,7 +807,12 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       if (error) {
         const status = error.context?.status ? ` (HTTP ${error.context.status})` : "";
-        throw new Error(`Falha na operação portal-admin${status}: ${error.message || "verifique a implantação e os logs da Edge Function."}`);
+        // Mostra o motivo que a Edge Function devolveu (e não só "non-2xx").
+        let detalhe = "";
+        try { const j = await error.context?.clone?.().json(); detalhe = j?.error || j?.erro || j?.message || ""; } catch (_) {
+          try { detalhe = (await error.context?.text?.()) || ""; } catch (__) { /* sem corpo */ }
+        }
+        throw new Error(`Falha na operação portal-admin${status}: ${detalhe || error.message || "verifique a implantação e os logs da Edge Function."}`);
       }
       if (data?.error) throw new Error(data.error);
       return data;
@@ -1323,7 +1329,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       { key: "vagas_aprendiz", label: "Vagas Aprendiz" },
       { key: "substituicoes", label: "Controle de Substituições" },
       { key: "projecao_metas", label: "Projeção de meta (sugerir a meta das subsedes dele)" },
-      { key: "dashboards", label: "Dashboards" }
+      { key: "dashboards", label: "Dashboards" },
+      { key: "contatos", label: "Contatos GERAR (organograma da equipe — parceiros)" }
     ];
 
     const KNOWN_SUBSEDES = [
@@ -1369,21 +1376,42 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       });
 
       subsedeList.replaceChildren();
-      KNOWN_SUBSEDES.forEach(subsede => {
+      // Lista padronizada (uma opção por regional + Polos Curitiba). Ao salvar, cada opção grava
+      // todos os nomes antigos que pertencem a ela, para o acesso continuar funcionando nos dados.
+      listaSubsedesRelatorio().forEach(opcao => {
         const label = document.createElement("label");
         label.className = "permission-option";
-        label.dataset.subsede = subsede.toLocaleLowerCase("pt-BR");
+        const inclui = nomesDaSubsedePermissao(opcao).filter(n => normalize(n) !== normalize(opcao));
+        label.dataset.subsede = [opcao, ...inclui].join(" ").toLocaleLowerCase("pt-BR");
+        if (inclui.length) label.title = `Inclui: ${inclui.join(", ")}`;
         const input = document.createElement("input");
         input.type = "checkbox";
         input.name = "supervisor-subsede";
-        input.value = subsede;
-        input.checked = subsedes.includes(subsede);
+        input.value = opcao;
+        input.checked = subsedes.some(s => opcaoDaSubsedeSalva(s) === opcao || (regionalMeta(s) === opcao && !/^polos\b/i.test(subsedePadrao(s))));
         const span = document.createElement("span");
-        span.textContent = subsede;
+        span.textContent = opcao;
         label.append(input, span);
         subsedeList.appendChild(label);
       });
       filtrarSubsedes();
+    }
+
+    function opcaoDaSubsedeSalva(nome) {
+      const p = subsedePadrao(nome);
+      return /^polos\b/i.test(p) ? p : regionalMeta(nome);
+    }
+    // Todos os nomes (antigos e padrão) que pertencem a uma opção da lista padronizada.
+    function nomesDaSubsedePermissao(opcao) {
+      const alvo = normalize(opcao), nomes = new Map();
+      const add = n => { const t = String(n || "").trim(); if (t && !nomes.has(normalize(t))) nomes.set(normalize(t), t); };
+      add(opcao);
+      const opcaoPolos = /^polos\b/i.test(opcao);
+      [...subsedeOriginais, ...KNOWN_SUBSEDES].forEach(n => {
+        if (!opcaoPolos && /^polos\b/i.test(subsedePadrao(n))) return; // Polos Curitiba é marcada à parte
+        if (normalize(regionalMeta(n)) === alvo || normalize(subsedePadrao(n)) === alvo) { add(n); add(subsedePadrao(n)); }
+      });
+      return [...nomes.values()];
     }
 
     function filtrarSubsedes() {
@@ -1444,8 +1472,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           // Lê as permissões pela Edge Function administrativa, que usa supabaseAdmin
           // e não depende das políticas RLS do navegador para essas tabelas.
           const result = await adminCall("get_supervisor_access", { user_id: userId });
+          // "Contatos GERAR" fica numa tabela própria (contatos_acessos), não na função de permissões.
+          const temContatos = await sb.from("contatos_acessos").select("user_id").eq("user_id", userId).maybeSingle()
+            .then(r => !!r.data).catch(() => false);
           renderizarOpcoesSupervisor(
-            Array.isArray(result.module_keys) ? result.module_keys : [],
+            [...(Array.isArray(result.module_keys) ? result.module_keys : []), ...(temContatos ? ["contatos"] : [])],
             Array.isArray(result.subsedes) ? result.subsedes : []
           );
 
@@ -1532,11 +1563,19 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             if (!supervisorPermissionsReady) {
               throw new Error("As permissões atuais do supervisor ainda não foram carregadas. Atualize a página e tente novamente antes de salvar.");
             }
-            const module_keys = [...$("permission-module-list").querySelectorAll('input[name="supervisor-module"]:checked')].map(i => i.value);
-            const subsedes = [...$("permission-subsede-list").querySelectorAll('input[name="supervisor-subsede"]:checked')].map(i => i.value);
+            const marcados = [...$("permission-module-list").querySelectorAll('input[name="supervisor-module"]:checked')].map(i => i.value);
+            const module_keys = marcados.filter(k => k !== "contatos");
+            const subsedes = [...new Set([...$("permission-subsede-list").querySelectorAll('input[name="supervisor-subsede"]:checked')]
+              .flatMap(i => nomesDaSubsedePermissao(i.value)))];
             // Listas vazias são permitidas: isso possibilita retirar totalmente o acesso a módulos ou subsedes.
             const dashboard_ids = [...$("permission-dashboard-list").querySelectorAll('input[name="supervisor-dashboard"]:checked')].map(i => i.value);
             await adminCall("set_supervisor_access", { user_id: userId, module_keys, subsedes });
+            const contatos = marcados.includes("contatos")
+              ? await sb.from("contatos_acessos").upsert({ user_id: userId }, { onConflict: "user_id" })
+              : await sb.from("contatos_acessos").delete().eq("user_id", userId);
+            if (contatos.error) throw new Error(/does not exist|schema cache|Could not find/i.test(contatos.error.message || "")
+              ? "Os outros módulos foram salvos, mas falta rodar o libera-contatos.sql no Supabase para liberar o Contatos GERAR."
+              : `Os outros módulos foram salvos, mas o Contatos GERAR não: ${friendlyError(contatos.error)}`);
             await adminCall("set_permissions", { user_id: userId, dashboard_ids });
             showMessage("permission-message", "Módulos, subsedes e dashboards do supervisor salvos com sucesso!", "success");
           } else {
@@ -2368,8 +2407,12 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         (!["supervisor", "consultor"].includes(currentProfile?.role) && allDashboards.some(dashboardEhEaD));
       section.hidden = !allowed;
       nav.hidden = !allowed;
-      // Contatos da equipe: aparece para quem vê a Análise Geográfica (ex.: parceiros).
-      configurarContatos(allowed);
+      // Contatos da equipe: só admin e quem tiver o "Contatos GERAR" liberado na Administração.
+      if (currentProfile?.role === "admin") configurarContatos(true);
+      else if (currentUser?.id && !ehConsultor()) {
+        sb.from("contatos_acessos").select("user_id").eq("user_id", currentUser.id).maybeSingle()
+          .then(r => configurarContatos(!!r.data)).catch(() => configurarContatos(false));
+      } else configurarContatos(false);
 
       if (allowed && !eadInicializado) {
         eadInicializado = true;
