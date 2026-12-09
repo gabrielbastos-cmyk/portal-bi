@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261209-contatos4">
+      <link rel="stylesheet" href="./style.css?v=20261209-admin">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261209-contatos4" defer></script>
+      <script src="./script.js?v=20261209-admin" defer></script>
 
       <style>
 
@@ -1691,12 +1691,22 @@
               <span class="admin-pill">⚙ Administrador</span>
             </div>
 
+            <nav class="admin-abas" id="admin-abas" aria-label="Partes da Administração">
+              <button type="button" data-admin-aba="usuarios" class="ativo"><span>👤</span> Usuários e acessos</button>
+              <button type="button" data-admin-aba="consultores"><span>★</span> Consultores e projeção</button>
+              <button type="button" data-admin-aba="contatos"><span>☎</span> Contatos GERAR</button>
+              <button type="button" data-admin-aba="relatorios"><span>⤓</span> Relatórios</button>
+              <button type="button" data-admin-aba="dashboards"><span>▤</span> Dashboards</button>
+            </nav>
+            <p class="admin-aba-ajuda" id="admin-aba-ajuda"></p>
+
             <div class="admin-grid">
-              <section class="admin-card">
+              <section class="admin-card admin-card-wide" data-aba="usuarios" id="usuario-novo-card">
                 <h3>
                   <span class="admin-card-icon">＋</span>
                   Cadastrar usuário
                 </h3>
+                <p class="muted">Crie o login. Depois, escolha o que ele pode ver em <strong>Permissões de acesso</strong>, logo abaixo.</p>
 
                 <form id="user-create-form">
                   <label for="new-user-email">E-mail do usuário</label>
@@ -1730,40 +1740,48 @@
                 </form>
               </section>
 
-              <section class="admin-card">
+              <section class="admin-card admin-card-wide" data-aba="usuarios" id="permissoes-card">
                 <h3>
                   <span class="admin-card-icon">✓</span>
                   Permissões de acesso
                 </h3>
+                <p class="muted">Escolha o login e marque o que ele pode ver. <strong>Supervisor/parceiro:</strong> marque os módulos e as subsedes. <strong>Administrador</strong> já vê tudo.</p>
 
-                <label for="permission-user">Selecione um usuário</label>
-                <select id="permission-user">
-                  <option value="">Selecione um usuário</option>
-                </select>
-
-                <div id="permission-dashboard-list"></div>
-
-                <div id="permission-supervisor-settings" hidden>
-                  <h4>Módulos autorizados</h4>
-                  <div id="permission-module-list" class="permission-choice-list"></div>
-
-                  <h4>Subsedes autorizadas</h4>
-                  <input id="permission-subsede-search" type="search" placeholder="Buscar subsede..." aria-label="Buscar subsede">
-                  <div class="permission-choice-actions">
-                    <button id="select-visible-subsedes" type="button" class="secondary-button">Selecionar resultados</button>
-                    <button id="clear-subsedes" type="button" class="secondary-button">Limpar seleção</button>
-                  </div>
-                  <div id="permission-subsede-list" class="permission-choice-list"></div>
+                <div class="perm-topo">
+                  <label for="permission-user">Login<select id="permission-user">
+                    <option value="">Selecione um usuário</option>
+                  </select></label>
                 </div>
 
-                <button id="save-permissions-btn" type="button">
-                  Salvar permissões
-                </button>
+                <div class="perm-colunas">
+                  <div class="perm-coluna" id="perm-coluna-dashboards">
+                    <div id="permission-dashboard-list"></div>
+                  </div>
 
-                <p id="permission-message" role="status" aria-live="polite"></p>
+                  <div id="permission-supervisor-settings" class="perm-supervisor" hidden>
+                    <div class="perm-coluna">
+                      <h4>Módulos autorizados</h4>
+                      <div id="permission-module-list" class="permission-choice-list"></div>
+                    </div>
+                    <div class="perm-coluna">
+                      <h4>Subsedes autorizadas</h4>
+                      <input id="permission-subsede-search" type="search" placeholder="Buscar subsede..." aria-label="Buscar subsede">
+                      <div class="permission-choice-actions">
+                        <button id="select-visible-subsedes" type="button" class="secondary-button">Marcar todas</button>
+                        <button id="clear-subsedes" type="button" class="secondary-button">Desmarcar</button>
+                      </div>
+                      <div id="permission-subsede-list" class="permission-choice-list"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="perm-rodape">
+                  <button id="save-permissions-btn" type="button">Salvar permissões</button>
+                  <p id="permission-message" role="status" aria-live="polite"></p>
+                </div>
               </section>
 
-              <section class="admin-card admin-card-wide">
+              <section class="admin-card admin-card-wide" data-aba="dashboards">
                 <h3>
                   <span class="admin-card-icon">▤</span>
                   Dashboards cadastrados
@@ -1771,11 +1789,12 @@
                 <div id="admin-dashboard-list"></div>
               </section>
 
-              <section class="admin-card admin-card-wide">
+              <section class="admin-card admin-card-wide" data-aba="dashboards">
                 <h3>
                   <span class="admin-card-icon">＋</span>
                   Cadastrar ou atualizar dashboard
                 </h3>
+                <p class="muted">Para atualizar um dashboard que já existe, use o mesmo identificador.</p>
 
                 <form id="dashboard-form" class="dashboard-admin-form">
                   <div>
@@ -1816,7 +1835,7 @@
               </section>
 
               <!-- ACESSO DOS CONSULTORES -->
-              <section class="admin-card admin-card-wide" id="consultores-acesso-card">
+              <section class="admin-card admin-card-wide" id="consultores-acesso-card" data-aba="consultores">
                 <h3>
                   <span class="admin-card-icon">★</span>
                   Acesso dos consultores
@@ -1842,10 +1861,10 @@
               </section>
 
               <!-- PROJEÇÃO DE META: QUEM É QUEM -->
-              <section class="admin-card admin-card-wide" id="pj-papeis-card">
+              <section class="admin-card admin-card-wide" id="pj-papeis-card" data-aba="consultores">
                 <h3>
                   <span class="admin-card-icon">↗</span>
-                  Projeção de meta — coordenadores, superintendência e Sr. Francisco
+                  Projeção de meta — quem participa
                 </h3>
                 <p class="muted">Aqui você libera quem participa da Projeção de meta. <strong>Coordenador:</strong> vê só as unidades marcadas, preenche só a coluna dele e apenas visualiza as sugestões da superintendência e do Sr. Francisco. <strong>Superintendência:</strong> sugere para todas as unidades. <strong>Sr. Francisco:</strong> vê tudo e define a meta final.</p>
                 <div class="ca-form pj-papeis-form">
@@ -1864,10 +1883,10 @@
               </section>
 
               <!-- CONTATOS DA EQUIPE -->
-              <section class="admin-card admin-card-wide" id="equipe-card">
+              <section class="admin-card admin-card-wide" id="equipe-card" data-aba="contatos">
                 <h3>
                   <span class="admin-card-icon">☎</span>
-                  Contatos GERAR — pessoas do organograma
+                  Pessoas do organograma
                 </h3>
                 <p class="muted">Adicione, edite ou tire pessoas da aba <strong>Contatos GERAR</strong> (a que os parceiros veem). As pessoas são agrupadas pela <strong>área</strong>; marque "coordena a área" para a pessoa aparecer em cima, ligada ao time. A foto pode ser qualquer JPG ou PNG: o portal recorta no centro e deixa redonda.</p>
                 <input type="hidden" id="eq-id">
@@ -1902,7 +1921,7 @@
               </section>
 
               <!-- RELATÓRIO SEMANAL EM PDF -->
-              <section class="admin-card admin-card-wide" id="relatorio-card">
+              <section class="admin-card admin-card-wide" id="relatorio-card" data-aba="relatorios">
                 <h3>
                   <span class="admin-card-icon">⤓</span>
                   Relatório semanal (PDF)
