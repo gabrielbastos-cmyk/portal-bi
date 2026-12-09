@@ -943,13 +943,23 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         return;
       }
       const emailDe = new Map(adminUsers.map(u => [u.id, u.email]));
+      const agendaSt = await sb.from("agenda_status").select("*").then(r => r.error ? null : new Map((r.data || []).map(x => [x.user_id, x])), () => null);
+      const agendaCel = c => {
+        if (!agendaSt) return "—";
+        const st = agendaSt.get(c.user_id), email = c.agenda_email || emailDe.get(c.user_id) || "";
+        const quando = st?.ultima_sync ? new Date(st.ultima_sync).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "";
+        return `<small>${esc(email)}</small><br>${!st ? '<span class="ca-agenda">Ainda não sincronizou</span>'
+          : st.erro ? `<span class="ca-agenda erro" title="${esc(st.erro)}">⚠ ${esc(st.erro.slice(0, 70))}</span>`
+          : `<span class="ca-agenda ok">✓ ${quando} · ${st.eventos ?? 0} reunião(ões)</span>`}`;
+      };
       const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       $("ca-lista").innerHTML = (data || []).length ? data.map(c => `<tr>
           <td><strong>${esc(c.nome)}</strong></td><td>${esc(emailDe.get(c.user_id) || c.user_id)}</td><td>${esc(c.subsede || "—")}</td>
           <td>${esc((c.outros_nomes || []).join(", ") || "—")}</td>
+          <td>${agendaCel(c)}</td>
           <td><div class="ca-botoes"><button type="button" class="relatorio-secundario" data-ca-ver="${esc(c.nome)}">Ver como ele</button>
             <button type="button" class="relatorio-remover" data-ca-remover="${esc(c.user_id)}">Remover</button></div></td></tr>`).join("")
-        : '<tr><td colspan="5">Nenhum consultor com acesso ainda.</td></tr>';
+        : '<tr><td colspan="6">Nenhum consultor com acesso ainda.</td></tr>';
     }
 
     function configurarAcessoConsultores() {
@@ -972,13 +982,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const botao = $("ca-liberar");
         setLoading(botao, true, "Liberando…");
         try {
-          let r = await sb.from("consultor_acessos").upsert({ user_id: userId, nome, subsede, outros_nomes: outros }, { onConflict: "user_id" });
+          const agendaEmail = ($("ca-agenda")?.value || "").trim().toLowerCase();
+          const registro = { user_id: userId, nome, subsede, outros_nomes: outros };
+          if (agendaEmail) registro.agenda_email = agendaEmail;
+          let r = await sb.from("consultor_acessos").upsert(registro, { onConflict: "user_id" });
           if (r.error) throw r.error;
           r = await sb.from("profiles").update({ role: "consultor" }).eq("id", userId);
           if (r.error) throw r.error;
           usuario.role = "consultor";
           const extra = "";
-          ["ca-nome", "ca-outros"].forEach(id => { $(id).value = ""; });
+          ["ca-nome", "ca-outros", "ca-agenda"].forEach(id => { if ($(id)) $(id).value = ""; });
           mensagemAcesso(`Acesso liberado: ${usuario.email} agora vê só os resultados de ${nome}.${extra}`);
           await carregarAcessoConsultores();
         } catch (error) {
@@ -1794,7 +1807,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         { alvo: "#mr-cards", titulo: "Seus números", texto: "Jovens ativos, faturamento e a sua participação no total da unidade (quanto do resultado da unidade é seu)." },
         { alvo: "#mr-grafico", bloco: "article", titulo: "Evolução", texto: "Como seus números andaram mês a mês." },
         { alvo: "#mr-subs-corpo", bloco: "article", titulo: "Substituições e vagas", texto: "Substituições e vagas das suas empresas, com a situação de cada uma." },
-        { alvo: "#mr-reu-form", bloco: "#mr-reunioes-painel", titulo: "Anotar reunião", texto: "Coloque data, hora, empresa, contato e o andamento (agendada, realizada, proposta enviada…) e clique em Salvar. Para mudar depois, clique em Editar na lista." },
+        { alvo: "#mr-reu-form", bloco: "#mr-reunioes-painel", titulo: "Anotar reunião", texto: "Coloque data, hora, empresa, contato e o andamento (agendada, realizada, proposta enviada…) e clique em Salvar. Para mudar depois, clique em Editar na lista. Dica: o que você agenda na Google Agenda entra aqui sozinho (selo Google Agenda)." },
         { alvo: "#mr-ativ-form", bloco: "#mr-atividades-painel", titulo: "Ligações da semana", texto: "Escolha a semana e informe quantas ligações fez. As reuniões da semana entram sozinhas, contadas das reuniões anotadas." },
         { alvo: "#mr-pdf", titulo: "PDF", texto: "Baixa um PDF com seus números, reuniões, ligações, substituições e vagas — pronto para enviar." }
       ] },
@@ -9576,7 +9589,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       let iniciado = false, carregando = false, grafico = null;
       let perfil = null;            // { nome, outros_nomes, subsede }
-      let contratos = [], metas = [], posicao = null, subs = [], vagas = [], totais = [], atividades = [], reunioes = [];
+      let contratos = [], metas = [], posicao = null, subs = [], vagas = [], totais = [], atividades = [], reunioes = [], agendaStatus = null;
       let filtroReu = "todas";
       const ANDAMENTO_ABERTO = ["Agendada", "Realizada", "Proposta enviada", "Em negociação"];
       // Quem pode anotar: o próprio consultor, ou o admin na prévia de um consultor que tem login ligado.
@@ -9712,6 +9725,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             perfil.user_id ? sb.from("consultor_reunioes").select("*").eq("user_id", perfil.user_id).order("data", { ascending: false }).limit(300).then(r => r.data || [], () => []) : Promise.resolve([])
           ]);
           reunioes = rr;
+          agendaStatus = null;
+          if (perfil.user_id) agendaStatus = await sb.from("agenda_status").select("*").eq("user_id", perfil.user_id).maybeSingle()
+            .then(r => r.error ? { instalada: false } : { instalada: true, ...(r.data || {}) }, () => ({ instalada: false }));
           contratos = admin ? c.filter(doConsultor) : c;
           totais = t.map(x => ({ ...x, subsede: subsedePadrao(x.subsede) }));
           atividades = a;
@@ -9919,11 +9935,25 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const ult30 = reunioes.filter(r => r.data >= ha30 && r.data <= hoje);
         const fechadas = ult30.filter(r => r.andamento === "Fechada (contratou)").length;
         const proximas = reunioes.filter(r => r.data >= hoje && r.andamento === "Agendada").length;
+        const info = el("mr-agenda-info");
+        if (info) {
+          const st = agendaStatus;
+          info.hidden = !st?.instalada;
+          if (st?.instalada) {
+            const quando = st.ultima_sync ? (() => { const m = Math.round((Date.now() - new Date(st.ultima_sync)) / 60000); return m < 2 ? "agora há pouco" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dia(s)`; })() : "";
+            info.className = "mr-agenda-info" + (st.erro ? " erro" : "");
+            info.innerHTML = st.erro
+              ? `⚠ <strong>Google Agenda:</strong> ${esc(st.erro)}`
+              : st.ultima_sync
+                ? `📅 <strong>Ligada à Google Agenda</strong> · atualizada ${quando}. O que você agenda na Google Agenda entra aqui sozinho (menos os eventos marcados como Particular).`
+                : `📅 O que você agendar na Google Agenda vai aparecer aqui sozinho, depois que a agenda for ligada ao portal.`;
+          }
+        }
         el("mr-reu-resumo").textContent = reunioes.length
           ? `Últimos 30 dias: ${inteiro(ult30.length)} reuniões · ${inteiro(fechadas)} fechada(s) · ${inteiro(proximas)} agendada(s) pela frente`
           : "Nenhuma reunião anotada";
         corpo.innerHTML = lista.length ? lista.map(r => `<tr data-reu-id="${r.id}" class="${podeAnotar() ? "mr-reu-clicavel" : ""}">
-            <td><strong>${dataBR(r.data)}</strong>${r.hora ? `<small>${esc(String(r.hora).slice(0, 5))}</small>` : ""}</td>
+            <td><strong>${dataBR(r.data)}</strong>${r.hora ? `<small>${esc(String(r.hora).slice(0, 5))}</small>` : ""}${r.origem === "Google Agenda" ? '<span class="mr-google" title="Veio da Google Agenda. Para mudar data ou horário, mude na Google Agenda.">Google Agenda</span>' : ""}</td>
             <td>${esc(r.empresa)}</td><td>${esc(r.contato || "—")}</td>
             <td>${podeAnotar()
               ? `<select class="mr-reu-andamento ${classeAndamento(r.andamento)}" data-reu-andamento="${r.id}" aria-label="Andamento">${ANDAMENTOS.map(a => `<option ${a === r.andamento ? "selected" : ""}>${a}</option>`).join("")}</select>`
