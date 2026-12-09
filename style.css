@@ -3447,3 +3447,27 @@
 #permissoes-card .perm-topo .perm-excluir { background: #fff !important; border: 1px solid #f1c4c0 !important; color: #b42318 !important; box-shadow: none; }
 #permissoes-card .perm-topo .perm-excluir:hover { background: #fdf1f0 !important; }
 #permissoes-card #permission-module-list { max-height: none; }
+
+/* ===== Tutorial guiado ("Como usar") ===== */
+.como-usar { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 7px 13px; width: auto; min-height: 0;
+  border: 1px solid #c9d6e8; border-radius: 99px; background: #fff; color: var(--navy); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; box-shadow: none; }
+.como-usar span { font-size: 9px; color: #b0247a; }
+.como-usar:hover { border-color: var(--navy); background: #f4f7fb; }
+.welcome-copy .como-usar { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.45); color: #fff; }
+.welcome-copy .como-usar span { color: #fff; }
+.welcome-copy .como-usar:hover { background: rgba(255,255,255,.24); }
+.tour-camada { position: fixed; inset: 0; z-index: 9000; }
+.tour-camada[hidden] { display: none; }
+.tour-foco { position: fixed; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(12,28,50,.58); outline: 3px solid #f2a7d1; transition: all .25s ease; pointer-events: none; }
+.tour-caixa { position: fixed; z-index: 9001; padding: 16px 18px 14px; background: #fff; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.3); transition: top .25s ease, left .25s ease; }
+.tour-caixa small { display: block; font-size: 11px; font-weight: 700; color: #b0247a; text-transform: uppercase; letter-spacing: .04em; }
+.tour-caixa h4 { margin: 4px 0 6px; font-size: 17px; color: var(--navy); }
+.tour-caixa p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.5; color: #3d4b5e; }
+.tour-botoes { display: flex; align-items: center; gap: 6px; }
+.tour-botoes span { flex: 1; }
+.tour-botoes button { width: auto; min-height: 0; margin: 0; padding: 8px 14px; border-radius: 9px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: none; }
+.tour-sair { background: none; border: 0; color: #6b7a8f; padding-left: 0 !important; }
+.tour-voltar { background: #fff; border: 1px solid var(--border); color: var(--navy); }
+.tour-voltar:disabled { opacity: .4; cursor: default; }
+.tour-proximo { background: var(--navy); border: 1px solid var(--navy); color: #fff; }
+body.tour-aberto { overflow: auto; }
