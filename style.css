@@ -3315,3 +3315,14 @@
 .pj-total-aviso[hidden] { display: none; }
 .pj-tabela-geral tr.pj-linha-polo td { background: #fbfcfe; font-size: 12px; }
 .pj-tabela-geral tr.pj-linha-polo td:first-child { padding-left: 28px; color: #5b6b80; }
+#pj-polos[hidden] { display: none; }
+.pj-polos-coluna { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: #5b6b80; }
+.pj-polos-coluna select { min-width: 220px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; font: inherit; color: var(--navy); }
+.pj-polos-ajuda { margin: 0 0 12px; font-size: 13px; color: #5b6b80; }
+.pj-tabela-polos td.pj-editavel input { width: 96px; }
+.pj-tabela-polos tfoot th, .pj-tabela-polos tfoot td { background: #eaf2fb; color: var(--navy); font-size: 14px; font-weight: 800; border-top: 2px solid #9fb6d3; }
+.pj-tabela-polos .pj-polos-linha { white-space: nowrap; }
+.pj-tabela-polos .pj-polos-linha input { width: 70px; margin-right: 6px; }
+.pj-tabela-polos .pj-polos-linha button { padding: 6px 10px; }
+.pj-polos-aviso { margin: 8px 0 0; font-size: 12px; color: #a0620b; }
+.pj-polos-aviso:empty { display: none; }
