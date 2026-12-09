@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261209-polos">
+      <link rel="stylesheet" href="./style.css?v=20261209-polos2">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261209-polos" defer></script>
+      <script src="./script.js?v=20261209-polos2" defer></script>
 
       <style>
 
@@ -751,7 +751,6 @@
             <div class="pj-filtros">
               <label>Período<select id="pj-ciclo"></select></label>
               <label>Unidade<select id="pj-unidade"></select></label>
-              <label id="pj-local-wrap" hidden>Matriz / polo<select id="pj-local"></select></label>
               <div class="pj-indicadores" role="tablist" aria-label="Indicador">
                 <button type="button" data-pj-indicador="aprendiz_jovens" class="ativo">Aprendiz · jovens</button>
                 <button type="button" data-pj-indicador="aprendiz_faturamento">Aprendiz · faturamento</button>
@@ -769,13 +768,47 @@
                 <div class="pj-grafico-area"><canvas id="pj-grafico"></canvas></div>
               </article>
 
+              <article class="pj-painel pj-wide" id="pj-polos" hidden>
+                <div class="pj-painel-topo">
+                  <h3 id="pj-polos-titulo">Matriz e polos</h3>
+                  <label class="pj-polos-coluna">Coluna
+                    <select id="pj-polos-origem"></select>
+                  </label>
+                </div>
+                <p class="pj-polos-ajuda">Preencha a meta da matriz e de cada polo. A linha <strong>TOTAL</strong> soma tudo sozinha e é a meta da subsede (aparece no gráfico e na tabela abaixo).</p>
+                <div class="pj-preencher" id="pj-polos-rapido">
+                  <strong>Preencher rápido</strong>
+                  <label>Como
+                    <select id="pj-polos-modo">
+                      <option value="pct">Crescer % ao mês</option>
+                      <option value="qtd">Crescer uma quantidade ao mês</option>
+                      <option value="final">Chegar num valor no último mês</option>
+                      <option value="projecao">Copiar a projeção do portal</option>
+                    </select>
+                  </label>
+                  <label id="pj-polos-valor-wrap"><span id="pj-polos-rotulo">% ao mês</span>
+                    <input type="number" id="pj-polos-valor" step="0.1" value="2">
+                  </label>
+                  <button type="button" class="pj-secundario" id="pj-polos-aplicar">Aplicar em todos</button>
+                  <small>Ou use o campo "Preencher a linha" para fazer só um polo.</small>
+                </div>
+                <div class="pj-tabela-scroll">
+                  <table class="pj-tabela pj-tabela-polos">
+                    <thead id="pj-polos-cabeca"></thead>
+                    <tbody id="pj-polos-corpo"></tbody>
+                    <tfoot id="pj-polos-rodape"></tfoot>
+                  </table>
+                </div>
+                <p class="pj-polos-aviso" id="pj-polos-aviso"></p>
+              </article>
+
               <article class="pj-painel pj-wide">
                 <div class="pj-painel-topo">
                   <h3>Metas sugeridas mês a mês <span class="ajuda" tabindex="0" role="note" aria-label="A meta parte sempre do resultado do último mês fechado antes do período (para janeiro, o de dezembro). O % embaixo de cada valor é o crescimento sobre o mês anterior. Projeção do portal: a base cresce no ritmo médio dos últimos 6 meses." data-ajuda="A meta parte sempre do resultado do último mês fechado antes do período (para janeiro, o de dezembro). O % embaixo de cada valor é o crescimento sobre o mês anterior. Projeção do portal: a base cresce no ritmo médio dos últimos 6 meses.">?</span></h3>
                   <button type="button" id="pj-salvar">Salvar</button>
                 </div>
                 <p class="pj-base" id="pj-base">—</p>
-                <p class="pj-total-aviso" id="pj-total-aviso" hidden>Este é o <strong>total da subsede</strong>: a soma da matriz e de todos os polos. Para preencher, escolha a matriz ou um polo em "Matriz / polo".</p>
+                <p class="pj-total-aviso" id="pj-total-aviso" hidden>Este é o <strong>total da subsede</strong> (matriz + polos), calculado sozinho. Para mudar, preencha a tabela "matriz e polos" logo acima.</p>
 
                 <div class="pj-preencher" id="pj-preencher">
                   <strong>Preencher rápido</strong>
