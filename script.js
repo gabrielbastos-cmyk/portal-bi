@@ -8797,11 +8797,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       // Matriz + polos da subsede (no indicador escolhido; Estágio não tem polos).
       function locaisDe(un, ind = indicador) {
         const fonte = info(ind).fonte, set = new Set([un]);
-        historico.forEach(r => { if (r.fonte === fonte && r.unidade.startsWith(un + SEP)) set.add(r.unidade); });
+        historico.forEach(r => { if (r.fonte === fonte && r.unidade.startsWith(un + SEP) && !poloEhSede(r.unidade)) set.add(r.unidade); });
         metas.forEach(x => { if (x.indicador === ind && String(x.unidade).startsWith(un + SEP)) set.add(x.unidade); });
         const polos = [...set].filter(k => k !== un).sort((a, b) => a.localeCompare(b, "pt-BR"));
         return [un, ...polos];
       }
+      // O BI repete a sede dentro dos polos (ex.: "Curitiba › Curitiba"): ela já é a matriz.
+      const poloEhSede = k => { const [sub, polo] = String(k).split(SEP); return !!polo && normalize(polo) === normalize(sub); };
       const chavesDe = (k, ind = indicador) => ehTotal(k) ? locaisDe(subsedeDe(k), ind) : [k];
       const info = (ind = indicador) => INDICADORES[ind];
       const arred = (v, ind = indicador) => v == null ? null : info(ind).dinheiro ? Math.round(v / 100) * 100 : Math.round(v);
@@ -9197,7 +9199,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           ]);
           const erro = h.error || m.error || o.error;
           if (erro) throw erro;
-          historico = (h.data || []).map(r => {
+          historico = (h.data || []).filter(r => !poloEhSede(r.unidade)).map(r => {
             const [sub, polo] = String(r.unidade || "").split(SEP);
             const un = unidadeProjecao(sub) || sub;
             return { ...r, unidade: polo ? `${un}${SEP}${polo}` : un };
