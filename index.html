@@ -1790,17 +1790,21 @@
               <section class="admin-card admin-card-wide" id="pj-papeis-card">
                 <h3>
                   <span class="admin-card-icon">↗</span>
-                  Projeção de meta — superintendência e Sr. Francisco
+                  Projeção de meta — coordenadores, superintendência e Sr. Francisco
                 </h3>
-                <p class="muted">Os coordenadores (supervisores) já sugerem a meta das unidades deles. Aqui você indica quem é da superintendência (sugere para todas as unidades) e quem é o Sr. Francisco (define a meta final).</p>
+                <p class="muted">Aqui você libera quem participa da Projeção de meta. <strong>Coordenador:</strong> vê só as unidades marcadas, preenche só a coluna dele e apenas visualiza as sugestões da superintendência e do Sr. Francisco. <strong>Superintendência:</strong> sugere para todas as unidades. <strong>Sr. Francisco:</strong> vê tudo e define a meta final.</p>
                 <div class="ca-form pj-papeis-form">
                   <label>Login<select id="pj-papel-usuario"><option value="">Escolha o login</option></select></label>
-                  <label>Papel<select id="pj-papel-tipo"><option value="superintendencia">Superintendência</option><option value="francisco">Sr. Francisco (meta final)</option></select></label>
+                  <label>Papel<select id="pj-papel-tipo"><option value="coordenador">Coordenador (sugere para as unidades dele)</option><option value="superintendencia">Superintendência</option><option value="francisco">Sr. Francisco (meta final)</option></select></label>
                   <button type="button" id="pj-papel-salvar">Salvar</button>
+                </div>
+                <div class="pj-papel-unidades" id="pj-papel-unidades-wrap">
+                  <span>Unidades do coordenador:</span>
+                  <div id="pj-papel-unidades" class="pj-papel-unidades-lista"></div>
                 </div>
                 <p id="pj-papel-mensagem" role="status" aria-live="polite"></p>
                 <div class="relatorio-tabela-scroll">
-                  <table class="relatorio-tabela"><thead><tr><th>Login</th><th>Papel</th><th></th></tr></thead><tbody id="pj-papeis-lista"><tr><td colspan="3">Carregando…</td></tr></tbody></table>
+                  <table class="relatorio-tabela"><thead><tr><th>Login</th><th>Papel</th><th>Unidades</th><th></th></tr></thead><tbody id="pj-papeis-lista"><tr><td colspan="4">Carregando…</td></tr></tbody></table>
                 </div>
               </section>
 
