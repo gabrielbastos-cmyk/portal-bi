@@ -1239,6 +1239,209 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       abrirAbaAdmin(inicial);
     }
 
+    window.abrirAbaAdmin = abrirAbaAdmin;
+
+    // ============================================================
+    // TUTORIAL GUIADO ("Como usar") — um passo a passo para cada aba.
+    // Cada passo destaca uma parte da tela. Passos de partes que a pessoa
+    // não vê (por perfil ou permissão) são pulados sozinhos.
+    // ============================================================
+    const TUTORIAIS = {
+      inicio: { titulo: "Como usar o portal", passos: [
+        { alvo: ".sidebar, .sidebar-nav, nav.sidebar", titulo: "Menu", texto: "Cada item do menu abre uma área do portal. Você só vê as áreas que foram liberadas para o seu login." },
+        { alvo: "#busca-geral", titulo: "Busca geral", texto: "Digite o nome de uma empresa, CNPJ, jovem ou consultor e clique no resultado para ir direto à tela certa." },
+        { alvo: "#inicio-cards", bloco: ".inicio-resumo", titulo: "Resumo do dia", texto: "Os números principais das áreas que você acessa. Clique num cartão ou num alerta para abrir a área." },
+        { alvo: "[data-atualizado]", titulo: "Dados atualizados em", texto: "Mostra quando os dados foram atualizados pela última vez. Se parecer antigo, use o botão Atualizar da área." },
+        { alvo: ".ajuda", titulo: "Ícone de ajuda", texto: "Passe o mouse (ou toque) no “?” para ver uma explicação rápida daquele número ou campo." },
+        { alvo: "#trocar-senha-btn", titulo: "Trocar senha", texto: "Troque sua senha quando quiser. Por segurança, o portal sai sozinho depois de 30 minutos parado." }
+      ] },
+      "meus-resultados-section": { titulo: "Meus resultados", passos: [
+        { alvo: "#mr-ver-como-wrap", titulo: "Ver como (administrador)", texto: "O administrador escolhe um consultor para ver a tela como ele vê e anotar reuniões e ligações no lugar dele." },
+        { alvo: "#mr-mes", bloco: ".mr-filtros, .section-heading + div", titulo: "Mês e unidade", texto: "Escolha o mês e a unidade (ou todas). Os números da tela mudam juntos." },
+        { alvo: "#mr-cards", titulo: "Seus números", texto: "Jovens ativos, faturamento e a sua participação no total da unidade (quanto do resultado da unidade é seu)." },
+        { alvo: "#mr-grafico", bloco: "article", titulo: "Evolução", texto: "Como seus números andaram mês a mês." },
+        { alvo: "#mr-subs-corpo", bloco: "article", titulo: "Substituições e vagas", texto: "Substituições e vagas das suas empresas, com a situação de cada uma." },
+        { alvo: "#mr-reu-form", bloco: "#mr-reunioes-painel", titulo: "Anotar reunião", texto: "Coloque data, hora, empresa, contato e o andamento (agendada, realizada, proposta enviada…) e clique em Salvar. Para mudar depois, clique em Editar na lista." },
+        { alvo: "#mr-ativ-form", bloco: "#mr-atividades-painel", titulo: "Ligações da semana", texto: "Escolha a semana e informe quantas ligações fez. As reuniões da semana entram sozinhas, contadas das reuniões anotadas." },
+        { alvo: "#mr-pdf", titulo: "PDF", texto: "Baixa um PDF com seus números, reuniões, ligações, substituições e vagas — pronto para enviar." }
+      ] },
+      "projecao-section": { titulo: "Projeção de meta", passos: [
+        { alvo: "#pj-ciclo", titulo: "Quadrimestre", texto: "Escolha o período: 1º (jan–abr), 2º (mai–ago) ou 3º (set–dez). O portal abre no próximo quadrimestre." },
+        { alvo: "#pj-unidade", titulo: "Unidade", texto: "Escolha a subsede. O coordenador vê só as unidades dele." },
+        { alvo: "[data-pj-indicador]", bloco: ".pj-indicadores, [role=tablist]", titulo: "Indicador", texto: "Troque entre Aprendiz (jovens e faturamento) e Estágio (jovens e faturamento). Cada um tem a sua meta." },
+        { alvo: "#pj-grafico", bloco: "article", titulo: "Gráfico", texto: "Linha cheia: o que foi realizado. À direita: a projeção do portal e as metas sugeridas por cada um." },
+        { alvo: "#pj-polos", titulo: "Matriz e polos (Aprendiz)", texto: "Nas subsedes com polos, preencha a meta da matriz e de cada polo. A linha TOTAL soma tudo sozinha e vira a meta da subsede." },
+        { alvo: "#pj-preencher", titulo: "Preencher rápido", texto: "Preencha os 4 meses de uma vez: crescer um % ao mês, uma quantidade ao mês, chegar num valor ou copiar a projeção do portal. Embaixo aparece a conversão (% ↔ jovens)." },
+        { alvo: "#pj-corpo", bloco: "table", titulo: "Metas mês a mês", texto: "Você só digita na sua coluna; as outras aparecem só para ver. O % embaixo de cada valor é o crescimento sobre o mês anterior." },
+        { alvo: "#pj-salvar", titulo: "Salvar", texto: "Clique em Salvar depois de preencher. Se sair sem salvar, o portal avisa." },
+        { alvo: "#pj-obs-coordenador", bloco: "article", titulo: "Por que essa meta?", texto: "Cada um explica a sua sugestão. O Sr. Francisco usa essas justificativas para definir a meta final." },
+        { alvo: "#pj-geral-corpo", bloco: "article", titulo: "Visão geral", texto: "Todas as unidades, com a situação de cada uma (falta coordenador, aguardando Sr. Francisco, definida). Clique numa linha para abrir." },
+        { alvo: "#pj-exportar", titulo: "Excel", texto: "Baixa todas as metas e justificativas em Excel." }
+      ] },
+      dashboards: { titulo: "Meus dashboards", passos: [
+        { alvo: "#dashboard-search", titulo: "Buscar", texto: "Digite parte do nome do dashboard." },
+        { alvo: "#category-filter", titulo: "Categoria", texto: "Filtre por tema: metas, operação, localidades…" },
+        { alvo: "#dashboard-grid", titulo: "Dashboards", texto: "Clique num cartão para abrir o dashboard. Você só vê os que foram liberados para você." }
+      ] },
+      "vagas-aprendiz-section": { titulo: "Controle de Vagas Aprendiz", passos: [
+        { alvo: "#vagas-busca", bloco: ".filters, .filtros, .vagas-filtros", titulo: "Filtros", texto: "Busque e filtre por subsede, status, curso, empresa, solicitante e período. “Limpar” volta tudo." },
+        { alvo: "#vagas-totalVagas", bloco: ".kpi-grid, .vagas-kpis, section > div", titulo: "Totais", texto: "Total de vagas, abertas, em andamento e unidades — sempre conforme os filtros." },
+        { alvo: "#vagas-graficoStatus", bloco: "article", titulo: "Gráficos", texto: "Situação das vagas, por subsede, por mês, há quanto tempo estão abertas e os cursos com mais vagas." },
+        { alvo: "#vagas-corpoTabela", bloco: "table", titulo: "Lista de vagas", texto: "Todas as vagas filtradas, uma por linha." },
+        { alvo: "#vagas-btnExportar", titulo: "Excel", texto: "Baixa a lista filtrada em Excel." }
+      ] },
+      "carteira-consultores-section": { titulo: "Carteira dos Consultores", passos: [
+        { alvo: "#cc-filtro-periodo", bloco: ".cc-filtros, .filters, .filtros", titulo: "Filtros", texto: "Período, consultor, subsede, cidade, status e empresa. O portal lembra os filtros da última vez." },
+        { alvo: "#cc-kpi-total", bloco: ".cc-kpis, .kpi-grid", titulo: "Indicadores", texto: "Jovens, ativos, empresas, faturamento, ticket médio e crescimento no período escolhido." },
+        { alvo: "#cc-metas-corpo", bloco: "article, .cc-metas-painel", titulo: "Metas", texto: "Quanto cada regional já atingiu da meta de jovens e de faturamento. O botão Excel baixa a tabela." },
+        { alvo: "#cc-ranking-corpo", bloco: "article", titulo: "Ranking", texto: "Posição de cada consultor pela participação no total da subsede (jovens ou faturamento)." },
+        { alvo: "#cc-atividades-corpo", bloco: "article", titulo: "Reuniões e ligações", texto: "O que cada consultor anotou de reuniões e ligações por semana." },
+        { alvo: "#cc-grafico-meta-mensal", bloco: "article", titulo: "Evolução da meta", texto: "Realizado x meta mês a mês." },
+        { alvo: "#cc-tabela-corpo", bloco: "table", titulo: "Contratos", texto: "Lista completa dos contratos filtrados. Use a busca e o botão Excel." }
+      ] },
+      "substituicoes-section": { titulo: "BI de Substituições", passos: [
+        { alvo: "#sub-filtro-subsede", bloco: ".filters, .filtros, .sub-filtros", titulo: "Filtros", texto: "Subsede, angariador, ano, período de fechamento e situação." },
+        { alvo: "#sub-total", bloco: ".kpi-grid, .sub-kpis", titulo: "Totais", texto: "Total, realizadas, pendentes e atrasadas." },
+        { alvo: "#sub-grafico-mensal", bloco: "article", titulo: "Gráficos", texto: "Por mês, por subsede, por motivo e por situação." },
+        { alvo: "#sub-tabela-corpo", bloco: "table", titulo: "Lista", texto: "Cada substituição com a situação. O botão Excel baixa a lista filtrada." }
+      ] },
+      "ead-section": { titulo: "Análise Geográfica EaD", passos: [
+        { alvo: "#ead-filtro-municipio", bloco: ".ead-filtros, .filters, .filtros", titulo: "Filtros", texto: "Escolha a fonte, o município, a UF, o curso, a distância e o potencial que quer analisar." },
+        { alvo: "#ead-total", bloco: ".kpi-grid, .ead-kpis", titulo: "Resumo", texto: "Quantos municípios, quantos estão até 70 km, acima de 70 km e com potencial alto." },
+        { alvo: "#ead-tabela-corpo", bloco: "table", titulo: "Municípios", texto: "Cada município com a unidade mais próxima e a distância. Use “Consultar” para ver os cursos aprovados e se o curso está no CNPJ da sede ou no CNPJ próprio da unidade." },
+        { alvo: ".ead-aviso", titulo: "Atenção", texto: "A distância e o potencial são um apoio: não significam aprovação automática para atendimento EaD." }
+      ] },
+      "contatos-section": { titulo: "Contatos GERAR", passos: [
+        { alvo: "#ct-organograma", titulo: "Organograma", texto: "As pessoas da GERAR separadas por área. Quem coordena a área aparece em cima." },
+        { alvo: ".ct-pessoa", titulo: "Ver contato", texto: "Clique na pessoa para ver telefone e e-mail e falar por WhatsApp, ligar ou mandar e-mail com um clique." }
+      ] },
+      "metas-aprendiz-section": { titulo: "Metas do Aprendiz", passos: [
+        { alvo: "#metas-tipo", bloco: ".filters, .filtros, .metas-filtros", titulo: "Filtros", texto: "Escolha Matriz ou Polos, o mês, a subsede e a unidade." },
+        { alvo: "#metas-faturado", bloco: ".kpi-grid, .metas-kpis", titulo: "Meta x realizado", texto: "Faturamento e jovens com a barra de quanto da meta já foi atingido, empresas e ticket médio." },
+        { alvo: "#metas-grafico-faturamento", bloco: "article", titulo: "Gráficos", texto: "Evolução do faturamento e dos jovens em relação à meta." },
+        { alvo: "#metas-ranking-faturamento", bloco: "article", titulo: "Ranking", texto: "Comparação entre as unidades. O botão Excel baixa os dados." }
+      ] },
+      "metas-estagio-section": { titulo: "Metas Estágio", passos: [
+        { alvo: "#estagio-mes", bloco: ".filters, .filtros", titulo: "Filtros", texto: "Escolha o mês e a unidade." },
+        { alvo: "#estagio-faturado", bloco: ".kpi-grid", titulo: "Meta x realizado", texto: "Faturamento e estagiários em relação à meta." },
+        { alvo: "#estagio-grafico-faturamento", bloco: "article", titulo: "Gráficos", texto: "Evolução de faturamento, estagiários e ticket médio." },
+        { alvo: "#estagio-tabela-corpo", bloco: "table", titulo: "Tabela", texto: "Resultado de cada unidade. O botão Excel baixa a tabela." }
+      ] },
+      "admin-section": { titulo: "Administração", passos: [
+        { alvo: "#admin-abas", titulo: "Abas", texto: "A Administração é dividida em abas. Vamos passar por cada uma." },
+        { acao: () => window.abrirAbaAdmin?.("usuarios"), alvo: "#usuario-novo-card", titulo: "Cadastrar usuário", texto: "Crie o login com e-mail, senha inicial e perfil: Usuário comum, Supervisor (coordenadores e parceiros) ou Administrador." },
+        { acao: () => window.abrirAbaAdmin?.("usuarios"), alvo: "#permissoes-card", titulo: "Permissões", texto: "Escolha o login e marque os dashboards, os módulos e as subsedes que ele pode ver. Parceiro: marque “Análise Geográfica EaD” e “Contatos GERAR”. Depois clique em Salvar permissões." },
+        { acao: () => window.abrirAbaAdmin?.("consultores"), alvo: "#consultores-acesso-card", titulo: "Acesso dos consultores", texto: "Ligue o login do consultor ao nome dele na Carteira. Ele passa a ver só os números dele em “Meus resultados”. “Ver como” mostra a tela dele." },
+        { acao: () => window.abrirAbaAdmin?.("consultores"), alvo: "#pj-papeis-card", titulo: "Quem participa da Projeção", texto: "Cadastre coordenadores (com as unidades deles), a superintendência e o Sr. Francisco." },
+        { acao: () => window.abrirAbaAdmin?.("contatos"), alvo: "#equipe-card", titulo: "Contatos GERAR", texto: "Adicione, edite ou tire pessoas do organograma, com foto. Aparece na hora para os parceiros." },
+        { acao: () => window.abrirAbaAdmin?.("relatorios"), alvo: "#relatorio-card", titulo: "Relatórios", texto: "Baixe o PDF semanal de uma subsede (ou de todas) ou o PDF de um consultor." },
+        { acao: () => window.abrirAbaAdmin?.("dashboards"), alvo: "#admin-dashboard-list", bloco: ".admin-card", titulo: "Dashboards", texto: "Veja e cadastre os dashboards do portal. Para atualizar um, use o mesmo identificador." }
+      ] }
+    };
+
+    const tour = { passos: [], i: 0, ativo: false, titulo: "" };
+    function elementoDoPasso(p) {
+      if (p.acao) { try { p.acao(); } catch (_) { /* segue */ } }
+      const el = document.querySelector(p.alvo);
+      if (!el) return null;
+      const alvo = (p.bloco && el.closest(p.bloco)) || el;
+      const r = alvo.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && !alvo.closest("[hidden]") ? alvo : null;
+    }
+    function montarTourDom() {
+      if ($("tour-camada")) return;
+      document.body.insertAdjacentHTML("beforeend", `
+        <div class="tour-camada" id="tour-camada" hidden>
+          <div class="tour-foco" id="tour-foco"></div>
+          <div class="tour-caixa" id="tour-caixa" role="dialog" aria-live="polite">
+            <small id="tour-contador"></small>
+            <h4 id="tour-titulo"></h4>
+            <p id="tour-texto"></p>
+            <div class="tour-botoes">
+              <button type="button" class="tour-sair" id="tour-sair">Sair</button>
+              <span></span>
+              <button type="button" class="tour-voltar" id="tour-voltar">Voltar</button>
+              <button type="button" class="tour-proximo" id="tour-proximo">Próximo</button>
+            </div>
+          </div>
+        </div>`);
+      $("tour-sair").addEventListener("click", fecharTour);
+      $("tour-voltar").addEventListener("click", () => irPasso(tour.i - 1, -1));
+      $("tour-proximo").addEventListener("click", () => tour.i >= tour.passos.length - 1 ? fecharTour() : irPasso(tour.i + 1, 1));
+      $("tour-camada").addEventListener("click", e => { if (e.target.id === "tour-camada") fecharTour(); });
+      document.addEventListener("keydown", e => {
+        if (!tour.ativo) return;
+        if (e.key === "Escape") fecharTour();
+        if (e.key === "ArrowRight") $("tour-proximo").click();
+        if (e.key === "ArrowLeft" && tour.i > 0) $("tour-voltar").click();
+      });
+      const reposicionar = () => { if (tour.ativo) posicionarTour(); };
+      window.addEventListener("resize", reposicionar);
+      window.addEventListener("scroll", reposicionar, true);
+    }
+    function posicionarTour() {
+      const p = tour.passos[tour.i], el = p && elementoDoPasso({ ...p, acao: null });
+      if (!el) return;
+      const r = el.getBoundingClientRect(), m = 6, foco = $("tour-foco"), caixa = $("tour-caixa");
+      Object.assign(foco.style, { top: `${r.top - m}px`, left: `${r.left - m}px`, width: `${r.width + m * 2}px`, height: `${r.height + m * 2}px` });
+      const cw = Math.min(360, window.innerWidth - 24), ch = caixa.offsetHeight || 180;
+      let top = r.bottom + 14;
+      if (top + ch > window.innerHeight - 12) top = r.top - ch - 14;
+      if (top < 12) top = Math.max(12, Math.min(window.innerHeight - ch - 12, r.top + 12));
+      let left = Math.min(Math.max(12, r.left), window.innerWidth - cw - 12);
+      Object.assign(caixa.style, { top: `${top}px`, left: `${left}px`, width: `${cw}px` });
+    }
+    function irPasso(n, direcao = 1) {
+      // Pula passos de partes que esta pessoa não vê.
+      while (n >= 0 && n < tour.passos.length && !elementoDoPasso(tour.passos[n])) n += direcao;
+      if (n < 0 || n >= tour.passos.length) { if (direcao > 0) fecharTour(); return; }
+      tour.i = n;
+      const p = tour.passos[n], el = elementoDoPasso(p);
+      $("tour-contador").textContent = `${tour.titulo} · passo ${n + 1} de ${tour.passos.length}`;
+      $("tour-titulo").textContent = p.titulo;
+      $("tour-texto").textContent = p.texto;
+      $("tour-voltar").disabled = n === 0;
+      $("tour-proximo").textContent = n >= tour.passos.length - 1 ? "Concluir" : "Próximo";
+      const r = el.getBoundingClientRect();
+      if (r.top < 80 || r.bottom > window.innerHeight - 40) el.scrollIntoView({ behavior: "instant", block: r.height > window.innerHeight * 0.6 ? "start" : "center" });
+      requestAnimationFrame(() => requestAnimationFrame(posicionarTour));
+    }
+    function abrirTour(chave) {
+      const t = TUTORIAIS[chave];
+      if (!t) return;
+      montarTourDom();
+      // Só os passos que esta pessoa vê, para o contador ficar certo.
+      tour.passos = t.passos.filter(p => elementoDoPasso(p));
+      if (chave === "admin-section") window.abrirAbaAdmin?.("usuarios");
+      tour.titulo = t.titulo;
+      if (!tour.passos.length) return;
+      tour.ativo = true;
+      $("tour-camada").hidden = false;
+      document.body.classList.add("tour-aberto");
+      irPasso(0, 1);
+    }
+    function fecharTour() {
+      tour.ativo = false;
+      if ($("tour-camada")) $("tour-camada").hidden = true;
+      document.body.classList.remove("tour-aberto");
+    }
+    window.abrirTour = abrirTour;
+
+    function colocarBotoesComoUsar() {
+      Object.keys(TUTORIAIS).forEach(chave => {
+        const sec = chave === "inicio" ? document.querySelector(".welcome-copy") : $(chave);
+        if (!sec || sec.querySelector(".como-usar")) return;
+        const lugar = chave === "inicio" ? sec : sec.querySelector(".section-heading > div") || sec.querySelector(".section-heading") || sec;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "como-usar";
+        b.innerHTML = `<span aria-hidden="true">▶</span> ${chave === "inicio" ? "Como usar o portal" : "Como usar esta tela"}`;
+        b.addEventListener("click", () => abrirTour(chave));
+        lugar.appendChild(b);
+      });
+    }
+    colocarBotoesComoUsar();
+
     async function carregarAdministracao() {
       configurarEquipeAdmin();
       carregarEquipeAdmin().then(() => { if (!$("eq-id").value) limparEquipeForm(); });
