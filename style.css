@@ -3328,7 +3328,9 @@
 .pj-polos-aviso:empty { display: none; }
 
 /* ===== Contatos da equipe (organograma) ===== */
-.ct-organograma { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 18px; align-items: start; }
+.ct-organograma { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; align-items: start; }
+.ct-area.ct-area-larga { grid-column: span 2; }
+@media (max-width: 700px) { .ct-area.ct-area-larga { grid-column: auto; } }
 .ct-area { background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 18px 16px 20px; }
 .ct-area header { text-align: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 3px solid #b0247a; }
 .ct-area h3 { margin: 0; color: var(--navy); font-size: 17px; }
@@ -3368,5 +3370,34 @@
 .ct-botao:hover { border-color: var(--navy); }
 .ct-whats { background: #1fa855; border-color: #1fa855; color: #fff; }
 .ct-whats:hover { background: #178a45; }
-@media (max-width: 1000px) { .ct-organograma { grid-template-columns: 1fr; } }
 @media (max-width: 480px) { .ct-pessoa { width: calc(50% - 7px); } .ct-lider { width: 100%; } }
+
+/* ===== Administração: equipe do organograma ===== */
+#equipe-card .eq-form { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; align-items: end; }
+#equipe-card .eq-form > label { margin: 0; font-size: 11px; }
+#equipe-card .eq-form input:not([type="checkbox"]) { margin-top: 4px; width: 100%; }
+#equipe-card .eq-form small { font-weight: 400; color: #7b899c; }
+.eq-checks { display: grid; gap: 4px; font-size: 12px; }
+.eq-checks label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; }
+.eq-foto-campo { display: flex; align-items: center; gap: 8px; grid-column: span 2; }
+.eq-foto-previa, .eq-mini { position: relative; display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 50%;
+  border: 3px solid #b0247a; background: #f3e1ec; overflow: hidden; flex: none; }
+.eq-foto-previa:empty::before { content: "sem foto"; font-size: 9px; color: #b0247a; font-weight: 700; }
+.eq-mini { width: 40px; height: 40px; border-width: 2px; }
+.eq-mini::before { content: attr(data-iniciais); font-size: 13px; font-weight: 800; color: #b0247a; }
+.eq-foto-previa img, .eq-mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.eq-foto-botao { display: inline-flex; align-items: center; padding: 9px 12px; border: 1px dashed #b0247a; border-radius: 9px; color: #b0247a; font-size: 12px; font-weight: 700; cursor: pointer; margin: 0; }
+.eq-botoes { display: flex; gap: 8px; grid-column: span 2; justify-content: flex-end; }
+.eq-tag { display: inline-block; padding: 1px 7px; border-radius: 99px; background: #fbe7f2; color: #b0247a; font-size: 10px; font-weight: 700; }
+#eq-lista tr.eq-inativo td { opacity: .55; }
+#eq-lista .eq-acoes { white-space: nowrap; text-align: right; }
+.eq-remover { color: #b42318 !important; }
+#eq-mensagem[data-tipo="error"] { color: #b42318; }
+#eq-mensagem[data-tipo="success"] { color: #157347; }
+@media (max-width: 1000px) { #equipe-card .eq-form { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) { #equipe-card .eq-form { grid-template-columns: 1fr; } .eq-foto-campo, .eq-botoes { grid-column: auto; } }
+#equipe-card .eq-checks { grid-column: span 2; display: flex; flex-wrap: wrap; gap: 8px 18px; align-self: center; }
+#equipe-card .eq-checks input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; flex: none; box-shadow: none; accent-color: #b0247a; }
+#equipe-card .eq-checks label { white-space: nowrap; }
+#eq-lista td { vertical-align: middle; text-align: left; }
+#equipe-card .eq-botoes { grid-column: 1 / -1; justify-content: flex-start; }
