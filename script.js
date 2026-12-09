@@ -1210,6 +1210,35 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       });
     }
 
+    // Abas da Administração (lembra a última aberta).
+    const ADMIN_ABAS_AJUDA = {
+      usuarios: "Crie logins e escolha o que cada um pode ver: dashboards, módulos e subsedes.",
+      consultores: "Ligue os consultores aos nomes da Carteira e defina quem participa da Projeção de meta.",
+      contatos: "Pessoas que aparecem na aba Contatos GERAR (a que os parceiros veem).",
+      relatorios: "Baixe o relatório semanal em PDF, geral ou de um consultor.",
+      dashboards: "Dashboards cadastrados no portal e o formulário para incluir ou atualizar."
+    };
+    function abrirAbaAdmin(aba) {
+      if (!ADMIN_ABAS_AJUDA[aba]) aba = "usuarios";
+      document.querySelectorAll("#admin-abas [data-admin-aba]").forEach(b => {
+        const ativa = b.dataset.adminAba === aba;
+        b.classList.toggle("ativo", ativa);
+        b.setAttribute("aria-selected", ativa ? "true" : "false");
+      });
+      document.querySelectorAll("#admin-section .admin-card[data-aba]").forEach(c => { c.hidden = c.dataset.aba !== aba; });
+      if ($("admin-aba-ajuda")) $("admin-aba-ajuda").textContent = ADMIN_ABAS_AJUDA[aba];
+      try { localStorage.setItem("portal-admin-aba", aba); } catch (_) { /* sem armazenamento */ }
+    }
+    if ($("admin-abas")) {
+      $("admin-abas").addEventListener("click", e => {
+        const b = e.target.closest("[data-admin-aba]");
+        if (b) abrirAbaAdmin(b.dataset.adminAba);
+      });
+      let inicial = "usuarios";
+      try { inicial = localStorage.getItem("portal-admin-aba") || inicial; } catch (_) { /* sem armazenamento */ }
+      abrirAbaAdmin(inicial);
+    }
+
     async function carregarAdministracao() {
       configurarEquipeAdmin();
       carregarEquipeAdmin().then(() => { if (!$("eq-id").value) limparEquipeForm(); });
@@ -1287,8 +1316,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         deleteButton.id = "delete-user-btn";
         deleteButton.className = "secondary-button";
         deleteButton.textContent = "Excluir login selecionado";
-        deleteButton.style.marginTop = "10px";
-        $("permission-user").insertAdjacentElement("afterend", deleteButton);
+        deleteButton.classList.add("perm-excluir");
+        const topo = $("permission-user").closest(".perm-topo");
+        if (topo) topo.appendChild(deleteButton); else $("permission-user").insertAdjacentElement("afterend", deleteButton);
 
         deleteButton.addEventListener("click", async () => {
           const targetId = $("permission-user").value;
