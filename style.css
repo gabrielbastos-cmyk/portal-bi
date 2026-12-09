@@ -3471,3 +3471,53 @@
 .tour-voltar:disabled { opacity: .4; cursor: default; }
 .tour-proximo { background: var(--navy); border: 1px solid var(--navy); color: #fff; }
 body.tour-aberto { overflow: auto; }
+
+/* ===== Distância por rodovia ===== */
+.ead-rodovia-admin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; padding: 12px 14px;
+  border: 1px dashed #9fb6d3; border-radius: 12px; background: #f4f8fd; font-size: 13px; }
+.ead-rodovia-admin[hidden] { display: none; }
+.ead-rodovia-admin strong { display: block; color: var(--navy); }
+.ead-rodovia-admin span { color: #5b6b80; }
+.ead-rodovia-botoes { display: flex; gap: 8px; }
+.ead-rodovia-botoes button { width: auto; margin: 0; padding: 8px 14px; font-size: 12.5px; }
+.ead-rota-link { display: inline-flex; margin-left: 8px; padding: 4px 10px; border: 1px solid #b9d3ee; border-radius: 99px; background: #fff; color: #174a7e; font-weight: 700; text-decoration: none; }
+.ead-rota-link:hover { background: #eaf4ff; }
+button.ead-rota-link { cursor: pointer; font: inherit; font-size: 12px; width: auto; min-height: 0; box-shadow: none; }
+.ead-rota-google { margin-left: 8px; font-size: 12px; color: #60758b; }
+.leaflet-tooltip.ead-rota-rotulo { background: #fff; border: 1px solid #c9d6e8; border-radius: 6px; color: #174a7e; font-weight: 700; font-size: 12px; box-shadow: 0 2px 6px rgba(23,54,93,.15); }
+
+/* ===== Parceiro: jovens do grupo ===== */
+.pc-filtros { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 6px 0 12px; }
+.pc-filtros label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: #5b6b80; margin: 0; min-width: 220px; }
+.pc-filtros label[hidden] { display: none; }
+.pc-filtros select { padding: 9px 10px; border: 1px solid var(--border); border-radius: 9px; font: inherit; color: var(--navy); background: #fff; }
+.pc-filtros button { width: auto; margin: 0 0 0 auto; }
+.pc-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.pc-kpi { padding: 14px 16px; background: #fff; border: 1px solid var(--border); border-radius: 14px; }
+.pc-kpi span { display: block; font-size: 12px; font-weight: 700; color: #6b7a8f; }
+.pc-kpi strong { display: block; font-size: 28px; color: var(--navy); margin: 4px 0 2px; }
+.pc-kpi small { color: #6b7a8f; font-size: 12px; }
+.pc-kpi.sobe small { color: #157347; font-weight: 700; } .pc-kpi.cai small { color: #b42318; font-weight: 700; }
+.pc-graficos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+.pc-painel { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; }
+.pc-graficos .pc-painel { margin-bottom: 0; }
+.pc-painel h3 { margin: 0 0 10px; font-size: 15px; color: var(--navy); }
+.pc-painel h3 small { font-weight: 600; color: #6b7a8f; }
+.pc-painel-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.pc-painel-topo input { max-width: 300px; margin: 0 0 10px; }
+.pc-grafico { position: relative; height: 260px; }
+.pc-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pc-tabela th, .pc-tabela td { padding: 8px 10px; border-top: 1px solid var(--border); text-align: left; }
+.pc-tabela thead th { background: #f4f7fb; color: #5b6b80; font-size: 11px; border-top: 0; }
+.pc-tabela td:nth-child(n+4) { text-align: right; } .pc-tabela th:nth-child(n+4) { text-align: right; }
+#pc-jovens-corpo td:nth-child(n+4) { text-align: left; }
+.pc-sobe { color: #157347; font-weight: 700; } .pc-cai { color: #b42318; font-weight: 700; }
+#pa-mensagem[data-tipo="error"], #pc-mensagem[data-tipo="error"] { color: #b42318; }
+#pa-mensagem[data-tipo="success"] { color: #157347; }
+#parceiros-card .pa-form { display: grid; grid-template-columns: 1.3fr 1fr 1.3fr auto; gap: 10px; align-items: end; }
+#parceiros-card .pa-form label { margin: 0; font-size: 11px; }
+#parceiros-card .pa-form input, #parceiros-card .pa-form select { margin-top: 4px; }
+#parceiros-card .pa-form button { margin: 0; }
+@media (max-width: 900px) { .pc-kpis { grid-template-columns: 1fr 1fr; } .pc-graficos, #parceiros-card .pa-form { grid-template-columns: 1fr; } .pc-filtros button { margin-left: 0; } }
+#parceiro-section table:last-of-type th:nth-child(n+4) { text-align: left; }
+.pc-painel:last-child .pc-tabela th { text-align: left; }
