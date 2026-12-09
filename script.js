@@ -1253,7 +1253,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       parceiroAtual = null; ehParceiro = false;
       if (!currentUser?.id || currentProfile?.role === "admin" || ehConsultor()) return;
       const [p, c] = await Promise.all([
-        sb.from("parceiro_acessos").select("nome, identificadores").eq("user_id", currentUser.id).maybeSingle().then(r => r.data || null, () => null),
+        sb.from("parceiro_acessos").select("*").eq("user_id", currentUser.id).maybeSingle().then(r => r.data || null, () => null),
         sb.from("contatos_acessos").select("user_id").eq("user_id", currentUser.id).maybeSingle().then(r => !!r.data, () => false)
       ]);
       parceiroAtual = p;
@@ -1271,6 +1271,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       aplicarNomesParceiro();
       const admin = currentProfile?.role === "admin";
       const ver = admin || !!parceiroAtual;
+      configurarHomeParceiro();
       if ($("parceiro-section")) $("parceiro-section").hidden = !ver;
       if ($("parceiro-nav-link")) $("parceiro-nav-link").hidden = !ver;
       if (!ver) return;
@@ -1292,6 +1293,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     const pcData = v => { const s = String(v || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split("-").reverse().join("/") : "—"; };
     const pcAtivo = r => r.ativo_no_mes === true || String(r.ativo_no_mes).toLowerCase() === "true";
     const pcCnpj = v => { const d = String(v || "").replace(/\D/g, ""); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : (v || "—"); };
+    const pcMoeda = v => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+    const pcVarPct = (a, b) => !b ? "—" : `${a - b >= 0 ? "+" : ""}${(((a - b) / b) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
     const pcMsg = (t, tipo = "info") => { const m = $("pc-mensagem"); if (m) { m.textContent = t; m.dataset.tipo = tipo; } };
 
     // Mesmo critério do Supabase: o termo vale para todo identificador que o contém (palavra inteira).
@@ -1313,7 +1316,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     async function carregarParceiro() {
       pcMsg("Carregando os jovens do grupo…");
       try {
-        const campos = "id,chave_origem,periodo_referencia,empresa,cnpj,identificador,cidade,aprendiz,data_inicio,data_fim,tipo_contrato,carga_horaria,ativo_no_mes";
+        const campos = "id,chave_origem,periodo_referencia,empresa,cnpj,identificador,cidade,aprendiz,data_inicio,data_fim,tipo_contrato,carga_horaria,ativo_no_mes,contribuicao_mensal";
         const admin = currentProfile?.role === "admin";
         const montar = () => {
           let q = sb.from("bi_carteira_consultores").select(campos).order("id", { ascending: true });
@@ -1324,6 +1327,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         pcMsg(pcDados.length ? "" : admin ? "Nenhuma linha da Carteira tem identificador ainda. Confira se a coluna “identificador” está sendo preenchida." : "Ainda não há jovens do seu grupo na base. Se achar que é um erro, fale com a GERAR.", pcDados.length ? "info" : "error");
         pcPreencherFiltros();
         pcRenderizar();
+        atualizarHomeParceiro();
       } catch (error) {
         pcMsg(/identificador|does not exist|schema cache/i.test(error?.message || "") ? "Falta rodar o parceiros.sql no Supabase." : `Não foi possível carregar: ${friendlyError(error)}`, "error");
       }
@@ -1350,7 +1354,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const ativosPorMes = new Map(meses.map(m => [m, new Set()]));
       linhas.forEach(r => { if (pcAtivo(r)) ativosPorMes.get(pcMes(r.periodo_referencia))?.add(pcChave(r)); });
       const contaMes = campo => { const m = new Map(); contratos.forEach(r => { const x = pcMes(r[campo]); if (x) m.set(x, (m.get(x) || 0) + 1); }); return m; };
-      return { meses, contratos, ativosPorMes, entradas: contaMes("data_inicio"), saidas: contaMes("data_fim") };
+      // Faturamento do mês: soma da contribuição mensal dos contratos do mês (mesma regra da Carteira).
+      const fatPorMes = new Map(meses.map(m => [m, 0])), vistosFat = new Set();
+      linhas.forEach(r => { const m = pcMes(r.periodo_referencia), k = `${m}|${pcChave(r)}`; if (!m || vistosFat.has(k)) return; vistosFat.add(k); fatPorMes.set(m, (fatPorMes.get(m) || 0) + (Number(r.contribuicao_mensal) || 0)); });
+      return { meses, contratos, ativosPorMes, entradas: contaMes("data_inicio"), saidas: contaMes("data_fim"), fatPorMes };
     }
 
     function pcRenderizar() {
@@ -1367,6 +1374,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         kpi("Jovens ativos", ativos.toLocaleString("pt-BR"), varTxt, antes != null && ativos < antes ? "cai" : antes != null && ativos > antes ? "sobe" : "") +
         kpi("Contratações no mês", (c.entradas.get(mes) || 0).toLocaleString("pt-BR"), `início de contrato em ${pcRotuloMes(mes)}`) +
         kpi("Encerramentos no mês", (c.saidas.get(mes) || 0).toLocaleString("pt-BR"), `fim de contrato em ${pcRotuloMes(mes)}`) +
+        kpi("Faturamento no mês", pcMoeda(c.fatPorMes.get(mes) || 0), anterior ? `${pcVarPct(c.fatPorMes.get(mes) || 0, c.fatPorMes.get(anterior) || 0)} vs. ${pcRotuloMes(anterior)}` : "sem mês anterior",
+          anterior && (c.fatPorMes.get(mes) || 0) < (c.fatPorMes.get(anterior) || 0) ? "cai" : anterior && (c.fatPorMes.get(mes) || 0) > (c.fatPorMes.get(anterior) || 0) ? "sobe" : "") +
         kpi("Empresas com jovens", empresasAtivas.toLocaleString("pt-BR"), "com jovem ativo no mês");
       // gráficos
       const ult = c.meses.slice(-12);
@@ -1374,16 +1383,17 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       pcGrafico("pc-grafico-mov", { type: "bar", data: { labels: ult.map(pcRotuloMes), datasets: [
         { label: "Contratações", data: ult.map(m => c.entradas.get(m) || 0), backgroundColor: "#1fa855" },
         { label: "Encerramentos", data: ult.map(m => c.saidas.get(m) || 0), backgroundColor: "#e08a1e" }] } });
+      pcGrafico("pc-grafico-fat", { type: "bar", dinheiro: true, data: { labels: ult.map(pcRotuloMes), datasets: [{ label: "Faturamento", data: ult.map(m => Math.round(c.fatPorMes.get(m) || 0)), backgroundColor: "#2f80c8" }] } });
       // por empresa
       const porEmp = new Map();
       linhas.forEach(r => { const k = String(r.cnpj || "").replace(/\D/g, ""); if (!porEmp.has(k)) porEmp.set(k, { nome: r.empresa, cnpj: k, id: r.identificador, linhas: [] }); porEmp.get(k).linhas.push(r); });
       const emp = [...porEmp.values()].map(e => {
         const x = pcCalcular(e.linhas);
         const a = x.ativosPorMes.get(mes)?.size || 0, b = anterior ? (x.ativosPorMes.get(anterior)?.size || 0) : null;
-        return { ...e, a, v: b == null ? null : a - b, ent: x.entradas.get(mes) || 0, sai: x.saidas.get(mes) || 0 };
+        return { ...e, a, v: b == null ? null : a - b, ent: x.entradas.get(mes) || 0, sai: x.saidas.get(mes) || 0, fat: x.fatPorMes.get(mes) || 0 };
       }).sort((p, q) => q.a - p.a || String(p.nome).localeCompare(String(q.nome), "pt-BR"));
       $("pc-empresas-ref").textContent = `· ${pcRotuloMes(mes)}`;
-      $("pc-empresas-corpo").innerHTML = emp.map(e => `<tr><td>${escaparHTML(e.nome || "—")}</td><td>${escaparHTML(pcCnpj(e.cnpj))}</td><td>${escaparHTML(e.id || "—")}</td><td>${e.a.toLocaleString("pt-BR")}</td><td class="${e.v > 0 ? "pc-sobe" : e.v < 0 ? "pc-cai" : ""}">${e.v == null ? "—" : (e.v > 0 ? "+" : "") + e.v}</td><td>${e.ent}</td><td>${e.sai}</td></tr>`).join("") || '<tr><td colspan="7">Sem dados.</td></tr>';
+      $("pc-empresas-corpo").innerHTML = emp.map(e => `<tr><td>${escaparHTML(e.nome || "—")}</td><td>${escaparHTML(pcCnpj(e.cnpj))}</td><td>${escaparHTML(e.id || "—")}</td><td>${e.a.toLocaleString("pt-BR")}</td><td class="${e.v > 0 ? "pc-sobe" : e.v < 0 ? "pc-cai" : ""}">${e.v == null ? "—" : (e.v > 0 ? "+" : "") + e.v}</td><td>${e.ent}</td><td>${e.sai}</td><td>${pcMoeda(e.fat)}</td></tr>`).join("") || '<tr><td colspan="8">Sem dados.</td></tr>';
       pcRenderizarJovens(linhas, mes);
       pcUltimo = { linhas, mes, emp, c };
     }
@@ -1404,7 +1414,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const canvas = $(id);
       if (!canvas || typeof Chart === "undefined") return;
       pcGraficos[id]?.destroy?.();
-      cfg.options = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: cfg.type === "bar", position: "bottom" }, datalabels: { display: true, anchor: "end", align: "top", color: "#3d4b5e", font: { size: 10, weight: "bold" }, formatter: v => v || "" } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } };
+      const dinheiro = cfg.dinheiro; delete cfg.dinheiro;
+      const curto = v => v >= 1000 ? `R$ ${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : pcMoeda(v);
+      cfg.options = { responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: cfg.type === "bar" && cfg.data.datasets.length > 1, position: "bottom" },
+          tooltip: dinheiro ? { callbacks: { label: ctx => pcMoeda(ctx.parsed.y) } } : {},
+          datalabels: { display: true, anchor: "end", align: "top", color: "#3d4b5e", font: { size: 10, weight: "bold" }, formatter: v => (v ? (dinheiro ? curto(v) : v) : "") } },
+        scales: { y: { beginAtZero: true, ticks: dinheiro ? { callback: v => curto(v) } : { precision: 0 } } } };
       pcGraficos[id] = new Chart(canvas, cfg);
     }
     function pcExportar() {
@@ -1412,10 +1428,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const { linhas, mes, emp, c } = pcUltimo;
       const atuais = pcRenderizarJovens(linhas, mes);
       baixarExcel(`jovens-${normalize($("pc-titulo").textContent).replace(/[^a-z0-9]+/g, "-")}-${mes}.xlsx`, [
-        { nome: "Evolução", titulo: `${$("pc-titulo").textContent} — evolução mês a mês`, colunas: [{ titulo: "Mês" }, { titulo: "Jovens ativos", tipo: "inteiro" }, { titulo: "Contratações", tipo: "inteiro" }, { titulo: "Encerramentos", tipo: "inteiro" }],
-          linhas: c.meses.map(m => [pcRotuloMes(m), c.ativosPorMes.get(m)?.size || 0, c.entradas.get(m) || 0, c.saidas.get(m) || 0]) },
-        { nome: "Por empresa", titulo: `Por empresa — ${pcRotuloMes(mes)}`, colunas: [{ titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Identificador" }, { titulo: "Ativos", tipo: "inteiro" }, { titulo: "Variação no mês", tipo: "inteiro" }, { titulo: "Contratações", tipo: "inteiro" }, { titulo: "Encerramentos", tipo: "inteiro" }],
-          linhas: emp.map(e => [e.nome, pcCnpj(e.cnpj), e.id, e.a, e.v, e.ent, e.sai]) },
+        { nome: "Evolução", titulo: `${$("pc-titulo").textContent} — evolução mês a mês`, colunas: [{ titulo: "Mês" }, { titulo: "Jovens ativos", tipo: "inteiro" }, { titulo: "Contratações", tipo: "inteiro" }, { titulo: "Encerramentos", tipo: "inteiro" }, { titulo: "Faturamento", tipo: "moeda" }],
+          linhas: c.meses.map(m => [pcRotuloMes(m), c.ativosPorMes.get(m)?.size || 0, c.entradas.get(m) || 0, c.saidas.get(m) || 0, c.fatPorMes.get(m) || 0]) },
+        { nome: "Por empresa", titulo: `Por empresa — ${pcRotuloMes(mes)}`, colunas: [{ titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Identificador" }, { titulo: "Ativos", tipo: "inteiro" }, { titulo: "Variação no mês", tipo: "inteiro" }, { titulo: "Contratações", tipo: "inteiro" }, { titulo: "Encerramentos", tipo: "inteiro" }, { titulo: "Faturamento", tipo: "moeda" }],
+          linhas: emp.map(e => [e.nome, pcCnpj(e.cnpj), e.id, e.a, e.v, e.ent, e.sai, e.fat]) },
         { nome: "Jovens em contrato", titulo: `Jovens em contrato — ${pcRotuloMes(mes)}`, colunas: [{ titulo: "Jovem" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Cidade" }, { titulo: "Início" }, { titulo: "Fim do contrato" }, { titulo: "Tipo" }, { titulo: "Carga horária" }],
           linhas: atuais.map(r => [r.aprendiz, r.empresa, pcCnpj(r.cnpj), r.cidade, pcData(r.data_inicio), pcData(r.data_fim), r.tipo_contrato, r.carga_horaria]) }
       ]);
@@ -1430,8 +1446,133 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       $("pc-parceiro").addEventListener("change", () => { $("pc-empresa").value = ""; pcPreencherFiltros(); pcRenderizar(); });
     }
 
+    // ---------- Tela de boas-vindas do parceiro
+    function phAplicarVisual(alvo, dados, nome) {
+      const c1 = dados?.cor_primaria || "#17365d", c2 = dados?.cor_secundaria || "#b0247a";
+      alvo.banner.style.background = `linear-gradient(120deg, ${c1} 0%, ${c1} 55%, ${c2} 130%)`;
+      alvo.banner.style.setProperty("--ph-destaque", c2);
+      alvo.titulo.textContent = nome ? `Bem-vindo, ${nome}!` : "Bem-vindo!";
+      alvo.msg.textContent = dados?.mensagem || "Aqui você acompanha os jovens do seu grupo, consulta as localidades da GERAR e fala com a nossa equipe.";
+      alvo.logo.innerHTML = dados?.logo_url ? `<img src="${escaparHTML(dados.logo_url)}" alt="${escaparHTML(nome || "")}">` : `<span>${escaparHTML((nome || "P").slice(0, 2).toUpperCase())}</span>`;
+    }
+    function configurarHomeParceiro() {
+      const home = $("parceiro-home");
+      if (!home) return;
+      const mostrar = ehParceiro && currentProfile?.role !== "admin";
+      home.hidden = !mostrar;
+      // Para o parceiro, a tela inicial dele substitui a de boas-vindas padrão.
+      document.querySelectorAll(".welcome-banner, .summary-grid").forEach(x => { x.hidden = mostrar; });
+      if (mostrar && $("inicio-resumo")) $("inicio-resumo").hidden = true;
+      if (!mostrar) return;
+      phAplicarVisual({ banner: $("ph-banner"), titulo: $("ph-titulo"), msg: $("ph-mensagem"), logo: $("ph-logo") }, parceiroAtual, parceiroAtual?.nome || "");
+      const comJovens = !!parceiroAtual;
+      $("ph-atalho-jovens").hidden = !comJovens;
+      $("ph-atalho-fat").hidden = !comJovens;
+      $("ph-atalho-local").hidden = $("ead-nav-link")?.hidden ?? false;
+      $("ph-atalho-contatos").hidden = false;
+      $("ph-sugestoes").hidden = !comJovens;
+      if (comJovens && !$("ph-sug-enviar").dataset.pronto) {
+        $("ph-sug-enviar").dataset.pronto = "1";
+        $("ph-sug-enviar").addEventListener("click", enviarSugestao);
+        carregarSugestoesParceiro();
+      }
+    }
+    function atualizarHomeParceiro() {
+      if ($("parceiro-home")?.hidden) return;
+      const c = pcCalcular(pcDados), ult = c.meses.at(-1), ant = c.meses.at(-2);
+      if (!ult) return;
+      const a = c.ativosPorMes.get(ult)?.size || 0, b = ant ? (c.ativosPorMes.get(ant)?.size || 0) : null;
+      $("ph-jovens-num").textContent = a.toLocaleString("pt-BR");
+      $("ph-jovens-sub").textContent = `jovens ativos em ${pcRotuloMes(ult)}${b == null ? "" : ` · ${a - b >= 0 ? "+" : ""}${a - b} no mês`}`;
+      $("ph-fat-num").textContent = pcMoeda(c.fatPorMes.get(ult) || 0);
+      $("ph-fat-sub").textContent = `em ${pcRotuloMes(ult)}`;
+    }
+    const PH_STATUS = { "Recebida": "recebida", "Em análise": "analise", "Em desenvolvimento": "dev", "Concluída": "ok", "Não será feita": "nao" };
+    async function carregarSugestoesParceiro() {
+      const { data, error } = await sb.from("parceiro_sugestoes").select("*").eq("user_id", currentUser.id).order("criado_em", { ascending: false });
+      const lista = $("ph-sug-lista");
+      if (error) { lista.innerHTML = `<li class="muted">${/does not exist|schema cache/i.test(error.message || "") ? "Sugestões ainda não disponíveis." : escaparHTML(friendlyError(error))}</li>`; return; }
+      lista.innerHTML = (data || []).map(x => `<li><div class="ph-sug-topo"><span class="ph-sug-status st-${PH_STATUS[x.status] || "recebida"}">${escaparHTML(x.status)}</span><small>${new Date(x.criado_em).toLocaleDateString("pt-BR")}</small></div>
+        <p>${escaparHTML(x.texto)}</p>${x.resposta ? `<p class="ph-sug-resposta"><strong>Resposta da GERAR:</strong> ${escaparHTML(x.resposta)}</p>` : ""}</li>`).join("")
+        || '<li class="muted">Nenhuma sugestão enviada ainda.</li>';
+    }
+    async function enviarSugestao() {
+      const texto = $("ph-sug-texto").value.trim(), msg = $("ph-sug-msg"), botao = $("ph-sug-enviar");
+      if (texto.length < 3) { msg.textContent = "Escreva a sua sugestão."; msg.dataset.tipo = "error"; return; }
+      setLoading(botao, true, "Enviando…");
+      try {
+        const { error } = await sb.from("parceiro_sugestoes").insert({ texto });
+        if (error) throw error;
+        $("ph-sug-texto").value = "";
+        msg.textContent = "Obrigado! Sua sugestão foi enviada para a equipe GERAR."; msg.dataset.tipo = "success";
+        carregarSugestoesParceiro();
+      } catch (error) {
+        msg.textContent = `Não foi possível enviar: ${friendlyError(error)}`; msg.dataset.tipo = "error";
+      } finally { setLoading(botao, false); }
+    }
+
+    // ---------- Administração: sugestões dos parceiros
+    let sugLista = [];
+    async function carregarSugestoesAdmin() {
+      const corpo = $("sug-lista");
+      if (!corpo) return;
+      const { data, error } = await sb.from("parceiro_sugestoes").select("*").order("criado_em", { ascending: false });
+      if (error) { corpo.innerHTML = `<tr><td colspan="6">${/does not exist|schema cache/i.test(error.message || "") ? "Falta rodar o parceiros.sql no Supabase." : escaparHTML(friendlyError(error))}</td></tr>`; return; }
+      sugLista = data || [];
+      const novas = sugLista.filter(x => x.status === "Recebida").length;
+      $("sug-badge").hidden = !novas; $("sug-badge").textContent = `${novas} nova(s)`;
+      corpo.innerHTML = sugLista.map(x => `<tr data-sug="${x.id}">
+        <td>${new Date(x.criado_em).toLocaleDateString("pt-BR")}</td><td><strong>${escaparHTML(x.parceiro || "—")}</strong></td><td class="sug-texto">${escaparHTML(x.texto)}</td>
+        <td><select data-sug-status>${Object.keys(PH_STATUS).map(st => `<option ${st === x.status ? "selected" : ""}>${st}</option>`).join("")}</select></td>
+        <td><textarea data-sug-resposta rows="2" placeholder="Resposta que o parceiro vai ver">${escaparHTML(x.resposta || "")}</textarea></td>
+        <td><button type="button" class="pj-secundario" data-sug-salvar>Salvar</button></td></tr>`).join("")
+        || '<tr><td colspan="6">Nenhuma sugestão ainda.</td></tr>';
+    }
+    function configurarSugestoesAdmin() {
+      if (!$("sugestoes-card") || $("sugestoes-card").dataset.pronto) return;
+      $("sugestoes-card").dataset.pronto = "1";
+      $("sug-lista").addEventListener("click", async e => {
+        const b = e.target.closest("[data-sug-salvar]");
+        if (!b) return;
+        const tr = b.closest("tr"), id = Number(tr.dataset.sug);
+        const status = tr.querySelector("[data-sug-status]").value, resposta = tr.querySelector("[data-sug-resposta]").value.trim() || null;
+        setLoading(b, true, "…");
+        const { error } = await sb.from("parceiro_sugestoes").update({ status, resposta }).eq("id", id);
+        setLoading(b, false);
+        const m = $("sug-mensagem");
+        m.textContent = error ? `Não foi possível salvar: ${friendlyError(error)}` : "Salvo. O parceiro já vê a situação e a resposta.";
+        m.dataset.tipo = error ? "error" : "success";
+        if (!error) carregarSugestoesAdmin();
+      });
+    }
+
     // ---------- Administração: cadastro de parceiros
-    let paLista = [], paIdentificadores = [];
+    let paLista = [], paIdentificadores = [], paLogoArquivo = null, paLogoUrl = null;
+    function paPreviaVisual() {
+      if (!$("pa-previa-banner")) return;
+      const logo = paLogoArquivo ? URL.createObjectURL(paLogoArquivo) : paLogoUrl;
+      phAplicarVisual({ banner: $("pa-previa-banner"), titulo: $("pa-previa-titulo"), msg: $("pa-previa-msg"), logo: $("pa-previa-logo") },
+        { cor_primaria: $("pa-cor1").value, cor_secundaria: $("pa-cor2").value, mensagem: $("pa-mensagem-boas").value.trim(), logo_url: logo }, $("pa-nome").value.trim());
+    }
+    function paLimparVisual() {
+      $("pa-cor1").value = "#17365d"; $("pa-cor2").value = "#b0247a"; $("pa-mensagem-boas").value = ""; $("pa-logo").value = "";
+      paLogoArquivo = null; paLogoUrl = null; paPreviaVisual();
+    }
+    // Reduz o logo para no máximo 480 px de largura (fundo transparente mantido).
+    function paPrepararLogo(arquivo) {
+      return new Promise((resolve, reject) => {
+        const img = new Image(), url = URL.createObjectURL(arquivo);
+        img.onload = () => {
+          const k = Math.min(1, 480 / img.width), c = document.createElement("canvas");
+          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          c.toBlob(b => b ? resolve(b) : reject(new Error("Não deu para ler o logo.")), "image/png");
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Esse arquivo não é uma imagem válida (use PNG ou JPG).")); };
+        img.src = url;
+      });
+    }
     // Mostra, enquanto digita, quais identificadores da Carteira o cadastro vai pegar.
     function paPrevia() {
       const alvo = $("pa-previa");
@@ -1461,7 +1602,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       if (error) { corpo.innerHTML = `<tr><td colspan="4">${/does not exist|schema cache/i.test(error.message || "") ? "Falta rodar o parceiros.sql no Supabase." : escaparHTML(friendlyError(error))}</td></tr>`; return; }
       paLista = data || [];
       const email = id => adminUsers.find(u => u.id === id)?.email || id;
-      corpo.innerHTML = paLista.map(p => `<tr><td>${escaparHTML(email(p.user_id))}</td><td><strong>${escaparHTML(p.nome)}</strong></td><td>${escaparHTML((p.identificadores || []).join(", "))}</td>
+      corpo.innerHTML = paLista.map(p => `<tr><td>${escaparHTML(email(p.user_id))}</td><td><span class="pa-cor" style="background:${escaparHTML(p.cor_primaria || "#17365d")}"></span><strong>${escaparHTML(p.nome)}</strong></td><td>${escaparHTML((p.identificadores || []).join(", "))}</td>
         <td class="eq-acoes"><button type="button" class="pj-secundario" data-pa-editar="${escaparHTML(p.user_id)}">Editar</button> <button type="button" class="pj-secundario eq-remover" data-pa-remover="${escaparHTML(p.user_id)}">Remover</button></td></tr>`).join("")
         || '<tr><td colspan="4">Nenhum parceiro cadastrado.</td></tr>';
     }
@@ -1471,15 +1612,25 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       $("pa-salvar").addEventListener("click", async () => {
         const user_id = $("pa-usuario").value, nome = $("pa-nome").value.trim();
         const identificadores = [...new Set($("pa-ids").value.split(",").map(x => x.trim()).filter(Boolean))];
+        const visual = { cor_primaria: $("pa-cor1").value, cor_secundaria: $("pa-cor2").value, mensagem: $("pa-mensagem-boas").value.trim() || null };
         if (!user_id) return paMsg("Escolha o login do parceiro.", "error");
         if (!nome) return paMsg("Digite o nome do parceiro (ex.: Leapy).", "error");
         if (!identificadores.length) return paMsg("Digite pelo menos um identificador (ex.: LEAPY).", "error");
         const botao = $("pa-salvar");
         setLoading(botao, true, "Salvando…");
         try {
-          const { error } = await sb.from("parceiro_acessos").upsert({ user_id, nome, identificadores, atualizado_em: new Date().toISOString() }, { onConflict: "user_id" });
+          let logo_url = paLogoUrl;
+          if (paLogoArquivo) {
+            const blob = await paPrepararLogo(paLogoArquivo);
+            const caminho = `${user_id}-${Date.now()}.png`;
+            const up = await sb.storage.from("parceiros-logos").upload(caminho, blob, { contentType: "image/png", upsert: true });
+            if (up.error) throw up.error;
+            logo_url = sb.storage.from("parceiros-logos").getPublicUrl(caminho).data.publicUrl;
+          }
+          const { error } = await sb.from("parceiro_acessos").upsert({ user_id, nome, identificadores, ...visual, logo_url, atualizado_em: new Date().toISOString() }, { onConflict: "user_id" });
           if (error) throw error;
           paMsg(`${nome} salvo. No próximo acesso, o login verá “Meus jovens” e “Localidade GERAR”.`, "success");
+          paLimparVisual();
           $("pa-usuario").value = ""; $("pa-nome").value = ""; $("pa-ids").value = ""; paPrevia();
           await carregarParceirosAdmin();
         } catch (error) {
@@ -1487,9 +1638,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         } finally { setLoading(botao, false); }
       });
       $("pa-ids").addEventListener("input", paPrevia);
+      ["pa-cor1", "pa-cor2", "pa-mensagem-boas", "pa-nome"].forEach(id => $(id).addEventListener("input", paPreviaVisual));
+      $("pa-logo").addEventListener("change", e => { paLogoArquivo = e.target.files?.[0] || null; paPreviaVisual(); });
+      $("pa-logo-tirar").addEventListener("click", () => { paLogoArquivo = null; paLogoUrl = null; $("pa-logo").value = ""; paPreviaVisual(); });
+      paPreviaVisual();
       $("pa-lista").addEventListener("click", async e => {
         const ed = e.target.closest("[data-pa-editar]"), rm = e.target.closest("[data-pa-remover]");
-        if (ed) { const p = paLista.find(x => x.user_id === ed.dataset.paEditar); if (!p) return; $("pa-usuario").value = p.user_id; $("pa-nome").value = p.nome; $("pa-ids").value = (p.identificadores || []).join(", "); paPrevia(); $("pa-nome").focus(); }
+        if (ed) { const p = paLista.find(x => x.user_id === ed.dataset.paEditar); if (!p) return; $("pa-usuario").value = p.user_id; $("pa-nome").value = p.nome; $("pa-ids").value = (p.identificadores || []).join(", "); paPrevia();
+          $("pa-cor1").value = p.cor_primaria || "#17365d"; $("pa-cor2").value = p.cor_secundaria || "#b0247a"; $("pa-mensagem-boas").value = p.mensagem || ""; paLogoUrl = p.logo_url || null; paLogoArquivo = null; $("pa-logo").value = "";
+          $("pa-visual").open = true; paPreviaVisual(); $("pa-nome").focus(); }
         if (rm) {
           const p = paLista.find(x => x.user_id === rm.dataset.paRemover);
           if (!p || !window.confirm(`Tirar o acesso de parceiro de ${p.nome}?`)) return;
@@ -1594,9 +1751,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         { alvo: "#pc-parceiro-wrap", titulo: "Ver como parceiro (administrador)", texto: "O administrador escolhe o parceiro para ver a tela exatamente como ele vê." },
         { alvo: "#pc-empresa", titulo: "Empresa", texto: "Veja todas as empresas do grupo juntas ou escolha uma." },
         { alvo: "#pc-mes", titulo: "Mês", texto: "Escolha o mês. Os números, a tabela por empresa e a lista de jovens mudam juntos." },
-        { alvo: "#pc-kpis", titulo: "Resumo do mês", texto: "Jovens ativos (e a variação sobre o mês anterior), contratações (início de contrato), encerramentos (fim de contrato) e quantas empresas têm jovens." },
+        { alvo: "#pc-kpis", titulo: "Resumo do mês", texto: "Jovens ativos (e a variação sobre o mês anterior), contratações (início de contrato), encerramentos (fim de contrato), faturamento do mês e quantas empresas têm jovens." },
         { alvo: "#pc-grafico-ativos", bloco: ".pc-painel", titulo: "Evolução", texto: "Quantos jovens estavam ativos em cada mês." },
         { alvo: "#pc-grafico-mov", bloco: ".pc-painel", titulo: "Entradas e saídas", texto: "Em verde, as contratações; em laranja, os encerramentos de contrato em cada mês." },
+        { alvo: "#pc-grafico-fat", bloco: ".pc-painel", titulo: "Faturamento", texto: "Quanto o grupo pagou em cada mês (soma das contribuições mensais dos contratos)." },
         { alvo: "#pc-empresas-corpo", bloco: ".pc-painel", titulo: "Por empresa", texto: "Cada empresa do grupo com os jovens ativos, a variação, as contratações e os encerramentos do mês." },
         { alvo: "#pc-jovens-corpo", bloco: ".pc-painel", titulo: "Jovens em contrato", texto: "Quem está em contrato no mês, com empresa, cidade, início e fim do contrato. Use a busca para achar alguém." },
         { alvo: "#pc-exportar", titulo: "Excel", texto: "Baixa a evolução, a tabela por empresa e a lista de jovens em Excel." }
@@ -1750,6 +1908,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         carregarPapeisProjecao();
         configurarParceirosAdmin();
         carregarParceirosAdmin().catch(() => {});
+        configurarSugestoesAdmin();
+        carregarSugestoesAdmin().catch(() => {});
         preencherListaUsuarios();
         renderizarDashboardsAdministrativos();
       } catch (error) {
