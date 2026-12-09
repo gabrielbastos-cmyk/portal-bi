@@ -1306,9 +1306,27 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         { alvo: "#sub-tabela-corpo", bloco: "table", titulo: "Lista", texto: "Cada substituição com a situação. O botão Excel baixa a lista filtrada." }
       ] },
       "ead-section": { titulo: "Análise Geográfica EaD", passos: [
-        { alvo: "#ead-filtro-municipio", bloco: ".ead-filtros, .filters, .filtros", titulo: "Filtros", texto: "Escolha a fonte, o município, a UF, o curso, a distância e o potencial que quer analisar." },
-        { alvo: "#ead-total", bloco: ".kpi-grid, .ead-kpis", titulo: "Resumo", texto: "Quantos municípios, quantos estão até 70 km, acima de 70 km e com potencial alto." },
-        { alvo: "#ead-tabela-corpo", bloco: "table", titulo: "Municípios", texto: "Cada município com a unidade mais próxima e a distância. Use “Consultar” para ver os cursos aprovados e se o curso está no CNPJ da sede ou no CNPJ próprio da unidade." },
+        { alvo: "#ead-filtro-fonte", titulo: "Visualização do mapa", texto: "EaD: mostra os municípios, o potencial de cota e a distância até a GERAR. Presencial: mostra as unidades presenciais e os cursos aprovados em cada uma." },
+        { alvo: "#ead-filtro-municipio", titulo: "Consultar um município", texto: "Digite o nome do município (ex.: Maringá). O mapa vai até ele e o painel de detalhes abre sozinho, logo abaixo do mapa." },
+        { alvo: "#ead-filtro-curso-presencial", titulo: "Pesquisar curso presencial", texto: "Digite o curso (ex.: “Aux”, “Comércio”). Aparecem todas as unidades onde ele está aprovado; “Consultar” abre direto aquele curso na unidade. Também aceita unidade, município, CBO ou número de protocolo." },
+        { alvo: "#ead-filtro-distancia", bloco: ".ead-filtros", titulo: "Distância e potencial", texto: "Filtre os municípios até 70 km ou acima de 70 km da unidade mais próxima, e pela classificação do potencial de cota." },
+        { alvo: ".ead-kpis", titulo: "Resumo", texto: "Quantos municípios atendem aos filtros, quantos estão até 70 km, acima de 70 km e o potencial." },
+        { alvo: "#ead-mapa-canvas", titulo: "Mapa", texto: "Cada ponto é um município ou uma unidade. Clique num ponto para ver o resumo e use “Consultar” para abrir os detalhes. Use a roda do mouse (ou os botões + e −) para aproximar." },
+        { alvo: "#ead-mapa-detalhes", titulo: "Painel de detalhes", texto: "Aqui aparece tudo o que você consulta: o município, os cursos, as unidades da subsede e os protocolos. Dica: abra um município e clique de novo em “Como usar esta tela” para ver a explicação de cada parte do painel." },
+        // Partes do painel (aparecem quando há uma consulta aberta)
+        { alvo: () => document.querySelector("#ead-mapa-detalhes .ead-detalhe-grade"), titulo: "Dados do município", texto: "Potencial de cota (quantos jovens a cota permite), ponto mais próximo (a unidade GERAR mais perto), tipo do ponto, subsede responsável, distância registrada (em linha reta), classificação da distância (até 70 km = avaliação normal) e do potencial." },
+        { alvo: "#ead-mapa-limpar-selecao", titulo: "Ver mapa geral", texto: "Fecha a consulta e volta a mostrar o mapa completo." },
+        { alvo: () => eadBlocoPorTitulo("Cursos validados"), titulo: "Cursos validados (EaD)", texto: "Cursos EaD validados para este município, com CBO, protocolo e validade. Use “↓ Baixar PDF” para abrir o protocolo. “PDF ainda não cadastrado” quer dizer que o documento ainda não foi enviado." },
+        { alvo: () => eadBlocoPorTitulo("Protocolos"), titulo: "Protocolos", texto: "Protocolos registrados para o município, quando houver." },
+        { alvo: () => eadBlocoPorTitulo("Municípios próximos"), titulo: "Municípios próximos com cursos validados", texto: "Municípios num raio de 50 km (em linha reta) que já têm cursos EaD validados, do mais perto para o mais longe. “Consultar” abre aquele município." },
+        { alvo: () => eadBlocoPorTitulo("Municípios vinculados"), titulo: "Unidades da subsede", texto: "As unidades presenciais da subsede responsável (sem limite de distância), com a quantidade de cursos aprovados e o endereço. Clique em “Consultar” para ver os cursos aprovados da unidade." },
+        { alvo: () => eadBlocoPorTitulo("Resultados da consulta presencial"), titulo: "Resultado da pesquisa de curso", texto: "Cada cartão é uma unidade onde o curso está aprovado, com a subsede e o endereço. “Consultar” abre o curso naquela unidade." },
+        { alvo: () => { const e = document.querySelector("#ead-mapa-detalhes .ead-presencial-detalhe-topo"); return e && !e.closest(".ead-presencial-busca-resultados") ? e : null; }, titulo: "Cursos da unidade", texto: "Mostra quantos cursos estão aprovados na unidade. “← Voltar à pesquisa” volta para a lista anterior." },
+        { alvo: "#ead-mapa-detalhes .ead-origem-filtro", titulo: "CNPJ da aprovação", texto: "Filtre os cursos aprovados no CNPJ próprio da unidade ou no CNPJ da sede da subsede." },
+        { alvo: "#ead-mapa-detalhes .ead-presencial-curso", titulo: "Cada curso aprovado", texto: "Selo “Aprovado no CNPJ próprio da unidade” ou “no CNPJ da sede”, CNPJ da aprovação, CBO, protocolo, data de aprovação, validade, situação da unidade e endereço." },
+        { alvo: "#ead-mapa-detalhes .ead-presencial-disponibilidade", titulo: "Disponibilidade de turma", texto: "“Turma aberta”: já existe turma do curso nesta unidade. “Não tem turma aberta”: é preciso captar 15 jovens para abrir uma turma." },
+        { alvo: "#ead-mapa-detalhes .ead-presencial-protocolo-link", titulo: "Baixar o protocolo", texto: "“↓ Baixar protocolo” abre o PDF numa nova aba. Se o navegador bloquear, permita pop-ups para o portal. Se aparecer “PDF ainda não cadastrado”, fale com a GERAR (Contatos GERAR)." },
+        { alvo: "#ead-tabela-corpo", bloco: ".ead-tabela", titulo: "Tabela por município", texto: "Todos os municípios dos filtros, com potencial, ponto mais próximo, subsede, distância e classificações. Use Anterior/Próxima para trocar de página." },
         { alvo: ".ead-aviso", titulo: "Atenção", texto: "A distância e o potencial são um apoio: não significam aprovação automática para atendimento EaD." }
       ] },
       "contatos-section": { titulo: "Contatos GERAR", passos: [
@@ -1339,10 +1357,14 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       ] }
     };
 
+    function eadBlocoPorTitulo(texto) {
+      const h = [...document.querySelectorAll("#ead-mapa-detalhes h4")].find(x => x.textContent.includes(texto));
+      return h ? (h.closest("section") || h.parentElement) : null;
+    }
     const tour = { passos: [], i: 0, ativo: false, titulo: "" };
     function elementoDoPasso(p) {
       if (p.acao) { try { p.acao(); } catch (_) { /* segue */ } }
-      const el = document.querySelector(p.alvo);
+      const el = typeof p.alvo === "function" ? p.alvo() : document.querySelector(p.alvo);
       if (!el) return null;
       const alvo = (p.bloco && el.closest(p.bloco)) || el;
       const r = alvo.getBoundingClientRect();
@@ -4814,7 +4836,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const itens = municipios.map(item => `
         <article class="ead-presencial-municipio">
           <div class="ead-presencial-municipio-info">
-            <strong>${escaparHTML(item.rotuloUnidade || item.municipio)} - ${escaparHTML(item.uf)}</strong>
+            <strong>${escaparHTML(String(item.rotuloUnidade || item.municipio).replace(new RegExp("\\s*-\\s*" + item.uf + "$", "i"), ""))} - ${escaparHTML(item.uf)}</strong>
             <small>
               ${item.totalCursosAprovados.toLocaleString("pt-BR")} cursos aprovados
               · ${item.totalUnidades.toLocaleString("pt-BR")} ${item.totalUnidades === 1 ? "unidade" : "unidades"}
@@ -4993,7 +5015,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         ${municipios.map(item => `
           <article class="ead-presencial-municipio">
             <div class="ead-presencial-municipio-info">
-              <strong>${escaparHTML(item.rotuloUnidade || item.municipio)} - ${escaparHTML(item.uf)}</strong>
+              <strong>${escaparHTML(String(item.rotuloUnidade || item.municipio).replace(new RegExp("\\s*-\\s*" + item.uf + "$", "i"), ""))} - ${escaparHTML(item.uf)}</strong>
               <small>${item.totalCursosAprovados.toLocaleString("pt-BR")} cursos aprovados · ${item.totalUnidades.toLocaleString("pt-BR")} ${item.totalUnidades === 1 ? "unidade" : "unidades"}</small>
               ${presencialResumoOrigem(item.registros || [])}
               ${(item.registrosEndereco || []).slice(0, 4).map(presencialHtmlEndereco).join("")}
