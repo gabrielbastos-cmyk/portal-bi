@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261209-leapy2">
+      <link rel="stylesheet" href="./style.css?v=20261209-parceiros3">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261209-leapy2" defer></script>
+      <script src="./script.js?v=20261209-parceiros3" defer></script>
 
       <style>
 
@@ -617,6 +617,10 @@
               <a class="ph-atalho" href="#parceiro-section" id="ph-atalho-fat" hidden>
                 <span class="ph-atalho-icone">R$</span><strong>Faturamento</strong>
                 <span class="ph-num" id="ph-fat-num">—</span><small id="ph-fat-sub">no último mês</small>
+              </a>
+              <a class="ph-atalho ph-atalho-alerta" href="#pc-vencendo" id="ph-atalho-venc" hidden>
+                <span class="ph-atalho-icone">⏳</span><strong>Contratos vencendo</strong>
+                <span class="ph-num" id="ph-venc-num">—</span><small id="ph-venc-sub">nos próximos 90 dias</small>
               </a>
               <a class="ph-atalho" href="#ead-section" id="ph-atalho-local">
                 <span class="ph-atalho-icone">⌖</span><strong>Localidade GERAR</strong>
@@ -1690,6 +1694,7 @@
               <label id="pc-parceiro-wrap" hidden>Ver como parceiro (administrador)<select id="pc-parceiro"></select></label>
               <label>Empresa<select id="pc-empresa"><option value="">Todas as empresas do grupo</option></select></label>
               <label>Mês<select id="pc-mes"></select></label>
+              <button type="button" class="pj-secundario" id="pc-pdf">⤓ Relatório do mês (PDF)</button>
               <button type="button" class="pj-secundario" id="pc-exportar">⤓ Exportar Excel</button>
             </div>
             <p id="pc-mensagem" role="status" aria-live="polite"></p>
@@ -1699,6 +1704,14 @@
               <article class="pc-painel"><h3>Contratações e encerramentos por mês</h3><div class="pc-grafico"><canvas id="pc-grafico-mov"></canvas></div></article>
               <article class="pc-painel pc-painel-largo"><h3>Faturamento mês a mês</h3><div class="pc-grafico"><canvas id="pc-grafico-fat"></canvas></div></article>
             </div>
+            <article class="pc-painel pc-vencendo" id="pc-vencendo">
+              <div class="pc-painel-topo"><h3>Contratos vencendo <small>a partir de hoje</small></h3>
+                <div class="pc-venc-filtro" role="group" aria-label="Prazo">
+                  <button type="button" data-venc="30">30 dias</button><button type="button" data-venc="60">60 dias</button><button type="button" data-venc="90" class="ativo">90 dias</button>
+                </div></div>
+              <div class="pc-venc-resumo" id="pc-venc-resumo"></div>
+              <div class="cc-tabela-scroll"><table class="pc-tabela pc-tabela-venc"><thead><tr><th>Jovem</th><th>Empresa</th><th>Cidade</th><th>Fim do contrato</th><th>Faltam</th></tr></thead><tbody id="pc-venc-corpo"></tbody></table></div>
+            </article>
             <article class="pc-painel">
               <h3>Por empresa do grupo <small id="pc-empresas-ref"></small></h3>
               <div class="cc-tabela-scroll"><table class="pc-tabela"><thead><tr><th>Empresa</th><th>CNPJ</th><th>Identificador</th><th>Ativos</th><th>Variação no mês</th><th>Contratações</th><th>Encerramentos</th><th>Faturamento</th></tr></thead><tbody id="pc-empresas-corpo"></tbody></table></div>
@@ -1958,6 +1971,24 @@
                 <p id="pa-mensagem" role="status" aria-live="polite"></p>
                 <div class="relatorio-tabela-scroll">
                   <table class="relatorio-tabela"><thead><tr><th>Login</th><th>Parceiro</th><th>Identificadores</th><th></th></tr></thead><tbody id="pa-lista"><tr><td colspan="4">Carregando…</td></tr></tbody></table>
+                </div>
+              </section>
+
+              <!-- REGISTRO DE ACESSOS -->
+              <section class="admin-card admin-card-wide" id="acessos-card" data-aba="usuarios">
+                <h3>
+                  <span class="admin-card-icon">◷</span>
+                  Acessos ao portal
+                </h3>
+                <p class="muted">Quem entrou no portal, quando foi o último acesso, em quantos dias entrou e quais telas mais abriu.</p>
+                <div class="ac-filtros">
+                  <label>Mostrar<select id="ac-quem"><option value="parceiros">Só parceiros</option><option value="todos">Todos os logins</option></select></label>
+                  <label>Período<select id="ac-dias"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select></label>
+                  <button type="button" class="pj-secundario" id="ac-atualizar">↻ Atualizar</button>
+                </div>
+                <p id="ac-mensagem" role="status" aria-live="polite"></p>
+                <div class="relatorio-tabela-scroll">
+                  <table class="relatorio-tabela"><thead><tr><th>Login</th><th>Perfil / parceiro</th><th>Último acesso</th><th>Dias com acesso</th><th>Entradas</th><th>Telas mais abertas</th></tr></thead><tbody id="ac-lista"><tr><td colspan="6">Carregando…</td></tr></tbody></table>
                 </div>
               </section>
 
