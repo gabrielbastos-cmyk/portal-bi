@@ -3590,3 +3590,25 @@ button.ead-rota-link { cursor: pointer; font: inherit; font-size: 12px; width: a
 @media (max-width: 900px) { .pa-visual-grade, .pa-visual-campos { grid-template-columns: 1fr; } }
 .ph-sug-acoes button { background: var(--navy); color: #fff; border: 0; padding: 10px 18px; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer; }
 .ph-sug-acoes button:hover { background: var(--navy-soft, #244b78); }
+/* Contratos vencendo */
+.pc-venc-filtro { display: flex; gap: 4px; padding: 4px; background: #eef2f8; border-radius: 10px; }
+.pc-venc-filtro button { width: auto; min-height: 0; margin: 0; padding: 6px 12px; border: 0; border-radius: 8px; background: transparent; color: #5b6b80; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: none; }
+.pc-venc-filtro button.ativo { background: #fff; color: var(--navy); box-shadow: 0 1px 4px rgba(23,54,93,.12); }
+.pc-venc-resumo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.pc-venc-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: #fbfcfe; font: inherit; cursor: pointer; width: auto; margin: 0; box-shadow: none; text-align: left; }
+.pc-venc-card strong { font-size: 24px; color: var(--navy); }
+.pc-venc-card span { font-size: 12px; color: #6b7a8f; }
+.pc-venc-card.ativo { border-color: #e08a1e; background: #fff7ec; }
+.pc-venc-card:first-child strong { color: #b42318; }
+.pc-tabela-venc td:nth-child(n+4), .pc-tabela-venc th:nth-child(n+4) { text-align: left !important; }
+.pc-tabela-venc tr.pc-urgente td:last-child { color: #b42318; font-weight: 700; }
+.ph-atalho-alerta.tem-alerta { border-color: #f1c4c0; background: #fff8f7; }
+.ph-atalho-alerta.tem-alerta .ph-num { color: #b42318; }
+.pc-filtros #pc-pdf { margin-left: auto; }
+.pc-filtros #pc-exportar { margin-left: 0; }
+/* Acessos */
+.ac-filtros { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 10px; }
+.ac-filtros label { margin: 0; font-size: 11px; display: grid; gap: 4px; }
+.ac-filtros button { width: auto; margin: 0; }
+.ac-tela { display: inline-block; margin: 1px 0; padding: 2px 8px; border-radius: 99px; background: #eef4fb; font-size: 11.5px; }
+tr.ac-nunca td { color: #b42318; }
