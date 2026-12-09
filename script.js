@@ -8792,7 +8792,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const mesesCiclo = () => [0, 1, 2, 3].map(i => addMes(ciclo(), i));
       const unidade = () => el("pj-unidade")?.value || "";
       // O que está aberto na tela: a matriz, um polo ou o total da subsede.
-      const alvo = () => el("pj-local")?.value || unidade();
+      const alvo = () => { const u = unidade(); return u && locaisDe(u).length > 1 ? TOTAL + u : u; };
+      let origemGrade = "";
       // Matriz + polos da subsede (no indicador escolhido; Estágio não tem polos).
       function locaisDe(un, ind = indicador) {
         const fonte = info(ind).fonte, set = new Set([un]);
@@ -8920,7 +8921,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       }
       function aplicarPreencher() {
         const un = alvo(), origem = el("pj-preencher-coluna").value, vals = valoresPreencher(un);
-        if (ehTotal(un)) { mensagem("O total é a soma da matriz e dos polos: escolha a matriz ou um polo para preencher.", "error"); return; }
+        if (ehTotal(un)) { mensagem("O total é a soma da matriz e dos polos: preencha na tabela \"matriz e polos\".", "error"); return; }
         if (!origem || !vals) { mensagem("Não dá para preencher: falta o resultado do último mês desta unidade.", "error"); return; }
         mesesCiclo().forEach((m, i) => { if (vals[i] != null) edicoes.set(chaveMeta(m, un, indicador, origem), vals[i]); });
         renderizar();
@@ -8928,25 +8929,76 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       }
 
       // ---------- tela
-      function preencherLocais() {
-        const sel = el("pj-local"), un = unidade();
-        if (!sel || !un) return;
-        const atual = sel.value, locais = locaisDe(un);
-        const opcoes = locais.length > 1 ? [TOTAL + un, ...locais] : [un];
-        sel.replaceChildren(...opcoes.map(k => new Option(nomeLocal(k), k)));
-        sel.value = opcoes.includes(atual) ? atual : opcoes[0];
-        el("pj-local-wrap").hidden = locais.length <= 1;
+      // ---------- grade: matriz e polos lado a lado; a subsede é o total.
+      function valoresPor(un, modo, n) {
+        const mapa = serie(un), b = base(mapa);
+        if (modo === "projecao") return projetar(mapa);
+        if (!b || !Number.isFinite(n)) return null;
+        return [1, 2, 3, 4].map(i => arred(modo === "pct" ? b.valor * Math.pow(1 + n / 100, i)
+          : modo === "qtd" ? b.valor + n * i : b.valor + (n - b.valor) * i / 4));
+      }
+      function renderizarGrade() {
+        const painel = el("pj-polos"), un = unidade();
+        if (!painel) return;
+        const locais = un ? locaisDe(un) : [];
+        painel.hidden = locais.length <= 1;
+        if (painel.hidden) return;
+        const meses = mesesCiclo(), d = info(), pode = editaveis();
+        const sel = el("pj-polos-origem");
+        sel.replaceChildren(...ORIGENS.map(o => new Option(NOME_ORIGEM[o] + (pode.includes(o) ? "" : " (só ver)"), o)));
+        if (!ORIGENS.includes(origemGrade)) origemGrade = pode[0] || "final";
+        sel.value = origemGrade;
+        const edita = pode.includes(origemGrade);
+        el("pj-polos-rapido").hidden = !edita;
+        el("pj-polos-titulo").textContent = `${un}: matriz e polos`;
+        el("pj-polos-cabeca").innerHTML = `<tr><th>Local</th><th>Base<br><small>último mês</small></th>${meses.map(m => `<th>${rotuloMes(m)}</th>`).join("")}<th>Crescimento<br><small>no período</small></th>${edita ? "<th>Preencher a linha</th>" : ""}</tr>`;
+        el("pj-polos-corpo").innerHTML = locais.map(k => {
+          const b = base(serie(k)), v4 = valorMeta(meses[3], k, indicador, origemGrade), g = noPeriodo(v4, b);
+          return `<tr data-pj-linha="${esc(k)}"><th scope="row">${esc(k === un ? `${un} (matriz)` : nomeCurto(k))}</th>
+            <td>${b ? `${fmt(b.valor)} <small>${rotuloMes(b.mes)}</small>` : "—"}</td>
+            ${meses.map((m, i) => { const v = valorMeta(m, k, indicador, origemGrade);
+              return edita ? `<td class="pj-editavel"><input type="number" min="0" step="${d.dinheiro ? 100 : 1}" inputmode="decimal" data-pj-chave="${esc(chaveMeta(m, k, indicador, origemGrade))}" value="${v == null ? "" : v}" aria-label="${esc(nomeCurto(k))} ${rotuloMes(m)}"></td>` : `<td>${fmt(v)}</td>`; }).join("")}
+            <td class="pj-polos-g ${g > 0 ? "pj-sobe" : g < 0 ? "pj-cai" : ""}">${v4 == null ? "—" : pct(g)}</td>
+            ${edita ? `<td class="pj-polos-linha"><input type="number" step="0.1" data-pj-rapido placeholder="${el("pj-polos-modo").value === "pct" ? "%" : "valor"}" aria-label="Preencher ${esc(nomeCurto(k))}"><button type="button" class="pj-secundario" data-pj-aplicar-linha>OK</button></td>` : ""}</tr>`;
+        }).join("");
+        renderizarTotalGrade();
+      }
+      function renderizarTotalGrade() {
+        const un = unidade(), meses = mesesCiclo(), t = TOTAL + un, b = base(serie(t)), edita = editaveis().includes(origemGrade);
+        const vals = meses.map(m => valorMeta(m, t, indicador, origemGrade)), g = noPeriodo(vals[3], b);
+        const faltam = locaisDe(un).filter(k => meses.some(m => valorMeta(m, k, indicador, origemGrade) == null)).length;
+        el("pj-polos-rodape").innerHTML = `<tr><th scope="row">${esc(un)} — TOTAL</th><td>${b ? fmt(b.valor) : "—"}</td>${vals.map(v => `<td>${fmt(v)}</td>`).join("")}
+          <td class="${g > 0 ? "pj-sobe" : g < 0 ? "pj-cai" : ""}">${vals[3] == null ? "—" : pct(g)}</td>${edita ? "<td></td>" : ""}</tr>`;
+        el("pj-polos-aviso").textContent = faltam ? `Atenção: ${faltam} linha(s) ainda sem todos os meses — o total soma só o que já foi preenchido.` : "";
+        // Atualiza o crescimento de cada linha sem redesenhar (não perde o cursor).
+        el("pj-polos-corpo").querySelectorAll("tr[data-pj-linha]").forEach(tr => {
+          const k = tr.dataset.pjLinha, bb = base(serie(k)), v4 = valorMeta(meses[3], k, indicador, origemGrade), gg = noPeriodo(v4, bb), td = tr.querySelector(".pj-polos-g");
+          if (td) { td.textContent = v4 == null ? "—" : pct(gg); td.className = `pj-polos-g ${gg > 0 ? "pj-sobe" : gg < 0 ? "pj-cai" : ""}`; }
+        });
+      }
+      function aplicarGrade(linhas, n) {
+        const modo = el("pj-polos-modo").value, meses = mesesCiclo(), semBase = [];
+        linhas.forEach(k => {
+          const vals = valoresPor(k, modo, n);
+          if (!vals) { semBase.push(k === unidade() ? "matriz" : nomeCurto(k)); return; }
+          meses.forEach((m, i) => { if (vals[i] != null) edicoes.set(chaveMeta(m, k, indicador, origemGrade), vals[i]); });
+        });
+        renderizar();
+        mensagem(semBase.length ? `Sem resultado anterior para: ${semBase.join(", ")} — digite esses valores direto.` : "Preenchido. Confira e clique em Salvar.", semBase.length ? "error" : "info");
       }
 
       function renderizar() {
         if (!unidade()) return;
-        preencherLocais();
+        renderizarGrade();
+        renderizarPrincipal();
+      }
+      function renderizarPrincipal() {
         const un = alvo();
         const meses = mesesCiclo(), mapa = serie(un), oficial = metaOficial(un), d = info(), b = base(mapa);
         const proj = projetar(mapa), r = ritmo(mapa, b);
         // No total não se digita: ele é a soma da matriz e dos polos.
         const pode = ehTotal(un) ? [] : editaveis();
-        el("pj-grafico-titulo").textContent = `${locaisDe(unidade()).length > 1 ? nomeLocal(un) : un} · ${d.nome}`;
+        el("pj-grafico-titulo").textContent = `${ehTotal(un) ? `${unidade()} — total (matriz + polos)` : un} · ${d.nome}`;
         el("pj-total-aviso").hidden = !ehTotal(un);
         el("pj-base").innerHTML = b
           ? `Base: <strong>${fmt(b.valor)}</strong> em ${rotuloMes(b.mes)} (último resultado fechado)` +
@@ -9225,8 +9277,30 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           coordenador: "Você: coordenador — preenche a sua coluna e vê as demais" }[papel];
         if (iniciado) return;
         iniciado = true;
-        el("pj-unidade").addEventListener("change", () => { el("pj-local").value = ""; renderizar(); });
-        el("pj-local").addEventListener("change", renderizar);
+        el("pj-unidade").addEventListener("change", renderizar);
+        el("pj-polos-origem").addEventListener("change", e => { origemGrade = e.target.value; renderizarGrade(); });
+        el("pj-polos-modo").addEventListener("change", () => {
+          const modo = el("pj-polos-modo").value, d = info();
+          el("pj-polos-valor-wrap").hidden = modo === "projecao";
+          el("pj-polos-rotulo").textContent = modo === "pct" ? "% ao mês" : modo === "qtd" ? (d.dinheiro ? "R$ a mais por mês" : "Jovens a mais por mês") : `Valor em ${rotuloMes(mesesCiclo()[3])}`;
+          el("pj-polos-corpo").querySelectorAll("[data-pj-rapido]").forEach(i => { i.placeholder = modo === "pct" ? "%" : "valor"; });
+        });
+        el("pj-polos-aplicar").addEventListener("click", () => aplicarGrade(locaisDe(unidade()), Number(el("pj-polos-valor").value)));
+        el("pj-polos-corpo").addEventListener("click", e => {
+          const b = e.target.closest("[data-pj-aplicar-linha]");
+          if (!b) return;
+          const tr = b.closest("tr"), inp = tr.querySelector("[data-pj-rapido]");
+          const modo = el("pj-polos-modo").value;
+          if (modo !== "projecao" && inp.value === "") { inp.focus(); return; }
+          aplicarGrade([tr.dataset.pjLinha], Number(inp.value));
+        });
+        el("pj-polos-corpo").addEventListener("input", e => {
+          const k = e.target.dataset?.pjChave;
+          if (!k) return;
+          edicoes.set(k, e.target.value === "" ? "" : Number(e.target.value));
+          renderizarTotalGrade();
+          renderizarPrincipal();
+        });
         el("pj-ciclo").addEventListener("change", renderizar);
         document.querySelectorAll("[data-pj-indicador]").forEach(btn => btn.addEventListener("click", () => {
           indicador = btn.dataset.pjIndicador;
@@ -9266,8 +9340,6 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           const tr = e.target.closest("tr[data-pj-unidade]");
           if (!tr) return;
           el("pj-unidade").value = tr.dataset.pjUnidade;
-          preencherLocais();
-          if (tr.dataset.pjLocal && [...el("pj-local").options].some(o => o.value === tr.dataset.pjLocal)) el("pj-local").value = tr.dataset.pjLocal;
           renderizar();
           el("pj-grafico")?.scrollIntoView({ behavior: "smooth", block: "center" });
         });
