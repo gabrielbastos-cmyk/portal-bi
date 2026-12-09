@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261209-contatos">
+      <link rel="stylesheet" href="./style.css?v=20261209-contatos2">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261209-contatos" defer></script>
+      <script src="./script.js?v=20261209-contatos2" defer></script>
 
       <style>
 
@@ -1860,6 +1860,44 @@
                 <p id="pj-papel-mensagem" role="status" aria-live="polite"></p>
                 <div class="relatorio-tabela-scroll">
                   <table class="relatorio-tabela"><thead><tr><th>Login</th><th>Papel</th><th>Unidades</th><th></th></tr></thead><tbody id="pj-papeis-lista"><tr><td colspan="4">Carregando…</td></tr></tbody></table>
+                </div>
+              </section>
+
+              <!-- CONTATOS DA EQUIPE -->
+              <section class="admin-card admin-card-wide" id="equipe-card">
+                <h3>
+                  <span class="admin-card-icon">☎</span>
+                  Contatos GERAR — pessoas do organograma
+                </h3>
+                <p class="muted">Adicione, edite ou tire pessoas da aba <strong>Contatos GERAR</strong> (a que os parceiros veem). As pessoas são agrupadas pela <strong>área</strong>; marque "coordena a área" para a pessoa aparecer em cima, ligada ao time. A foto pode ser qualquer JPG ou PNG: o portal recorta no centro e deixa redonda.</p>
+                <input type="hidden" id="eq-id">
+                <div class="eq-form">
+                  <label>Nome<input id="eq-nome" placeholder="Ex.: Maria Souza"></label>
+                  <label>Cargo<input id="eq-cargo" placeholder="Ex.: Administrativo Captação"></label>
+                  <label>Área<input id="eq-area" list="eq-areas" placeholder="Ex.: Captação"></label>
+                  <label>Descrição da área <small>(opcional)</small><input id="eq-area-descricao" placeholder="Ex.: Novas empresas e vagas"></label>
+                  <label>Telefone / WhatsApp<input id="eq-telefone" placeholder="Ex.: 41 99999-9999" inputmode="tel"></label>
+                  <label>E-mail<input id="eq-email" type="email" placeholder="nome@gerar.org.br"></label>
+                  <label>Ordem <small>(1 aparece primeiro)</small><input id="eq-ordem" type="number" min="1" value="1"></label>
+                  <div class="eq-checks">
+                    <label><input type="checkbox" id="eq-lider"> Coordena a área</label>
+                    <label><input type="checkbox" id="eq-email-setor"> E-mail é do setor</label>
+                    <label><input type="checkbox" id="eq-ativo" checked> Aparece no organograma</label>
+                  </div>
+                  <div class="eq-foto-campo">
+                    <span class="eq-foto-previa" id="eq-foto-previa"></span>
+                    <label class="eq-foto-botao">Escolher foto<input type="file" id="eq-foto" accept="image/*" hidden></label>
+                    <button type="button" class="pj-secundario" id="eq-foto-tirar">Sem foto</button>
+                  </div>
+                  <div class="eq-botoes">
+                    <button type="button" id="eq-salvar">Adicionar pessoa</button>
+                    <button type="button" class="pj-secundario" id="eq-cancelar" hidden>Cancelar edição</button>
+                  </div>
+                </div>
+                <datalist id="eq-areas"></datalist>
+                <p id="eq-mensagem" role="status" aria-live="polite"></p>
+                <div class="relatorio-tabela-scroll">
+                  <table class="relatorio-tabela"><thead><tr><th>Foto</th><th>Pessoa</th><th>Área</th><th>Contato</th><th>Ordem</th><th></th></tr></thead><tbody id="eq-lista"><tr><td colspan="6">Carregando…</td></tr></tbody></table>
                 </div>
               </section>
 
