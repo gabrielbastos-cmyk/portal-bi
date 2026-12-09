@@ -1070,7 +1070,143 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       });
     }
 
+    // ============================================================
+    // ADMINISTRAÇÃO: pessoas do organograma (aba Contatos GERAR)
+    // ============================================================
+    let equipeAdmin = [], equipeAdminPronto = false, equipeFotoArquivo = null;
+    const msgEquipe = (texto, tipo = "info") => { const m = $("eq-mensagem"); if (m) { m.textContent = texto; m.dataset.tipo = tipo; } };
+
+    async function carregarEquipeAdmin() {
+      const corpo = $("eq-lista");
+      if (!corpo) return;
+      const { data, error } = await sb.from("equipe_contatos").select("*").order("ordem").order("nome");
+      if (error) {
+        corpo.innerHTML = `<tr><td colspan="6">${/does not exist|schema cache|Could not find/i.test(error.message || "") ? "Falta rodar o contatos.sql no Supabase." : escaparHTML(friendlyError(error))}</td></tr>`;
+        return;
+      }
+      equipeAdmin = data || [];
+      const areas = [...new Set(equipeAdmin.map(r => r.area).filter(Boolean))];
+      $("eq-areas").innerHTML = areas.map(a => `<option value="${escaparHTML(a)}">`).join("");
+      corpo.innerHTML = equipeAdmin.map(r => `<tr class="${r.ativo ? "" : "eq-inativo"}">
+        <td><span class="eq-mini" data-iniciais="${escaparHTML((r.nome || "?").split(" ").map(p => p[0]).slice(0, 2).join(""))}">${r.foto_url ? `<img src="${escaparHTML(r.foto_url)}" alt="" onerror="this.remove()">` : ""}</span></td>
+        <td><strong>${escaparHTML(r.nome)}</strong>${r.lider ? ' <small class="eq-tag">coordena a área</small>' : ""}${r.ativo ? "" : ' <small class="eq-tag">oculto</small>'}<br><small>${escaparHTML(r.cargo || "")}</small></td>
+        <td>${escaparHTML(r.area || "")}</td>
+        <td>${escaparHTML(r.telefone || "")}<br><small>${escaparHTML(r.email || "")}</small></td>
+        <td>${r.ordem}</td>
+        <td class="eq-acoes"><button type="button" class="pj-secundario" data-eq-editar="${r.id}">Editar</button> <button type="button" class="pj-secundario eq-remover" data-eq-remover="${r.id}">Remover</button></td></tr>`).join("")
+        || '<tr><td colspan="6">Ninguém cadastrado ainda.</td></tr>';
+    }
+
+    function limparEquipeForm() {
+      ["eq-id", "eq-nome", "eq-cargo", "eq-area", "eq-area-descricao", "eq-telefone", "eq-email"].forEach(id => { $(id).value = ""; });
+      $("eq-ordem").value = String((equipeAdmin.reduce((m, r) => Math.max(m, r.ordem || 0), 0) || 0) + 1);
+      $("eq-email-setor").checked = false; $("eq-lider").checked = false; $("eq-ativo").checked = true;
+      $("eq-foto").value = ""; equipeFotoArquivo = null; $("eq-foto-previa").innerHTML = ""; $("eq-foto-previa").dataset.url = "";
+      $("eq-salvar").textContent = "Adicionar pessoa";
+      $("eq-cancelar").hidden = true;
+    }
+
+    function editarEquipe(id) {
+      const r = equipeAdmin.find(x => x.id === id);
+      if (!r) return;
+      $("eq-id").value = r.id; $("eq-nome").value = r.nome || ""; $("eq-cargo").value = r.cargo || ""; $("eq-area").value = r.area || "";
+      $("eq-area-descricao").value = r.area_descricao || ""; $("eq-telefone").value = r.telefone || ""; $("eq-email").value = r.email || "";
+      $("eq-ordem").value = r.ordem ?? 100; $("eq-email-setor").checked = !!r.email_setor; $("eq-lider").checked = !!r.lider; $("eq-ativo").checked = r.ativo !== false;
+      $("eq-foto").value = ""; equipeFotoArquivo = null;
+      $("eq-foto-previa").dataset.url = r.foto_url || "";
+      $("eq-foto-previa").innerHTML = r.foto_url ? `<img src="${escaparHTML(r.foto_url)}" alt="">` : "";
+      $("eq-salvar").textContent = "Salvar alterações";
+      $("eq-cancelar").hidden = false;
+      $("eq-nome").focus();
+      $("equipe-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    // Recorta a foto no centro (quadrada) e reduz para 400x400 — fica leve e redonda certinho no organograma.
+    function prepararFoto(arquivo) {
+      return new Promise((resolve, reject) => {
+        const img = new Image(), url = URL.createObjectURL(arquivo);
+        img.onload = () => {
+          const lado = Math.min(img.width, img.height), c = document.createElement("canvas");
+          c.width = c.height = 400;
+          c.getContext("2d").drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, 400, 400);
+          URL.revokeObjectURL(url);
+          c.toBlob(b => b ? resolve(b) : reject(new Error("Não deu para ler a foto.")), "image/jpeg", 0.86);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Esse arquivo não é uma imagem válida (use JPG ou PNG).")); };
+        img.src = url;
+      });
+    }
+
+    async function salvarEquipe() {
+      const botao = $("eq-salvar"), id = Number($("eq-id").value) || null;
+      const dados = {
+        nome: $("eq-nome").value.trim(), cargo: $("eq-cargo").value.trim(), area: $("eq-area").value.trim(),
+        area_descricao: $("eq-area-descricao").value.trim() || null, telefone: $("eq-telefone").value.trim() || null,
+        email: $("eq-email").value.trim() || null, email_setor: $("eq-email-setor").checked, lider: $("eq-lider").checked,
+        ativo: $("eq-ativo").checked, ordem: Number($("eq-ordem").value) || 100
+      };
+      if (!dados.nome) { msgEquipe("Digite o nome da pessoa.", "error"); return; }
+      if (!dados.area) { msgEquipe("Digite a área (ex.: Captação, Relacionamento, Contratos).", "error"); return; }
+      setLoading(botao, true, "Salvando…");
+      try {
+        if (equipeFotoArquivo) {
+          const blob = await prepararFoto(equipeFotoArquivo);
+          const caminho = `${Date.now()}-${normalize(dados.nome).replace(/[^a-z0-9]+/g, "-")}.jpg`;
+          const up = await sb.storage.from("equipe-fotos").upload(caminho, blob, { contentType: "image/jpeg", upsert: true });
+          if (up.error) throw up.error;
+          dados.foto_url = sb.storage.from("equipe-fotos").getPublicUrl(caminho).data.publicUrl;
+        } else if (!$("eq-foto-previa").dataset.url) {
+          dados.foto_url = null;
+        }
+        const r = id ? await sb.from("equipe_contatos").update(dados).eq("id", id) : await sb.from("equipe_contatos").insert(dados);
+        if (r.error) throw r.error;
+        msgEquipe(id ? "Alterações salvas. Já aparecem na aba Contatos GERAR." : `${dados.nome} adicionado(a) ao organograma!`, "success");
+        await carregarEquipeAdmin();
+        limparEquipeForm();
+        window.recarregarContatos?.();
+      } catch (error) {
+        msgEquipe(/does not exist|schema cache|Bucket not found/i.test(error?.message || "") ? "Falta rodar o contatos.sql no Supabase."
+          : /row-level security|policy/i.test(error?.message || "") ? "Só o administrador pode alterar a equipe."
+          : `Não foi possível salvar: ${friendlyError(error)}`, "error");
+      } finally {
+        setLoading(botao, false);
+        $("eq-salvar").textContent = Number($("eq-id").value) ? "Salvar alterações" : "Adicionar pessoa";
+      }
+    }
+
+    async function removerEquipe(id) {
+      const r = equipeAdmin.find(x => x.id === id);
+      if (!r || !window.confirm(`Tirar ${r.nome} do organograma?`)) return;
+      const { error } = await sb.from("equipe_contatos").delete().eq("id", id);
+      if (error) { msgEquipe(`Não foi possível remover: ${friendlyError(error)}`, "error"); return; }
+      msgEquipe(`${r.nome} saiu do organograma.`, "success");
+      await carregarEquipeAdmin();
+      window.recarregarContatos?.();
+    }
+
+    function configurarEquipeAdmin() {
+      if (equipeAdminPronto || !$("equipe-card")) return;
+      equipeAdminPronto = true;
+      $("eq-salvar").addEventListener("click", salvarEquipe);
+      $("eq-cancelar").addEventListener("click", () => { limparEquipeForm(); msgEquipe(""); });
+      $("eq-foto").addEventListener("change", e => {
+        equipeFotoArquivo = e.target.files?.[0] || null;
+        if (!equipeFotoArquivo) return;
+        const url = URL.createObjectURL(equipeFotoArquivo);
+        $("eq-foto-previa").innerHTML = `<img src="${url}" alt="">`;
+        $("eq-foto-previa").dataset.url = url;
+      });
+      $("eq-foto-tirar").addEventListener("click", () => { $("eq-foto").value = ""; equipeFotoArquivo = null; $("eq-foto-previa").innerHTML = ""; $("eq-foto-previa").dataset.url = ""; });
+      $("eq-lista").addEventListener("click", e => {
+        const ed = e.target.closest("[data-eq-editar]"), rm = e.target.closest("[data-eq-remover]");
+        if (ed) editarEquipe(Number(ed.dataset.eqEditar));
+        if (rm) removerEquipe(Number(rm.dataset.eqRemover));
+      });
+    }
+
     async function carregarAdministracao() {
+      configurarEquipeAdmin();
+      carregarEquipeAdmin().then(() => { if (!$("eq-id").value) limparEquipeForm(); });
       configurarRelatorio();
       carregarRelatorio();
       configurarAcessoConsultores();
@@ -2147,42 +2283,68 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       if (permitido && !contatosMontados) { contatosMontados = true; montarContatos(); }
     }
 
-    function montarContatos() {
+    // Lê a lista da tabela equipe_contatos (editável na Administração). Se ainda não existir, usa a lista fixa acima.
+    async function carregarEquipe() {
+      try {
+        const { data, error } = await sb.from("equipe_contatos").select("*").eq("ativo", true).order("ordem").order("nome");
+        if (error) throw error;
+        if (!data?.length) return EQUIPE_CONTATOS;
+        const areas = new Map();
+        data.forEach(r => {
+          const nome = (r.area || "Equipe").trim();
+          if (!areas.has(nome)) areas.set(nome, { area: nome, descricao: "", pessoas: [] });
+          const a = areas.get(nome);
+          if (!a.descricao && r.area_descricao) a.descricao = r.area_descricao;
+          a.pessoas.push({ nome: r.nome, cargo: r.cargo || "", telefone: r.telefone || "", email: r.email || "", emailSetor: r.email_setor, foto: r.foto_url || "", lider: r.lider });
+        });
+        return [...areas.values()];
+      } catch {
+        return EQUIPE_CONTATOS;
+      }
+    }
+    window.recarregarContatos = () => { if (contatosMontados) montarContatos(); };
+
+    let equipeAtual = EQUIPE_CONTATOS, contatosEventos = false;
+    async function montarContatos() {
+      equipeAtual = await carregarEquipe();
+      const EQUIPE = equipeAtual;
       const iniciais = nome => nome.split(" ").filter(Boolean).map(p => p[0]).slice(0, 2).join("").toUpperCase();
       const foto = (p, classe) => `<span class="ct-foto ${classe || ""}" data-iniciais="${escaparHTML(iniciais(p.nome))}">
-        <img src="${escaparHTML(p.foto)}" alt="" loading="lazy" onerror="this.remove()"></span>`;
+        ${p.foto ? `<img src="${escaparHTML(p.foto)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`;
       const cartao = (p, ai, pi) => `<button type="button" class="ct-pessoa ${p.lider ? "ct-lider" : ""}" data-ct="${ai}-${pi}">
         ${foto(p)}<strong>${escaparHTML(p.nome)}</strong><small>${escaparHTML(p.cargo)}</small><span class="ct-ver">Ver contato</span></button>`;
-      $("ct-organograma").innerHTML = EQUIPE_CONTATOS.map((a, ai) => {
+      $("ct-organograma").innerHTML = EQUIPE.map((a, ai) => {
         const lider = a.pessoas.findIndex(p => p.lider);
         const time = a.pessoas.map((p, pi) => [p, pi]).filter(([, pi]) => pi !== lider);
-        return `<article class="ct-area">
-          <header><h3>${escaparHTML(a.area)}</h3><p>${escaparHTML(a.descricao)}</p></header>
+        return `<article class="ct-area ${time.length >= 3 ? "ct-area-larga" : ""}">
+          <header><h3>${escaparHTML(a.area)}</h3>${a.descricao ? `<p>${escaparHTML(a.descricao)}</p>` : ""}</header>
           ${lider >= 0 ? `<div class="ct-nivel ct-nivel-topo">${cartao(a.pessoas[lider], ai, lider)}</div>` : ""}
-          <div class="ct-nivel ${lider >= 0 ? "ct-com-lider" : ""}">${time.map(([p, pi]) => cartao(p, ai, pi)).join("")}</div>
+          ${time.length ? `<div class="ct-nivel ${lider >= 0 ? "ct-com-lider" : ""}">${time.map(([p, pi]) => cartao(p, ai, pi)).join("")}</div>` : ""}
         </article>`;
       }).join("");
 
       const modal = $("ct-modal");
+      if (contatosEventos) return;
+      contatosEventos = true;
       $("ct-organograma").addEventListener("click", e => {
         const b = e.target.closest("[data-ct]");
         if (!b) return;
-        const [ai, pi] = b.dataset.ct.split("-").map(Number), a = EQUIPE_CONTATOS[ai], p = a.pessoas[pi];
+        const [ai, pi] = b.dataset.ct.split("-").map(Number), a = equipeAtual[ai], p = a.pessoas[pi];
         const digitos = p.telefone.replace(/\D/g, ""), assunto = encodeURIComponent("Contato pelo Portal BI GERAR");
         $("ct-modal-conteudo").innerHTML = `
           ${foto(p, "ct-foto-grande")}
           <h3 id="ct-modal-nome">${escaparHTML(p.nome)}</h3>
           <p class="ct-modal-cargo">${escaparHTML(p.cargo)}</p>
-          <p class="ct-modal-area">${escaparHTML(a.area)} · ${escaparHTML(a.descricao)}</p>
+          <p class="ct-modal-area">${escaparHTML(a.area)}${a.descricao ? ` · ${escaparHTML(a.descricao)}` : ""}</p>
           <dl class="ct-dados">
-            <div><dt>Telefone</dt><dd>${escaparHTML(p.telefone)}</dd></div>
-            <div><dt>E-mail${p.emailSetor ? " do setor" : ""}</dt><dd>${escaparHTML(p.email)}</dd></div>
+            ${p.telefone ? `<div><dt>Telefone</dt><dd>${escaparHTML(p.telefone)}</dd></div>` : ""}
+            ${p.email ? `<div><dt>E-mail${p.emailSetor ? " do setor" : ""}</dt><dd>${escaparHTML(p.email)}</dd></div>` : ""}
           </dl>
           <div class="ct-acoes">
-            <a class="ct-botao ct-whats" href="https://wa.me/55${digitos}" target="_blank" rel="noopener">WhatsApp</a>
-            <a class="ct-botao" href="tel:+55${digitos}">Ligar</a>
-            <a class="ct-botao" href="mailto:${escaparHTML(p.email)}?subject=${assunto}">Enviar e-mail</a>
-            <button type="button" class="ct-botao" data-ct-copiar="${escaparHTML(p.email)}">Copiar e-mail</button>
+            ${digitos ? `<a class="ct-botao ct-whats" href="https://wa.me/55${digitos}" target="_blank" rel="noopener">WhatsApp</a>
+            <a class="ct-botao" href="tel:+55${digitos}">Ligar</a>` : ""}
+            ${p.email ? `<a class="ct-botao" href="mailto:${escaparHTML(p.email)}?subject=${assunto}">Enviar e-mail</a>
+            <button type="button" class="ct-botao" data-ct-copiar="${escaparHTML(p.email)}">Copiar e-mail</button>` : ""}
           </div>`;
         if (typeof modal.showModal === "function") modal.showModal(); else modal.setAttribute("open", "");
       });
