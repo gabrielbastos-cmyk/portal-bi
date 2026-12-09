@@ -1294,14 +1294,17 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     const pcCnpj = v => { const d = String(v || "").replace(/\D/g, ""); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : (v || "—"); };
     const pcMsg = (t, tipo = "info") => { const m = $("pc-mensagem"); if (m) { m.textContent = t; m.dataset.tipo = tipo; } };
 
+    // Mesmo critério do Supabase: o termo vale para todo identificador que o contém (palavra inteira).
+    const pcNorm = v => normalize(v).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    const pcCasa = (identificador, termos) => { const id = ` ${pcNorm(identificador)} `; return termos.some(t => t && id.includes(` ${t} `)); };
     function pcIdsAtivos() {
       if (currentProfile?.role !== "admin") return null; // parceiro: a RLS já filtra
       const p = pcListaParceiros[Number($("pc-parceiro")?.value)];
-      return p ? (p.identificadores || []).map(normalize) : [];
+      return p ? (p.identificadores || []).map(pcNorm).filter(Boolean) : [];
     }
     function pcLinhas() {
       const ids = pcIdsAtivos();
-      let linhas = ids ? pcDados.filter(r => ids.includes(normalize(r.identificador))) : pcDados;
+      let linhas = ids ? pcDados.filter(r => pcCasa(r.identificador, ids)) : pcDados;
       const emp = $("pc-empresa")?.value;
       if (emp) linhas = linhas.filter(r => String(r.cnpj || "").replace(/\D/g, "") === emp);
       return linhas;
@@ -1328,7 +1331,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
     function pcPreencherFiltros() {
       const ids = pcIdsAtivos();
-      const base = ids ? pcDados.filter(r => ids.includes(normalize(r.identificador))) : pcDados;
+      const base = ids ? pcDados.filter(r => pcCasa(r.identificador, ids)) : pcDados;
       const empresas = new Map();
       base.forEach(r => { const c = String(r.cnpj || "").replace(/\D/g, ""); if (c && !empresas.has(c)) empresas.set(c, r.empresa || pcCnpj(c)); });
       const selE = $("pc-empresa"), atualE = selE.value;
@@ -1428,7 +1431,19 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     }
 
     // ---------- Administração: cadastro de parceiros
-    let paLista = [];
+    let paLista = [], paIdentificadores = [];
+    // Mostra, enquanto digita, quais identificadores da Carteira o cadastro vai pegar.
+    function paPrevia() {
+      const alvo = $("pa-previa");
+      if (!alvo) return;
+      const termos = ($("pa-ids")?.value || "").split(",").map(pcNorm).filter(Boolean);
+      if (!termos.length) { alvo.innerHTML = ""; return; }
+      const pegos = paIdentificadores.filter(x => pcCasa(x.identificador, termos));
+      const empresas = pegos.reduce((t, x) => t + (Number(x.empresas) || 0), 0);
+      alvo.innerHTML = pegos.length
+        ? `<strong>Vai incluir ${pegos.length} identificador(es) · ${empresas} empresa(s):</strong><span>${pegos.map(x => escaparHTML(x.identificador)).join("</span><span>")}</span>`
+        : "<strong>Nenhum identificador da Carteira contém esse termo.</strong>";
+    }
     const paMsg = (t, tipo = "info") => { const m = $("pa-mensagem"); if (m) { m.textContent = t; m.dataset.tipo = tipo; } };
     async function carregarParceirosAdmin() {
       const corpo = $("pa-lista");
@@ -1440,7 +1455,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         sb.from("parceiro_acessos").select("*").order("nome"),
         sb.rpc("portal_identificadores").then(r => (Array.isArray(r.data) ? r.data : []), () => [])
       ]);
+      paIdentificadores = ids;
       $("pa-ids-lista").innerHTML = ids.map(x => `<option value="${escaparHTML(x.identificador)}">${escaparHTML(`${x.empresas} empresa(s)`)}</option>`).join("");
+      paPrevia();
       if (error) { corpo.innerHTML = `<tr><td colspan="4">${/does not exist|schema cache/i.test(error.message || "") ? "Falta rodar o parceiros.sql no Supabase." : escaparHTML(friendlyError(error))}</td></tr>`; return; }
       paLista = data || [];
       const email = id => adminUsers.find(u => u.id === id)?.email || id;
@@ -1463,15 +1480,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           const { error } = await sb.from("parceiro_acessos").upsert({ user_id, nome, identificadores, atualizado_em: new Date().toISOString() }, { onConflict: "user_id" });
           if (error) throw error;
           paMsg(`${nome} salvo. No próximo acesso, o login verá “Meus jovens” e “Localidade GERAR”.`, "success");
-          $("pa-usuario").value = ""; $("pa-nome").value = ""; $("pa-ids").value = "";
+          $("pa-usuario").value = ""; $("pa-nome").value = ""; $("pa-ids").value = ""; paPrevia();
           await carregarParceirosAdmin();
         } catch (error) {
           paMsg(/does not exist|schema cache/i.test(error?.message || "") ? "Falta rodar o parceiros.sql no Supabase." : `Não foi possível salvar: ${friendlyError(error)}`, "error");
         } finally { setLoading(botao, false); }
       });
+      $("pa-ids").addEventListener("input", paPrevia);
       $("pa-lista").addEventListener("click", async e => {
         const ed = e.target.closest("[data-pa-editar]"), rm = e.target.closest("[data-pa-remover]");
-        if (ed) { const p = paLista.find(x => x.user_id === ed.dataset.paEditar); if (!p) return; $("pa-usuario").value = p.user_id; $("pa-nome").value = p.nome; $("pa-ids").value = (p.identificadores || []).join(", "); $("pa-nome").focus(); }
+        if (ed) { const p = paLista.find(x => x.user_id === ed.dataset.paEditar); if (!p) return; $("pa-usuario").value = p.user_id; $("pa-nome").value = p.nome; $("pa-ids").value = (p.identificadores || []).join(", "); paPrevia(); $("pa-nome").focus(); }
         if (rm) {
           const p = paLista.find(x => x.user_id === rm.dataset.paRemover);
           if (!p || !window.confirm(`Tirar o acesso de parceiro de ${p.nome}?`)) return;
