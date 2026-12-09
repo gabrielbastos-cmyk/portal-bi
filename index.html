@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261207-projecao-v2">
+      <link rel="stylesheet" href="./style.css?v=20261209-polos">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261207-projecao-v2" defer></script>
+      <script src="./script.js?v=20261209-polos" defer></script>
 
       <style>
 
@@ -751,6 +751,7 @@
             <div class="pj-filtros">
               <label>Período<select id="pj-ciclo"></select></label>
               <label>Unidade<select id="pj-unidade"></select></label>
+              <label id="pj-local-wrap" hidden>Matriz / polo<select id="pj-local"></select></label>
               <div class="pj-indicadores" role="tablist" aria-label="Indicador">
                 <button type="button" data-pj-indicador="aprendiz_jovens" class="ativo">Aprendiz · jovens</button>
                 <button type="button" data-pj-indicador="aprendiz_faturamento">Aprendiz · faturamento</button>
@@ -774,6 +775,7 @@
                   <button type="button" id="pj-salvar">Salvar</button>
                 </div>
                 <p class="pj-base" id="pj-base">—</p>
+                <p class="pj-total-aviso" id="pj-total-aviso" hidden>Este é o <strong>total da subsede</strong>: a soma da matriz e de todos os polos. Para preencher, escolha a matriz ou um polo em "Matriz / polo".</p>
 
                 <div class="pj-preencher" id="pj-preencher">
                   <strong>Preencher rápido</strong>
