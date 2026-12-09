@@ -992,7 +992,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     // PROJEÇÃO DE META — QUEM É SUPERINTENDÊNCIA E QUEM É O SR. FRANCISCO (admin)
     // ==================================================
     let papeisProjecaoIniciado = false;
-    const NOME_PAPEL_PROJECAO = { superintendencia: "Superintendência", francisco: "Sr. Francisco (meta final)" };
+    const NOME_PAPEL_PROJECAO = { coordenador: "Coordenador", superintendencia: "Superintendência", francisco: "Sr. Francisco (meta final)" };
+    let papeisProjecao = [];
+
+    function desenharUnidadesPapel(marcadas = []) {
+      const lista = $("pj-papel-unidades");
+      if (!lista) return;
+      const set = new Set(marcadas);
+      lista.innerHTML = listaSubsedesRelatorio().map(u => `<label><input type="checkbox" value="${escaparHTML(u)}" ${set.has(u) ? "checked" : ""}> ${escaparHTML(u)}</label>`).join("");
+      $("pj-papel-unidades-wrap").hidden = $("pj-papel-tipo").value !== "coordenador";
+    }
 
     async function carregarPapeisProjecao() {
       if (!$("pj-papeis-card") || !sb) return;
@@ -1010,11 +1019,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         if (msg) { msg.textContent = /does not exist|schema cache/i.test(error.message || "") ? "Rode o arquivo projecao.sql no Supabase para ativar a Projeção de meta." : friendlyError(error); msg.className = "message-error"; }
         return;
       }
+      papeisProjecao = data || [];
       const emailDe = new Map(adminUsers.map(u => [u.id, u.email]));
-      $("pj-papeis-lista").innerHTML = (data || []).length ? data.map(p => `<tr><td>${escaparHTML(emailDe.get(p.user_id) || p.user_id)}</td>
+      const ordem = { coordenador: 0, superintendencia: 1, francisco: 2 };
+      $("pj-papeis-lista").innerHTML = papeisProjecao.length ? [...papeisProjecao].sort((a, b) => ordem[a.papel] - ordem[b.papel]).map(p => `<tr><td>${escaparHTML(emailDe.get(p.user_id) || p.user_id)}</td>
           <td>${NOME_PAPEL_PROJECAO[p.papel] || p.papel}</td>
-          <td><div class="ca-botoes"><button type="button" class="relatorio-remover" data-pj-remover="${escaparHTML(p.user_id)}">Remover</button></div></td></tr>`).join("")
-        : '<tr><td colspan="3">Ninguém cadastrado ainda.</td></tr>';
+          <td>${p.papel === "coordenador" ? escaparHTML((p.unidades || []).join(", ") || "nenhuma marcada") : "Todas"}</td>
+          <td><div class="ca-botoes"><button type="button" class="relatorio-secundario" data-pj-editar="${escaparHTML(p.user_id)}">Editar</button>
+            <button type="button" class="relatorio-remover" data-pj-remover="${escaparHTML(p.user_id)}">Remover</button></div></td></tr>`).join("")
+        : '<tr><td colspan="4">Ninguém cadastrado ainda.</td></tr>';
+      if (!$("pj-papel-unidades").children.length) desenharUnidadesPapel();
     }
 
     function configurarPapeisProjecao() {
@@ -1024,12 +1038,29 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       $("pj-papel-salvar")?.addEventListener("click", async () => {
         const userId = $("pj-papel-usuario").value, papel = $("pj-papel-tipo").value;
         if (!userId) { msg("Escolha o login.", "error"); return; }
-        const { error } = await sb.from("projecao_papeis").upsert({ user_id: userId, papel }, { onConflict: "user_id" });
-        if (error) { msg(friendlyError(error), "error"); return; }
-        msg(`Salvo: ${adminUsers.find(u => u.id === userId)?.email || "usuário"} agora é ${NOME_PAPEL_PROJECAO[papel]}.`);
+        const unidades = papel === "coordenador" ? [...$("pj-papel-unidades").querySelectorAll("input:checked")].map(i => i.value) : [];
+        if (papel === "coordenador" && !unidades.length) { msg("Marque pelo menos uma unidade do coordenador.", "error"); return; }
+        const { error } = await sb.from("projecao_papeis").upsert({ user_id: userId, papel, unidades }, { onConflict: "user_id" });
+        if (error) {
+          msg(/check constraint|unidades/i.test(error.message || "") ? "Falta rodar o projecao-v2.sql no Supabase para liberar coordenadores." : friendlyError(error), "error");
+          return;
+        }
+        msg(`Salvo: ${adminUsers.find(u => u.id === userId)?.email || "usuário"} agora é ${NOME_PAPEL_PROJECAO[papel]}${unidades.length ? ` de ${unidades.join(", ")}` : ""}.`);
+        desenharUnidadesPapel();
         carregarPapeisProjecao();
       });
+      $("pj-papel-tipo")?.addEventListener("change", () => { $("pj-papel-unidades-wrap").hidden = $("pj-papel-tipo").value !== "coordenador"; });
       $("pj-papeis-lista")?.addEventListener("click", async e => {
+        const editar = e.target.dataset?.pjEditar;
+        if (editar) {
+          const p = papeisProjecao.find(x => x.user_id === editar);
+          if (!p) return;
+          $("pj-papel-usuario").value = p.user_id;
+          $("pj-papel-tipo").value = p.papel;
+          desenharUnidadesPapel(p.unidades || []);
+          $("pj-papeis-card").scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
         const id = e.target.dataset?.pjRemover;
         if (!id || !window.confirm("Tirar este login da Projeção de meta?")) return;
         const { error } = await sb.from("projecao_papeis").delete().eq("user_id", id);
@@ -8745,7 +8776,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const numeroQuadrimestre = ym => Math.floor((Number(ym.slice(5, 7)) - 1) / 4) + 1;
       const nomeQuadrimestre = ym => `${numeroQuadrimestre(ym)}º Quadrimestre ${ym.slice(0, 4)}`;
 
-      let iniciado = false, papel = null, indicador = "aprendiz_jovens", grafico = null;
+      let iniciado = false, papel = null, indicador = "aprendiz_jovens", grafico = null, unidadesCoordenador = null;
       let historico = [], metas = new Map(), observacoes = new Map();
       const edicoes = new Map(), edicoesObs = new Map();
 
@@ -9012,6 +9043,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       function unidadesPermitidas() {
         const todas = listaSubsedesRelatorio();
         if (papel !== "coordenador") return todas;
+        // Coordenador cadastrado na Administração: só as unidades marcadas para ele.
+        if (unidadesCoordenador) return todas.filter(u => unidadesCoordenador.some(x => normalize(x) === normalize(u)));
         const minhas = new Set((currentAccess.subsedes || []).map(unidadeProjecao).filter(Boolean));
         historico.forEach(r => minhas.add(r.unidade));
         return todas.filter(u => minhas.has(u));
@@ -9128,15 +9161,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         papel = null;
         if (currentProfile?.role === "admin") papel = "admin";
         else {
-          const { data } = await sb.from("projecao_papeis").select("papel").eq("user_id", currentUser.id).maybeSingle().then(r => r, () => ({ data: null }));
-          if (data?.papel) papel = data.papel;
+          const { data } = await sb.from("projecao_papeis").select("*").eq("user_id", currentUser.id).maybeSingle().then(r => r, () => ({ data: null }));
+          if (data?.papel) { papel = data.papel; unidadesCoordenador = data.papel === "coordenador" ? (data.unidades || []) : null; }
           // Coordenador (supervisor) só entra se o admin liberou o módulo "Projeção de meta".
           else if (currentProfile?.role === "supervisor" && moduloPermitido("projecao_metas")) papel = "coordenador";
         }
         section.hidden = !papel;
         nav.hidden = !papel;
         if (!papel) return;
-        el("pj-papel").textContent = { admin: "Você: administrador (pode preencher tudo)", superintendencia: "Você: superintendência", francisco: "Você: Sr. Francisco — meta final", coordenador: "Você: coordenador" }[papel];
+        el("pj-papel").textContent = { admin: "Você: administrador (pode preencher tudo)", superintendencia: "Você: superintendência", francisco: "Você: Sr. Francisco — meta final",
+          coordenador: "Você: coordenador — preenche a sua coluna e vê as demais" }[papel];
         if (iniciado) return;
         iniciado = true;
         el("pj-unidade").addEventListener("change", renderizar);
