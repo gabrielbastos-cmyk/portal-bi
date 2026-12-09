@@ -767,6 +767,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       configurarAcessoSubstituicoes();
       configurarAcessoEaD();
       configurarParceiro().catch(error => console.warn("Parceiros:", error));
+      configurarRegistroAcessos();
       configurarAcessoMetasAprendiz();
       configurarAcessoMetasEstagio();
       if (typeof window.configurarMeusResultados === "function") window.configurarMeusResultados();
@@ -1396,8 +1397,30 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       $("pc-empresas-corpo").innerHTML = emp.map(e => `<tr><td>${escaparHTML(e.nome || "—")}</td><td>${escaparHTML(pcCnpj(e.cnpj))}</td><td>${escaparHTML(e.id || "—")}</td><td>${e.a.toLocaleString("pt-BR")}</td><td class="${e.v > 0 ? "pc-sobe" : e.v < 0 ? "pc-cai" : ""}">${e.v == null ? "—" : (e.v > 0 ? "+" : "") + e.v}</td><td>${e.ent}</td><td>${e.sai}</td><td>${pcMoeda(e.fat)}</td></tr>`).join("") || '<tr><td colspan="8">Sem dados.</td></tr>';
       pcRenderizarJovens(linhas, mes);
       pcUltimo = { linhas, mes, emp, c };
+      pcRenderizarVencendo();
     }
-    let pcUltimo = null;
+    let pcUltimo = null, pcVencDias = 90;
+    // Contratos que terminam a partir de hoje (dos jovens ativos no último mês da base).
+    const pcHoje = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+    const pcDataObj = v => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null; };
+    function pcVencendo(linhas, dias = 90) {
+      const meses = [...new Set(linhas.map(r => pcMes(r.periodo_referencia)).filter(Boolean))].sort();
+      const ult = meses.at(-1), hoje = pcHoje(), vistos = new Set();
+      return linhas.filter(r => pcMes(r.periodo_referencia) === ult && pcAtivo(r)).filter(r => { const k = pcChave(r); if (vistos.has(k)) return false; vistos.add(k); return true; })
+        .map(r => { const f = pcDataObj(r.data_fim); return f ? { r, fim: f, faltam: Math.round((f - hoje) / 86400000) } : null; })
+        .filter(x => x && x.faltam >= 0 && x.faltam <= dias).sort((a, b) => a.faltam - b.faltam);
+    }
+    function pcRenderizarVencendo() {
+      const corpo = $("pc-venc-corpo");
+      if (!corpo) return;
+      const linhas = pcLinhas(), todos = pcVencendo(linhas, 90);
+      const conta = d => todos.filter(x => x.faltam <= d).length;
+      $("pc-venc-resumo").innerHTML = [30, 60, 90].map(d => `<button type="button" class="pc-venc-card ${d === pcVencDias ? "ativo" : ""}" data-venc="${d}"><strong>${conta(d)}</strong><span>em até ${d} dias</span></button>`).join("");
+      document.querySelectorAll("#pc-vencendo [data-venc]").forEach(b => b.classList.toggle("ativo", Number(b.dataset.venc) === pcVencDias));
+      const lista = todos.filter(x => x.faltam <= pcVencDias);
+      corpo.innerHTML = lista.map(({ r, faltam }) => `<tr class="${faltam <= 30 ? "pc-urgente" : ""}"><td>${escaparHTML(r.aprendiz || "—")}</td><td>${escaparHTML(r.empresa || "—")}</td><td>${escaparHTML(r.cidade || "—")}</td><td>${pcData(r.data_fim)}</td><td>${faltam === 0 ? "hoje" : faltam === 1 ? "1 dia" : `${faltam} dias`}</td></tr>`).join("")
+        || `<tr><td colspan="5">Nenhum contrato termina nos próximos ${pcVencDias} dias.</td></tr>`;
+    }
     function pcRenderizarJovens(linhas = pcUltimo?.linhas || [], mes = $("pc-mes")?.value) {
       const busca = normalize($("pc-busca")?.value || "");
       const vistos = new Set();
@@ -1432,9 +1455,33 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           linhas: c.meses.map(m => [pcRotuloMes(m), c.ativosPorMes.get(m)?.size || 0, c.entradas.get(m) || 0, c.saidas.get(m) || 0, c.fatPorMes.get(m) || 0]) },
         { nome: "Por empresa", titulo: `Por empresa — ${pcRotuloMes(mes)}`, colunas: [{ titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Identificador" }, { titulo: "Ativos", tipo: "inteiro" }, { titulo: "Variação no mês", tipo: "inteiro" }, { titulo: "Contratações", tipo: "inteiro" }, { titulo: "Encerramentos", tipo: "inteiro" }, { titulo: "Faturamento", tipo: "moeda" }],
           linhas: emp.map(e => [e.nome, pcCnpj(e.cnpj), e.id, e.a, e.v, e.ent, e.sai, e.fat]) },
+        { nome: "Contratos vencendo", titulo: "Contratos que terminam nos próximos 90 dias (a partir de hoje)", colunas: [{ titulo: "Jovem" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Cidade" }, { titulo: "Fim do contrato" }, { titulo: "Dias que faltam", tipo: "inteiro" }],
+          linhas: pcVencendo(linhas, 90).map(({ r, faltam }) => [r.aprendiz, r.empresa, pcCnpj(r.cnpj), r.cidade, pcData(r.data_fim), faltam]) },
         { nome: "Jovens em contrato", titulo: `Jovens em contrato — ${pcRotuloMes(mes)}`, colunas: [{ titulo: "Jovem" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Cidade" }, { titulo: "Início" }, { titulo: "Fim do contrato" }, { titulo: "Tipo" }, { titulo: "Carga horária" }],
           linhas: atuais.map(r => [r.aprendiz, r.empresa, pcCnpj(r.cnpj), r.cidade, pcData(r.data_inicio), pcData(r.data_fim), r.tipo_contrato, r.carga_horaria]) }
       ]);
+    }
+    async function pcBaixarPdf() {
+      const botao = $("pc-pdf"), corpo = { acao: "baixar_parceiro", mes: $("pc-mes")?.value || "" };
+      if (currentProfile?.role === "admin") {
+        const p = pcListaParceiros[Number($("pc-parceiro")?.value)];
+        if (!p) { pcMsg("Escolha o parceiro.", "error"); return; }
+        corpo.parceiro_user_id = p.user_id;
+      }
+      setLoading(botao, true, "Gerando PDF…");
+      try {
+        const { data, error } = await sb.functions.invoke("relatorio-semanal", { body: corpo });
+        if (error || !data?.pdf_base64) throw new Error(await erroDaFuncao(error, data));
+        const bytes = Uint8Array.from(atob(data.pdf_base64), c => c.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+        const a = document.createElement("a");
+        a.href = url; a.download = data.nome || "relatorio-do-mes.pdf"; a.style.display = "none";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        pcMsg("Relatório do mês baixado.", "info");
+      } catch (error) {
+        pcMsg(`Não foi possível gerar o PDF: ${error.message}`, "error");
+      } finally { setLoading(botao, false); }
     }
     function prepararParceiro() {
       if (pcPronto) return;
@@ -1443,6 +1490,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       $("pc-mes").addEventListener("change", pcRenderizar);
       $("pc-busca").addEventListener("input", () => pcRenderizarJovens());
       $("pc-exportar").addEventListener("click", pcExportar);
+      $("pc-vencendo").addEventListener("click", e => { const b = e.target.closest("[data-venc]"); if (!b) return; pcVencDias = Number(b.dataset.venc); pcRenderizarVencendo(); });
+      $("pc-pdf").addEventListener("click", pcBaixarPdf);
       $("pc-parceiro").addEventListener("change", () => { $("pc-empresa").value = ""; pcPreencherFiltros(); pcRenderizar(); });
     }
 
@@ -1485,6 +1534,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       $("ph-jovens-num").textContent = a.toLocaleString("pt-BR");
       $("ph-jovens-sub").textContent = `jovens ativos em ${pcRotuloMes(ult)}${b == null ? "" : ` · ${a - b >= 0 ? "+" : ""}${a - b} no mês`}`;
       $("ph-fat-num").textContent = pcMoeda(c.fatPorMes.get(ult) || 0);
+      const venc = pcVencendo(pcDados, 90), v30 = venc.filter(x => x.faltam <= 30).length;
+      $("ph-atalho-venc").hidden = false;
+      $("ph-venc-num").textContent = venc.length.toLocaleString("pt-BR");
+      $("ph-venc-sub").textContent = venc.length ? `nos próximos 90 dias${v30 ? ` · ${v30} em até 30 dias` : ""}` : "nenhum nos próximos 90 dias";
+      $("ph-atalho-venc").classList.toggle("tem-alerta", v30 > 0);
       $("ph-fat-sub").textContent = `em ${pcRotuloMes(ult)}`;
     }
     const PH_STATUS = { "Recebida": "recebida", "Em análise": "analise", "Em desenvolvimento": "dev", "Concluída": "ok", "Não será feita": "nao" };
@@ -1509,6 +1563,67 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       } catch (error) {
         msg.textContent = `Não foi possível enviar: ${friendlyError(error)}`; msg.dataset.tipo = "error";
       } finally { setLoading(botao, false); }
+    }
+
+    // ---------- Registro de acessos (portal_acessos — acessos.sql)
+    const ACESSO_TELAS = {
+      "inicio": "Visão geral", "meus-resultados-section": "Meus resultados", "projecao-section": "Projeção de meta", "dashboards": "Meus dashboards",
+      "vagas-aprendiz-section": "Vagas Aprendiz", "carteira-consultores-section": "Carteira dos Consultores", "substituicoes-section": "Substituições",
+      "ead-section": "Análise Geográfica / Localidade GERAR", "parceiro-section": "Meus jovens", "contatos-section": "Contatos GERAR",
+      "metas-aprendiz-section": "Metas do Aprendiz", "metas-estagio-section": "Metas Estágio", "admin-section": "Administração"
+    };
+    let acessoUltimo = {}, acessoTabelaOk = true;
+    function registrarAcesso(tela) {
+      if (!acessoTabelaOk || !currentUser?.id || !sb) return;
+      // Cada tela conta no máximo uma vez a cada 10 minutos (evita registro repetido).
+      const agora = Date.now(), chave = `${currentUser.id}|${tela}`;
+      if (acessoUltimo[chave] && agora - acessoUltimo[chave] < 600000) return;
+      acessoUltimo[chave] = agora;
+      sb.from("portal_acessos").insert({ tela }).then(({ error }) => {
+        if (error && /does not exist|schema cache/i.test(error.message || "")) acessoTabelaOk = false;
+      }, () => {});
+    }
+    function configurarRegistroAcessos() {
+      if (window.__acessosConfigurados) return;
+      window.__acessosConfigurados = true;
+      registrarAcesso("entrada");
+      const porHash = () => { const id = (location.hash || "").slice(1); if (ACESSO_TELAS[id]) registrarAcesso(ACESSO_TELAS[id]); };
+      window.addEventListener("hashchange", porHash);
+      document.addEventListener("click", e => {
+        const a = e.target.closest("a[href^='#']");
+        const id = a ? a.getAttribute("href").slice(1) : "";
+        if (ACESSO_TELAS[id]) registrarAcesso(ACESSO_TELAS[id]);
+      });
+    }
+    window.registrarAcesso = registrarAcesso;
+
+    async function carregarAcessosAdmin() {
+      const corpo = $("ac-lista");
+      if (!corpo) return;
+      const dias = Number($("ac-dias").value) || 30, so = $("ac-quem").value === "parceiros";
+      corpo.innerHTML = '<tr><td colspan="6">Carregando…</td></tr>';
+      sb.rpc("portal_acessos_limpar").then(() => {}, () => {});
+      const { data, error } = await sb.rpc("portal_resumo_acessos", { p_dias: dias });
+      if (error) { corpo.innerHTML = `<tr><td colspan="6">${/does not exist|schema cache|Could not find/i.test(error.message || "") ? "Falta rodar o acessos.sql no Supabase." : escaparHTML(friendlyError(error))}</td></tr>`; return; }
+      const email = id => adminUsers.find(u => u.id === id)?.email || "login removido";
+      const lista = (Array.isArray(data) ? data : []).filter(x => !so || x.parceiro);
+      const dt = v => { const d = new Date(v); return isNaN(d) ? "—" : d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }); };
+      const haQuanto = v => { const dd = Math.floor((Date.now() - new Date(v)) / 86400000); return dd <= 0 ? "hoje" : dd === 1 ? "ontem" : `há ${dd} dias`; };
+      corpo.innerHTML = lista.map(x => `<tr><td>${escaparHTML(email(x.user_id))}</td><td>${x.parceiro ? `<strong>${escaparHTML(x.parceiro)}</strong>` : escaparHTML(x.papel || "—")}</td>
+        <td>${dt(x.ultimo_acesso)} <small class="muted">${haQuanto(x.ultimo_acesso)}</small></td><td>${x.dias_com_acesso}</td><td>${x.entradas}</td>
+        <td>${(x.telas || []).slice(0, 3).map(t => `<span class="ac-tela">${escaparHTML(t.tela)} · ${t.vezes}</span>`).join(" ") || "—"}</td></tr>`).join("")
+        || `<tr><td colspan="6">${so ? "Nenhum parceiro entrou" : "Ninguém entrou"} no período.</td></tr>`;
+      // Quem é parceiro e nunca entrou no período.
+      if (so && paLista.length) {
+        const nunca = paLista.filter(p => !lista.some(x => x.user_id === p.user_id));
+        if (nunca.length) corpo.innerHTML += nunca.map(p => `<tr class="ac-nunca"><td>${escaparHTML(email(p.user_id))}</td><td><strong>${escaparHTML(p.nome)}</strong></td><td colspan="4">Não entrou nos últimos ${dias} dias</td></tr>`).join("");
+      }
+    }
+    function configurarAcessosAdmin() {
+      if (!$("acessos-card") || $("acessos-card").dataset.pronto) return;
+      $("acessos-card").dataset.pronto = "1";
+      ["ac-quem", "ac-dias"].forEach(id => $(id).addEventListener("change", carregarAcessosAdmin));
+      $("ac-atualizar").addEventListener("click", carregarAcessosAdmin);
     }
 
     // ---------- Administração: sugestões dos parceiros
@@ -1755,6 +1870,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         { alvo: "#pc-grafico-ativos", bloco: ".pc-painel", titulo: "Evolução", texto: "Quantos jovens estavam ativos em cada mês." },
         { alvo: "#pc-grafico-mov", bloco: ".pc-painel", titulo: "Entradas e saídas", texto: "Em verde, as contratações; em laranja, os encerramentos de contrato em cada mês." },
         { alvo: "#pc-grafico-fat", bloco: ".pc-painel", titulo: "Faturamento", texto: "Quanto o grupo pagou em cada mês (soma das contribuições mensais dos contratos)." },
+        { alvo: "#pc-vencendo", titulo: "Contratos vencendo", texto: "Jovens cujo contrato termina nos próximos 30, 60 ou 90 dias, a partir de hoje. Os de até 30 dias ficam destacados. Bom para planejar a reposição." },
+        { alvo: "#pc-pdf", titulo: "Relatório do mês (PDF)", texto: "Baixa um PDF com o resumo do mês, a evolução, o faturamento, as empresas e os contratos vencendo, com o visual do seu grupo." },
         { alvo: "#pc-empresas-corpo", bloco: ".pc-painel", titulo: "Por empresa", texto: "Cada empresa do grupo com os jovens ativos, a variação, as contratações e os encerramentos do mês." },
         { alvo: "#pc-jovens-corpo", bloco: ".pc-painel", titulo: "Jovens em contrato", texto: "Quem está em contrato no mês, com empresa, cidade, início e fim do contrato. Use a busca para achar alguém." },
         { alvo: "#pc-exportar", titulo: "Excel", texto: "Baixa a evolução, a tabela por empresa e a lista de jovens em Excel." }
@@ -1910,6 +2027,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         carregarParceirosAdmin().catch(() => {});
         configurarSugestoesAdmin();
         carregarSugestoesAdmin().catch(() => {});
+        configurarAcessosAdmin();
+        carregarParceirosAdmin().catch(() => {}).finally(() => carregarAcessosAdmin().catch(() => {}));
         preencherListaUsuarios();
         renderizarDashboardsAdministrativos();
       } catch (error) {
