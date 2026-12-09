@@ -8229,7 +8229,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       let iniciado = false, carregando = false, grafico = null;
       let perfil = null;            // { nome, outros_nomes, subsede }
-      let contratos = [], metas = [], posicao = null, subs = [], vagas = [], totais = [], atividades = [];
+      let contratos = [], metas = [], posicao = null, subs = [], vagas = [], totais = [], atividades = [], reunioes = [];
+      let filtroReu = "todas";
+      const ANDAMENTO_ABERTO = ["Agendada", "Realizada", "Proposta enviada", "Em negociação"];
+      // Quem pode anotar: o próprio consultor, ou o admin na prévia de um consultor que tem login ligado.
+      const podeAnotar = () => ehConsultor() || (ehAdmin() && Boolean(perfil?.user_id));
       const unidadeSel = () => el("mr-unidade")?.value || "";
       const segundaFeira = (d = new Date()) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
       const dataBR = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString("pt-BR") : "—";
@@ -8276,12 +8280,33 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         el("mr-unidade")?.addEventListener("change", renderizar);
         el("mr-ativ-semana")?.addEventListener("change", preencherSemana);
         el("mr-ativ-salvar")?.addEventListener("click", salvarSemana);
+        el("mr-reu-salvar")?.addEventListener("click", salvarReuniao);
+        el("mr-reu-nova")?.addEventListener("click", () => limparReuniao());
+        el("mr-reu-corpo")?.addEventListener("click", e => {
+          const tr = e.target.closest("tr[data-reu-id]");
+          if (!tr || !podeAnotar() || e.target.tagName === "SELECT") return;
+          editarReuniao(Number(tr.dataset.reuId));
+        });
+        el("mr-reu-corpo")?.addEventListener("change", async e => {
+          const id = e.target.dataset?.reuAndamento;
+          if (!id) return;
+          const { error } = await sb.from("consultor_reunioes").update({ andamento: e.target.value }).eq("id", Number(id));
+          if (error) { msgReu(`Não foi possível mudar o andamento: ${friendlyError(error)}`, "error"); return; }
+          const r = reunioes.find(x => x.id === Number(id)); if (r) r.andamento = e.target.value;
+          msgReu("Andamento atualizado.", "success");
+          renderizarReunioes(); renderizarAtividades();
+        });
+        document.querySelectorAll("[data-reu-filtro]").forEach(b => b.addEventListener("click", () => {
+          filtroReu = b.dataset.reuFiltro;
+          document.querySelectorAll("[data-reu-filtro]").forEach(x => x.classList.toggle("ativo", x === b));
+          renderizarReunioes();
+        }));
         el("mr-pdf")?.addEventListener("click", baixarPdf);
         el("mr-exportar")?.addEventListener("click", exportar);
         el("mr-ver-como")?.addEventListener("focus", () => { if (el("mr-ver-como").options.length <= 1) preencherVerComo(); });
         el("mr-ver-como")?.addEventListener("change", async e => {
-          const [nome, subsede, outros] = (e.target.value || "").split("|");
-          perfil = nome ? { nome, subsede: subsede || "", outros_nomes: outros ? outros.split(",") : [] } : null;
+          const [nome, subsede, outros, userId] = (e.target.value || "").split("|");
+          perfil = nome ? { nome, subsede: subsede || "", outros_nomes: outros ? outros.split(",") : [], user_id: userId || "" } : null;
           await carregar();
         });
         if (ehAdmin()) {
@@ -8297,14 +8322,14 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             : "Seu login ainda não foi ligado ao seu nome na Carteira. Peça ao administrador para liberar seu acesso.", "error");
           return;
         }
-        perfil = data;
+        perfil = { ...data, user_id: currentUser.id };
         await carregar();
       }
 
       async function preencherVerComo() {
         const select = el("mr-ver-como");
         if (!select) return;
-        const { data } = await sb.from("consultor_acessos").select("nome, outros_nomes, subsede").order("nome");
+        const { data } = await sb.from("consultor_acessos").select("nome, outros_nomes, subsede, user_id").order("nome");
         const ligados = new Map((data || []).map(c => [chave(c.nome), c]));
         const daCarteira = typeof window.nomesCarteira === "function" ? window.nomesCarteira() : [];
         const todos = [...new Set([...(data || []).map(c => c.nome), ...daCarteira])].sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -8312,7 +8337,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         select.replaceChildren(new Option("Escolha um consultor", ""));
         todos.forEach(n => {
           const c = ligados.get(chave(n));
-          select.add(new Option(`${n}${c ? " ✓" : ""}`, [n, c?.subsede || "", (c?.outros_nomes || []).join(",")].join("|")));
+          select.add(new Option(`${n}${c ? " ✓" : ""}`, [n, c?.subsede || "", (c?.outros_nomes || []).join(","), c?.user_id || ""].join("|")));
         });
         if ([...select.options].some(o => o.value === atual)) select.value = atual;
       }
@@ -8328,16 +8353,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           const meus = nomes();
           const doConsultor = r => meus.includes(chave(r.consultor));
           const campos = "periodo_referencia,empresa,cnpj,consultor,cidade,subsede,aprendiz,tipo_contrato,cartao_futuro,contribuicao_mensal,ativo_no_mes";
-          const [c, m, p, s, v, t, a] = await Promise.all([
+          const [c, m, p, s, v, t, a, rr] = await Promise.all([
             lerTudo(() => admin ? sb.from("bi_carteira_consultores").select(campos).eq("consultor", perfil.nome) : sb.from("bi_carteira_consultores").select(campos)),
             lerTudo(() => sb.from("bi_aprendiz_historico").select("data_referencia,subsede,meta_numero_jovens,meta_faturamento").eq("tipo", "Matriz")).catch(() => []),
             sb.rpc("portal_minha_posicao", admin ? { p_nome: perfil.nome } : {}).then(r => r.data || null, () => null),
             lerTudo(() => sb.from(SUB_VIEW).select(SUB_FIELDS.join(","))).catch(() => []),
             lerTudo(() => sb.from("vw_vagas_aprendiz_bi").select("*")).catch(() => []),
             sb.rpc("portal_totais_subsede").then(r => r.data || [], () => []),
-            (admin ? sb.from("consultor_atividades").select("*").eq("consultor", perfil.nome) : sb.from("consultor_atividades").select("*").eq("user_id", currentUser.id))
-              .order("semana", { ascending: false }).limit(26).then(r => r.data || [], () => [])
+            (perfil.user_id ? sb.from("consultor_atividades").select("*").eq("user_id", perfil.user_id) : sb.from("consultor_atividades").select("*").eq("consultor", perfil.nome))
+              .order("semana", { ascending: false }).limit(26).then(r => r.data || [], () => []),
+            perfil.user_id ? sb.from("consultor_reunioes").select("*").eq("user_id", perfil.user_id).order("data", { ascending: false }).limit(300).then(r => r.data || [], () => []) : Promise.resolve([])
           ]);
+          reunioes = rr;
           contratos = admin ? c.filter(doConsultor) : c;
           totais = t.map(x => ({ ...x, subsede: subsedePadrao(x.subsede) }));
           atividades = a;
@@ -8489,6 +8516,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             <td>${esc(r.empresa || r.razao_social || "—")}</td><td>${esc(r.curso_bi || r.curso || r.nome_curso || "—")}</td><td>${r.dias == null ? "—" : inteiro(r.dias)}</td></tr>`).join("")
           : '<tr><td colspan="3">Nenhuma vaga em aberto.</td></tr>';
 
+        renderizarReunioes();
         renderizarAtividades();
 
         // Contratos do mês
@@ -8511,33 +8539,109 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         }));
         sel.value = semanas.includes(atual) ? atual : semanas[0];
         // Admin (prévia) só consulta; quem preenche é o próprio consultor.
-        el("mr-ativ-form").hidden = !ehConsultor();
+        el("mr-ativ-form").hidden = !podeAnotar();
         preencherSemana();
         const ult4 = atividades.slice(0, 4);
-        const media = campo => ult4.length ? Math.round(ult4.reduce((t, x) => t + (Number(x[campo]) || 0), 0) / ult4.length) : 0;
-        el("mr-ativ-resumo").textContent = atividades.length
-          ? `Média das últimas ${ult4.length} semana(s): ${inteiro(media("reunioes"))} reuniões · ${inteiro(media("ligacoes"))} ligações`
+        const mediaL = ult4.length ? Math.round(ult4.reduce((t, x) => t + (Number(x.ligacoes) || 0), 0) / ult4.length) : 0;
+        const mediaR = Math.round(semanas.slice(0, 4).reduce((t, w) => t + reunioesDaSemana(w), 0) / 4 * 10) / 10;
+        el("mr-ativ-resumo").textContent = atividades.length || reunioes.length
+          ? `Média das últimas 4 semanas: ${mediaR.toLocaleString("pt-BR")} reuniões · ${inteiro(mediaL)} ligações`
           : "Nenhuma semana preenchida";
-        el("mr-ativ-corpo").innerHTML = atividades.length ? atividades.map(x => `<tr><td>${dataBR(x.semana)}</td><td>${inteiro(x.reunioes)}</td><td>${inteiro(x.ligacoes)}</td><td>${esc(x.observacao || "—")}</td></tr>`).join("")
-          : `<tr><td colspan="4">${ehConsultor() ? "Preencha a primeira semana acima." : "O consultor ainda não preencheu nenhuma semana."}</td></tr>`;
+        el("mr-ativ-corpo").innerHTML = atividades.length ? atividades.map(x => `<tr><td>${dataBR(x.semana)}</td><td>${inteiro(reunioesDaSemana(x.semana))}</td><td>${inteiro(x.ligacoes)}</td><td>${esc(x.observacao || "—")}</td></tr>`).join("")
+          : `<tr><td colspan="4">${podeAnotar() ? "Preencha a primeira semana acima." : ehAdmin() ? "Este consultor ainda não tem login ligado (Administração → Acesso dos consultores)." : "O consultor ainda não preencheu nenhuma semana."}</td></tr>`;
       }
+      // ---------- lista de reuniões
+      function reunioesDaSemana(segunda) {
+        const ini = new Date(segunda + "T00:00:00"), fim = new Date(ini); fim.setDate(fim.getDate() + 7);
+        return reunioes.filter(r => { const d = new Date(r.data + "T12:00:00"); return d >= ini && d < fim && r.andamento !== "Cancelada"; }).length;
+      }
+      function msgReu(t, tipo = "info") { const m = el("mr-reu-mensagem"); if (m) { m.textContent = t; m.dataset.tipo = tipo; } }
+      const ANDAMENTOS = ["Agendada", "Realizada", "Proposta enviada", "Em negociação", "Fechada (contratou)", "Sem interesse", "Cancelada"];
+      const classeAndamento = a => a === "Fechada (contratou)" ? "ok" : a === "Sem interesse" || a === "Cancelada" ? "perdida" : a === "Agendada" ? "agendada" : "andamento";
+      function renderizarReunioes() {
+        const corpo = el("mr-reu-corpo");
+        if (!corpo) return;
+        el("mr-reu-form").hidden = !podeAnotar();
+        if (!el("mr-reu-data").value) el("mr-reu-data").value = new Date().toISOString().slice(0, 10);
+        const hoje = new Date().toISOString().slice(0, 10);
+        const ha30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+        const lista = reunioes.filter(r => filtroReu === "proximas" ? r.data >= hoje && r.andamento !== "Cancelada"
+          : filtroReu === "abertas" ? ANDAMENTO_ABERTO.includes(r.andamento)
+          : filtroReu === "30" ? r.data >= ha30 && r.data <= hoje : true)
+          .sort((a, b) => filtroReu === "proximas" ? a.data.localeCompare(b.data) : b.data.localeCompare(a.data));
+        const ult30 = reunioes.filter(r => r.data >= ha30 && r.data <= hoje);
+        const fechadas = ult30.filter(r => r.andamento === "Fechada (contratou)").length;
+        const proximas = reunioes.filter(r => r.data >= hoje && r.andamento === "Agendada").length;
+        el("mr-reu-resumo").textContent = reunioes.length
+          ? `Últimos 30 dias: ${inteiro(ult30.length)} reuniões · ${inteiro(fechadas)} fechada(s) · ${inteiro(proximas)} agendada(s) pela frente`
+          : "Nenhuma reunião anotada";
+        corpo.innerHTML = lista.length ? lista.map(r => `<tr data-reu-id="${r.id}" class="${podeAnotar() ? "mr-reu-clicavel" : ""}">
+            <td><strong>${dataBR(r.data)}</strong>${r.hora ? `<small>${esc(String(r.hora).slice(0, 5))}</small>` : ""}</td>
+            <td>${esc(r.empresa)}</td><td>${esc(r.contato || "—")}</td>
+            <td>${podeAnotar()
+              ? `<select class="mr-reu-andamento ${classeAndamento(r.andamento)}" data-reu-andamento="${r.id}" aria-label="Andamento">${ANDAMENTOS.map(a => `<option ${a === r.andamento ? "selected" : ""}>${a}</option>`).join("")}</select>`
+              : `<span class="mr-reu-selo ${classeAndamento(r.andamento)}">${esc(r.andamento)}</span>`}</td>
+            <td>${esc(r.observacao || "—")}</td></tr>`).join("")
+          : `<tr><td colspan="5">${reunioes.length ? "Nenhuma reunião neste filtro." : podeAnotar() ? "Anote a primeira reunião acima." : ehAdmin() && !perfil?.user_id ? "Este consultor ainda não tem login ligado (Administração → Acesso dos consultores)." : "Nenhuma reunião anotada."}</td></tr>`;
+      }
+      function limparReuniao() {
+        ["mr-reu-id", "mr-reu-hora", "mr-reu-empresa", "mr-reu-contato", "mr-reu-obs"].forEach(id => { el(id).value = ""; });
+        el("mr-reu-data").value = new Date().toISOString().slice(0, 10);
+        el("mr-reu-andamento").value = "Agendada";
+        el("mr-reu-salvar").textContent = "Salvar reunião";
+        el("mr-reu-nova").hidden = true;
+      }
+      function editarReuniao(id) {
+        const r = reunioes.find(x => x.id === id);
+        if (!r) return;
+        el("mr-reu-id").value = r.id; el("mr-reu-data").value = r.data; el("mr-reu-hora").value = r.hora ? String(r.hora).slice(0, 5) : "";
+        el("mr-reu-empresa").value = r.empresa || ""; el("mr-reu-contato").value = r.contato || "";
+        el("mr-reu-andamento").value = r.andamento; el("mr-reu-obs").value = r.observacao || "";
+        el("mr-reu-salvar").textContent = "Salvar alterações";
+        el("mr-reu-nova").hidden = false;
+        el("mr-reu-form").scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      async function salvarReuniao() {
+        const botao = el("mr-reu-salvar"), id = Number(el("mr-reu-id").value) || null;
+        const dados = { user_id: perfil.user_id, data: el("mr-reu-data").value, hora: el("mr-reu-hora").value || null,
+          empresa: el("mr-reu-empresa").value.trim(), contato: el("mr-reu-contato").value.trim() || null,
+          andamento: el("mr-reu-andamento").value, observacao: el("mr-reu-obs").value.trim() || null };
+        if (!dados.data) { msgReu("Escolha a data da reunião.", "error"); return; }
+        if (!dados.empresa) { msgReu("Digite o nome da empresa.", "error"); return; }
+        setLoading(botao, true, "Salvando…");
+        try {
+          const r = id ? await sb.from("consultor_reunioes").update(dados).eq("id", id) : await sb.from("consultor_reunioes").insert(dados);
+          if (r.error) throw r.error;
+          const { data } = await sb.from("consultor_reunioes").select("*").eq("user_id", perfil.user_id).order("data", { ascending: false }).limit(300);
+          reunioes = data || reunioes;
+          limparReuniao();
+          renderizarReunioes(); renderizarAtividades();
+          msgReu(id ? "Reunião atualizada." : "Reunião anotada!", "success");
+        } catch (error) {
+          msgReu(/does not exist|schema cache/i.test(error?.message || "") ? "Falta rodar o consultores-v3.sql no Supabase." : `Não foi possível salvar: ${friendlyError(error)}`, "error");
+        } finally {
+          setLoading(botao, false);
+        }
+      }
+
       function preencherSemana() {
         const w = el("mr-ativ-semana")?.value, x = atividades.find(a => a.semana === w);
-        el("mr-ativ-reunioes").value = x ? x.reunioes : "";
+        el("mr-ativ-reunioes").value = w ? String(reunioesDaSemana(w)) : "";
         el("mr-ativ-ligacoes").value = x ? x.ligacoes : "";
         el("mr-ativ-obs").value = x?.observacao || "";
       }
       async function salvarSemana() {
         const msg = el("mr-ativ-mensagem"), botao = el("mr-ativ-salvar");
-        const reunioes = Number(el("mr-ativ-reunioes").value || 0), ligacoes = Number(el("mr-ativ-ligacoes").value || 0);
-        if (!(reunioes >= 0 && ligacoes >= 0)) { msg.textContent = "Use só números (0 ou mais)."; msg.dataset.tipo = "error"; return; }
+        const semana = el("mr-ativ-semana").value;
+        const qtdReunioes = reunioesDaSemana(semana), ligacoes = Number(el("mr-ativ-ligacoes").value || 0);
+        if (!(ligacoes >= 0)) { msg.textContent = "Use só números (0 ou mais)."; msg.dataset.tipo = "error"; return; }
         setLoading(botao, true, "Salvando…");
         try {
           const { error } = await sb.from("consultor_atividades").upsert({
-            user_id: currentUser.id, semana: el("mr-ativ-semana").value, reunioes, ligacoes, observacao: el("mr-ativ-obs").value.trim() || null
+            user_id: perfil.user_id, semana, reunioes: qtdReunioes, ligacoes, observacao: el("mr-ativ-obs").value.trim() || null
           }, { onConflict: "user_id,semana" });
           if (error) throw error;
-          const { data } = await sb.from("consultor_atividades").select("*").eq("user_id", currentUser.id).order("semana", { ascending: false }).limit(26);
+          const { data } = await sb.from("consultor_atividades").select("*").eq("user_id", perfil.user_id).order("semana", { ascending: false }).limit(26);
           atividades = data || atividades;
           renderizarAtividades();
           msg.textContent = "Semana salva!"; msg.dataset.tipo = "success";
@@ -9308,39 +9412,52 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     (() => {
       const el = id => document.getElementById(id);
       let linhas = [];
-      const segunda = (d = new Date()) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+      const iso = d => d.toISOString().slice(0, 10);
+      const segunda = (d = new Date()) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return iso(x); };
       async function carregar() {
         const painel = el("cc-atividades");
         if (!painel || !currentUser || !["admin", "supervisor"].includes(currentProfile?.role)) return;
         const desde = new Date(); desde.setDate(desde.getDate() - 35);
-        const { data, error } = await sb.from("consultor_atividades").select("*").gte("semana", segunda(desde)).order("semana", { ascending: false });
-        if (error) { painel.hidden = true; return; }   // tabela ainda não criada: não mostra o painel
+        const [a, r] = await Promise.all([
+          sb.from("consultor_atividades").select("*").gte("semana", segunda(desde)).order("semana", { ascending: false }),
+          sb.from("consultor_reunioes").select("user_id,consultor,subsede,data,andamento,atualizado_em").gte("data", iso(desde)).order("data", { ascending: false })
+        ]);
+        if (a.error && r.error) { painel.hidden = true; return; }   // tabelas ainda não criadas
         const esta = segunda(), semanas4 = [0, 1, 2, 3].map(i => { const d = new Date(); d.setDate(d.getDate() - 7 * i); return segunda(d); });
+        const hoje = iso(new Date()), ha30 = iso(new Date(Date.now() - 30 * 864e5));
         const por = new Map();
-        (data || []).forEach(r => {
-          const k = r.user_id;
-          if (!por.has(k)) por.set(k, { consultor: r.consultor || "—", subsede: subsedePadrao(r.subsede) || "—", registros: [] });
-          por.get(k).registros.push(r);
-        });
+        const pegar = x => {
+          if (!por.has(x.user_id)) por.set(x.user_id, { consultor: x.consultor || "—", subsede: subsedePadrao(x.subsede) || "—", ativ: [], reu: [] });
+          return por.get(x.user_id);
+        };
+        (a.data || []).forEach(x => pegar(x).ativ.push(x));
+        (r.data || []).forEach(x => pegar(x).reu.push(x));
+        const semanaDe = data => segunda(new Date(data + "T12:00:00"));
         linhas = [...por.values()].map(x => {
-          const atual = x.registros.find(r => r.semana === esta);
-          const ult = x.registros.filter(r => semanas4.includes(r.semana));
-          const media = c => ult.length ? ult.reduce((t, r) => t + (Number(r[c]) || 0), 0) / 4 : 0;
-          return { ...x, reunioes: atual?.reunioes ?? null, ligacoes: atual?.ligacoes ?? null, mediaR: media("reunioes"), mediaL: media("ligacoes"),
-            ultima: x.registros.map(r => r.atualizado_em).sort().at(-1) };
-        }).sort((a, b) => b.mediaR - a.mediaR || a.consultor.localeCompare(b.consultor, "pt-BR"));
+          const valida = x.reu.filter(m => m.andamento !== "Cancelada");
+          const reuEsta = valida.filter(m => semanaDe(m.data) === esta).length;
+          const reu4 = valida.filter(m => semanas4.includes(semanaDe(m.data))).length / 4;
+          const atual = x.ativ.find(w => w.semana === esta);
+          const lig4 = x.ativ.filter(w => semanas4.includes(w.semana)).reduce((t, w) => t + (Number(w.ligacoes) || 0), 0) / 4;
+          const ult30 = x.reu.filter(m => m.data >= ha30 && m.data <= hoje);
+          return { ...x, reuEsta, reu4, ligEsta: atual?.ligacoes ?? null, lig4,
+            andamento: x.reu.filter(m => ["Realizada", "Proposta enviada", "Em negociação"].includes(m.andamento)).length,
+            fechadas: ult30.filter(m => m.andamento === "Fechada (contratou)").length,
+            ultima: [...x.ativ.map(w => w.atualizado_em), ...x.reu.map(m => m.atualizado_em)].filter(Boolean).sort().at(-1) };
+        }).sort((p, q) => q.reu4 - p.reu4 || p.consultor.localeCompare(q.consultor, "pt-BR"));
         painel.hidden = !linhas.length;
         const n = v => v == null ? '<span class="cc-sem-anotacao">não anotou</span>' : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
         el("cc-atividades-corpo").innerHTML = linhas.map(x => `<tr><td><strong>${escaparHTML(x.consultor)}</strong></td><td>${escaparHTML(x.subsede)}</td>
-          <td>${n(x.reunioes)}</td><td>${n(x.ligacoes)}</td><td>${n(x.mediaR)}</td><td>${n(x.mediaL)}</td>
+          <td>${n(x.reuEsta)}</td><td>${n(x.ligEsta)}</td><td>${n(x.reu4)}</td><td>${n(x.lig4)}</td><td>${n(x.andamento)}</td><td>${n(x.fechadas)}</td>
           <td>${x.ultima ? new Date(x.ultima).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—"}</td></tr>`).join("");
       }
       document.addEventListener("click", e => {
         if (e.target.id !== "cc-atividades-exportar") return;
-        baixarExcel(`reunioes-e-ligacoes-${dataArquivo()}.xlsx`, [{ nome: "Reuniões e ligações", titulo: "Reuniões e ligações dos consultores — semana atual e média de 4 semanas",
+        baixarExcel(`reunioes-e-ligacoes-${dataArquivo()}.xlsx`, [{ nome: "Reuniões e ligações", titulo: "Reuniões e ligações dos consultores — semana atual, média de 4 semanas e andamento",
           colunas: [{ titulo: "Consultor" }, { titulo: "Subsede" }, { titulo: "Reuniões (esta semana)", tipo: "inteiro" }, { titulo: "Ligações (esta semana)", tipo: "inteiro" },
-            { titulo: "Média de reuniões (4 sem.)", tipo: "numero" }, { titulo: "Média de ligações (4 sem.)", tipo: "numero" }],
-          linhas: linhas.map(x => [x.consultor, x.subsede, x.reunioes, x.ligacoes, x.mediaR, x.mediaL]) }]);
+            { titulo: "Média de reuniões (4 sem.)", tipo: "numero" }, { titulo: "Média de ligações (4 sem.)", tipo: "numero" },
+            { titulo: "Reuniões em andamento", tipo: "inteiro" }, { titulo: "Fechadas (30 dias)", tipo: "inteiro" }],
+          linhas: linhas.map(x => [x.consultor, x.subsede, x.reuEsta, x.ligEsta, x.reu4, x.lig4, x.andamento, x.fechadas]) }]);
       });
       window.carregarAtividadesConsultores = () => carregar().catch(() => {});
     })();
