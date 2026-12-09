@@ -3326,3 +3326,47 @@
 .pj-tabela-polos .pj-polos-linha button { padding: 6px 10px; }
 .pj-polos-aviso { margin: 8px 0 0; font-size: 12px; color: #a0620b; }
 .pj-polos-aviso:empty { display: none; }
+
+/* ===== Contatos da equipe (organograma) ===== */
+.ct-organograma { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 18px; align-items: start; }
+.ct-area { background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 18px 16px 20px; }
+.ct-area header { text-align: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 3px solid #b0247a; }
+.ct-area h3 { margin: 0; color: var(--navy); font-size: 17px; }
+.ct-area header p { margin: 4px 0 0; color: #6b7a8f; font-size: 12px; }
+.ct-nivel { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; position: relative; }
+.ct-nivel-topo { margin-bottom: 26px; }
+.ct-nivel-topo::after { content: ""; position: absolute; left: 50%; bottom: -26px; height: 26px; border-left: 2px solid #c9d3e1; }
+.ct-com-lider { padding-top: 14px; border-top: 2px solid #c9d3e1; }
+.ct-pessoa { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 150px; padding: 14px 10px 12px;
+  background: #fbfcfe; border: 1px solid var(--border); border-radius: 14px; cursor: pointer; font: inherit; text-align: center;
+  transition: transform .15s, box-shadow .15s, border-color .15s; }
+.ct-pessoa:hover, .ct-pessoa:focus-visible { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(23,54,93,.12); border-color: #b0247a; outline: none; }
+.ct-pessoa strong { color: var(--navy); font-size: 14px; margin-top: 6px; }
+.ct-pessoa small { color: #6b7a8f; font-size: 12px; line-height: 1.3; }
+.ct-ver { margin-top: 6px; font-size: 11px; font-weight: 700; color: #b0247a; }
+.ct-lider { width: 180px; background: #fff7fb; border-color: #e9b8d5; }
+.ct-foto { position: relative; display: inline-grid; place-items: center; width: 84px; height: 84px; border-radius: 50%;
+  border: 4px solid #b0247a; background: #f3e1ec; overflow: hidden; flex: none; }
+.ct-foto::before { content: attr(data-iniciais); color: #b0247a; font-weight: 800; font-size: 24px; }
+.ct-foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ct-lider .ct-foto { width: 100px; height: 100px; }
+.ct-modal { width: min(420px, calc(100vw - 32px)); border: 0; border-radius: 20px; padding: 28px 24px 22px; text-align: center; box-shadow: 0 24px 60px rgba(16,39,68,.3); }
+.ct-modal::backdrop { background: rgba(16,39,68,.45); }
+.ct-fechar { position: absolute; top: 10px; right: 12px; border: 0; background: none; font-size: 26px; line-height: 1; color: #6b7a8f; cursor: pointer; }
+.ct-foto-grande { width: 130px; height: 130px; border-width: 5px; }
+.ct-foto-grande::before { font-size: 36px; }
+.ct-modal h3 { margin: 12px 0 2px; color: var(--navy); font-size: 20px; }
+.ct-modal-cargo { margin: 0; font-weight: 700; color: #b0247a; }
+.ct-modal-area { margin: 4px 0 14px; font-size: 12px; color: #6b7a8f; }
+.ct-dados { margin: 0 0 16px; display: grid; gap: 8px; text-align: left; }
+.ct-dados div { padding: 10px 12px; border-radius: 10px; background: #f4f7fb; }
+.ct-dados dt { font-size: 11px; font-weight: 700; color: #6b7a8f; text-transform: uppercase; letter-spacing: .04em; }
+.ct-dados dd { margin: 2px 0 0; font-size: 15px; font-weight: 700; color: var(--navy); word-break: break-all; }
+.ct-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ct-botao { display: inline-flex; justify-content: center; align-items: center; padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+  background: #fff; color: var(--navy); font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; }
+.ct-botao:hover { border-color: var(--navy); }
+.ct-whats { background: #1fa855; border-color: #1fa855; color: #fff; }
+.ct-whats:hover { background: #178a45; }
+@media (max-width: 1000px) { .ct-organograma { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .ct-pessoa { width: calc(50% - 7px); } .ct-lider { width: 100%; } }
