@@ -1323,8 +1323,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       { key: "vagas_aprendiz", label: "Vagas Aprendiz" },
       { key: "substituicoes", label: "Controle de Substituições" },
       { key: "projecao_metas", label: "Projeção de meta (sugerir a meta das subsedes dele)" },
-      { key: "dashboards", label: "Dashboards" },
-      { key: "contatos", label: "Contatos GERAR (organograma da equipe — parceiros)" }
+      { key: "dashboards", label: "Dashboards" }
     ];
 
     const KNOWN_SUBSEDES = [
@@ -2369,8 +2368,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         (!["supervisor", "consultor"].includes(currentProfile?.role) && allDashboards.some(dashboardEhEaD));
       section.hidden = !allowed;
       nav.hidden = !allowed;
-      // Contatos da equipe: só admin e quem tiver o módulo "Contatos GERAR" liberado.
-      configurarContatos(currentProfile?.role === "admin" || (currentProfile?.role === "supervisor" && moduloPermitido("contatos")));
+      // Contatos da equipe: aparece para quem vê a Análise Geográfica (ex.: parceiros).
+      configurarContatos(allowed);
 
       if (allowed && !eadInicializado) {
         eadInicializado = true;
