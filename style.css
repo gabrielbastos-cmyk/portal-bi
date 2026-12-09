@@ -3304,3 +3304,10 @@
 .mr-reu-andamento.agendada, .mr-reu-selo.agendada { background: #eaf1fb; color: #245b91; border-color: #c6d8ef; }
 .mr-reu-andamento.andamento, .mr-reu-selo.andamento { background: #fff6e0; color: #a56a12; border-color: #f1dca6; }
 @media (max-width: 900px) { .mr-reu-form { grid-template-columns: 1fr 1fr; } .mr-reu-form .mr-reu-obs, .mr-reu-botoes { grid-column: 1 / -1; } }
+#pj-papeis-card .pj-papel-unidades { margin: 12px 0 4px; padding: 12px 14px; border: 1px dashed #b9d0ed; border-radius: 11px; background: #fbfdff; font-size: 12px; font-weight: 700; color: var(--muted); }
+#pj-papeis-card .pj-papel-unidades[hidden] { display: none; }
+#pj-papeis-card .pj-papel-unidades-lista { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
+#pj-papeis-card .pj-papel-unidades-lista label { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: #34445b; font-size: 12px; font-weight: 600; }
+#pj-papeis-card .pj-papel-unidades-lista input { width: 16px; height: 16px; min-height: 0; margin: 0; }
+#pj-papeis-card .relatorio-secundario { padding: 5px 10px; min-height: 0; font-size: 11px; background: #fff; color: var(--navy); border: 1px solid var(--border); }
+#pj-papeis-card .ca-botoes { gap: 6px; }
