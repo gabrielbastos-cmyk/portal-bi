@@ -520,7 +520,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         "substituicoes-section", "substituicoes-nav-link",
         "ead-section", "ead-nav-link", "metas-aprendiz-section", "metas-aprendiz-nav-link", "metas-estagio-section", "metas-estagio-nav-link", "carteira-consultores-section", "carteira-consultores-nav-link",
         "meus-resultados-section", "meus-resultados-nav-link",
-        "projecao-section", "projecao-nav-link"
+        "projecao-section", "projecao-nav-link",
+        "contatos-section", "contatos-nav-link"
       ].forEach(id => {
         if ($(id)) $(id).hidden = true;
       });
@@ -2118,6 +2119,83 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         id === "bi-ead";
     }
 
+    // ============================================================
+    // CONTATOS DA EQUIPE (organograma). Para mudar alguém, edite esta lista.
+    // A foto fica na pasta "equipe" do site (se faltar, aparecem as iniciais).
+    // ============================================================
+    const EQUIPE_CONTATOS = [
+      { area: "Captação", descricao: "Novas empresas, vagas e captação de jovens", pessoas: [
+        { nome: "Flávia Miranda", cargo: "Coordenadora de Captação", telefone: "41 9759-0703", email: "flavia.miranda@gerar.org.br", foto: "equipe/flavia-miranda.jpg", lider: true },
+        { nome: "Tábita Mariano", cargo: "Administrativo Captação", telefone: "41 9803-3940", email: "admcaptacao@gerar.org.br", emailSetor: true, foto: "equipe/tabita-mariano.jpg" },
+        { nome: "Sarah Oliveira", cargo: "Administrativo Captação", telefone: "41 9700-4095", email: "admcaptacao@gerar.org.br", emailSetor: true, foto: "equipe/sarah-oliveira.jpg" },
+        { nome: "Gabriel Bastos", cargo: "Administrativo Captação · Site", telefone: "41 9798-0235", email: "gabriel.bastos@gerar.org.br", foto: "equipe/gabriel-bastos.jpg" }
+      ] },
+      { area: "Relacionamento", descricao: "Atendimento e acompanhamento dos parceiros", pessoas: [
+        { nome: "Jordana Machado", cargo: "Relacionamento / Atendimento", telefone: "41 8901-6397", email: "jordana.santos@gerar.org.br", foto: "equipe/jordana-machado.jpg" }
+      ] },
+      { area: "Contratos", descricao: "Contratos do Aprendiz", pessoas: [
+        { nome: "Letícia Luz", cargo: "Contratos Aprendiz", telefone: "41 9699-0156", email: "leticia.luz@gerar.org.br", foto: "equipe/leticia-luz.jpg" }
+      ] }
+    ];
+    let contatosMontados = false;
+
+    function configurarContatos(permitido) {
+      const section = $("contatos-section"), nav = $("contatos-nav-link");
+      if (!section || !nav) return;
+      section.hidden = !permitido;
+      nav.hidden = !permitido;
+      if (permitido && !contatosMontados) { contatosMontados = true; montarContatos(); }
+    }
+
+    function montarContatos() {
+      const iniciais = nome => nome.split(" ").filter(Boolean).map(p => p[0]).slice(0, 2).join("").toUpperCase();
+      const foto = (p, classe) => `<span class="ct-foto ${classe || ""}" data-iniciais="${escaparHTML(iniciais(p.nome))}">
+        <img src="${escaparHTML(p.foto)}" alt="" loading="lazy" onerror="this.remove()"></span>`;
+      const cartao = (p, ai, pi) => `<button type="button" class="ct-pessoa ${p.lider ? "ct-lider" : ""}" data-ct="${ai}-${pi}">
+        ${foto(p)}<strong>${escaparHTML(p.nome)}</strong><small>${escaparHTML(p.cargo)}</small><span class="ct-ver">Ver contato</span></button>`;
+      $("ct-organograma").innerHTML = EQUIPE_CONTATOS.map((a, ai) => {
+        const lider = a.pessoas.findIndex(p => p.lider);
+        const time = a.pessoas.map((p, pi) => [p, pi]).filter(([, pi]) => pi !== lider);
+        return `<article class="ct-area">
+          <header><h3>${escaparHTML(a.area)}</h3><p>${escaparHTML(a.descricao)}</p></header>
+          ${lider >= 0 ? `<div class="ct-nivel ct-nivel-topo">${cartao(a.pessoas[lider], ai, lider)}</div>` : ""}
+          <div class="ct-nivel ${lider >= 0 ? "ct-com-lider" : ""}">${time.map(([p, pi]) => cartao(p, ai, pi)).join("")}</div>
+        </article>`;
+      }).join("");
+
+      const modal = $("ct-modal");
+      $("ct-organograma").addEventListener("click", e => {
+        const b = e.target.closest("[data-ct]");
+        if (!b) return;
+        const [ai, pi] = b.dataset.ct.split("-").map(Number), a = EQUIPE_CONTATOS[ai], p = a.pessoas[pi];
+        const digitos = p.telefone.replace(/\D/g, ""), assunto = encodeURIComponent("Contato pelo Portal BI GERAR");
+        $("ct-modal-conteudo").innerHTML = `
+          ${foto(p, "ct-foto-grande")}
+          <h3 id="ct-modal-nome">${escaparHTML(p.nome)}</h3>
+          <p class="ct-modal-cargo">${escaparHTML(p.cargo)}</p>
+          <p class="ct-modal-area">${escaparHTML(a.area)} · ${escaparHTML(a.descricao)}</p>
+          <dl class="ct-dados">
+            <div><dt>Telefone</dt><dd>${escaparHTML(p.telefone)}</dd></div>
+            <div><dt>E-mail${p.emailSetor ? " do setor" : ""}</dt><dd>${escaparHTML(p.email)}</dd></div>
+          </dl>
+          <div class="ct-acoes">
+            <a class="ct-botao ct-whats" href="https://wa.me/55${digitos}" target="_blank" rel="noopener">WhatsApp</a>
+            <a class="ct-botao" href="tel:+55${digitos}">Ligar</a>
+            <a class="ct-botao" href="mailto:${escaparHTML(p.email)}?subject=${assunto}">Enviar e-mail</a>
+            <button type="button" class="ct-botao" data-ct-copiar="${escaparHTML(p.email)}">Copiar e-mail</button>
+          </div>`;
+        if (typeof modal.showModal === "function") modal.showModal(); else modal.setAttribute("open", "");
+      });
+      $("ct-modal-conteudo").addEventListener("click", async e => {
+        const b = e.target.closest("[data-ct-copiar]");
+        if (!b) return;
+        try { await navigator.clipboard.writeText(b.dataset.ctCopiar); b.textContent = "Copiado!"; } catch { b.textContent = b.dataset.ctCopiar; }
+      });
+      const fechar = () => { if (typeof modal.close === "function") modal.close(); else modal.removeAttribute("open"); };
+      $("ct-fechar").addEventListener("click", fechar);
+      modal.addEventListener("click", e => { if (e.target === modal) fechar(); });
+    }
+
     function configurarAcessoEaD() {
       const section = $("ead-section");
       const nav = $("ead-nav-link");
@@ -2128,6 +2206,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         (!["supervisor", "consultor"].includes(currentProfile?.role) && allDashboards.some(dashboardEhEaD));
       section.hidden = !allowed;
       nav.hidden = !allowed;
+      // Contatos da equipe: aparece para quem vê a Análise Geográfica (ex.: parceiros).
+      configurarContatos(allowed);
 
       if (allowed && !eadInicializado) {
         eadInicializado = true;
