@@ -522,7 +522,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         "ead-section", "ead-nav-link", "metas-aprendiz-section", "metas-aprendiz-nav-link", "metas-estagio-section", "metas-estagio-nav-link", "carteira-consultores-section", "carteira-consultores-nav-link",
         "meus-resultados-section", "meus-resultados-nav-link",
         "projecao-section", "projecao-nav-link",
-        "contatos-section", "contatos-nav-link"
+        "contatos-section", "contatos-nav-link",
+        "parceiro-section", "parceiro-nav-link"
       ].forEach(id => {
         if ($(id)) $(id).hidden = true;
       });
@@ -765,6 +766,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       aplicarAcessoVagasAprendiz();
       configurarAcessoSubstituicoes();
       configurarAcessoEaD();
+      configurarParceiro().catch(error => console.warn("Parceiros:", error));
       configurarAcessoMetasAprendiz();
       configurarAcessoMetasEstagio();
       if (typeof window.configurarMeusResultados === "function") window.configurarMeusResultados();
@@ -1242,6 +1244,247 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     window.abrirAbaAdmin = abrirAbaAdmin;
 
     // ============================================================
+    // PARCEIROS (ex.: Leapy): "Meus jovens" + nome "Localidade GERAR"
+    // Tabela parceiro_acessos (parceiros.sql). O parceiro só lê, pela RLS,
+    // as linhas da Carteira com o identificador do grupo dele.
+    // ============================================================
+    let parceiroAtual = null, ehParceiro = false, pcDados = [], pcGraficos = {}, pcPronto = false, pcListaParceiros = [];
+    async function detectarParceiro() {
+      parceiroAtual = null; ehParceiro = false;
+      if (!currentUser?.id || currentProfile?.role === "admin" || ehConsultor()) return;
+      const [p, c] = await Promise.all([
+        sb.from("parceiro_acessos").select("nome, identificadores").eq("user_id", currentUser.id).maybeSingle().then(r => r.data || null, () => null),
+        sb.from("contatos_acessos").select("user_id").eq("user_id", currentUser.id).maybeSingle().then(r => !!r.data, () => false)
+      ]);
+      parceiroAtual = p;
+      ehParceiro = !!p || c;
+    }
+    function aplicarNomesParceiro() {
+      // Para parceiros, a Análise Geográfica EaD se chama "Localidade GERAR".
+      const nome = ehParceiro ? "Localidade GERAR" : "Análise Geográfica EaD";
+      if ($("ead-nav-texto")) $("ead-nav-texto").textContent = nome;
+      if ($("ead-titulo")) $("ead-titulo").textContent = nome;
+      if (typeof TUTORIAIS !== "undefined" && TUTORIAIS["ead-section"]) TUTORIAIS["ead-section"].titulo = nome;
+    }
+    async function configurarParceiro() {
+      await detectarParceiro();
+      aplicarNomesParceiro();
+      const admin = currentProfile?.role === "admin";
+      const ver = admin || !!parceiroAtual;
+      if ($("parceiro-section")) $("parceiro-section").hidden = !ver;
+      if ($("parceiro-nav-link")) $("parceiro-nav-link").hidden = !ver;
+      if (!ver) return;
+      $("parceiro-nav-texto").textContent = admin ? "Jovens dos parceiros" : "Meus jovens";
+      prepararParceiro();
+      if (admin) {
+        const { data } = await sb.from("parceiro_acessos").select("user_id, nome, identificadores").order("nome").then(r => r, () => ({ data: [] }));
+        pcListaParceiros = data || [];
+        $("pc-parceiro-wrap").hidden = false;
+        $("pc-parceiro").replaceChildren(...(pcListaParceiros.length ? pcListaParceiros.map((x, i) => new Option(`${x.nome} (${(x.identificadores || []).join(", ")})`, String(i))) : [new Option("Nenhum parceiro cadastrado", "")]));
+      }
+      await carregarParceiro();
+    }
+    window.configurarParceiro = configurarParceiro;
+
+    const pcChave = r => r.chave_origem || `${String(r.cnpj || "").replace(/\D/g, "")}|${normalize(r.aprendiz)}|${String(r.data_inicio || "").slice(0, 10)}`;
+    const pcMes = v => { const m = String(v || "").match(/(\d{4})-(\d{2})/); return m ? `${m[1]}-${m[2]}` : ""; };
+    const pcRotuloMes = ym => { if (!ym) return "—"; const [a, m] = ym.split("-"); return `${["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"][Number(m) - 1]}/${a.slice(2)}`; };
+    const pcData = v => { const s = String(v || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split("-").reverse().join("/") : "—"; };
+    const pcAtivo = r => r.ativo_no_mes === true || String(r.ativo_no_mes).toLowerCase() === "true";
+    const pcCnpj = v => { const d = String(v || "").replace(/\D/g, ""); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : (v || "—"); };
+    const pcMsg = (t, tipo = "info") => { const m = $("pc-mensagem"); if (m) { m.textContent = t; m.dataset.tipo = tipo; } };
+
+    function pcIdsAtivos() {
+      if (currentProfile?.role !== "admin") return null; // parceiro: a RLS já filtra
+      const p = pcListaParceiros[Number($("pc-parceiro")?.value)];
+      return p ? (p.identificadores || []).map(normalize) : [];
+    }
+    function pcLinhas() {
+      const ids = pcIdsAtivos();
+      let linhas = ids ? pcDados.filter(r => ids.includes(normalize(r.identificador))) : pcDados;
+      const emp = $("pc-empresa")?.value;
+      if (emp) linhas = linhas.filter(r => String(r.cnpj || "").replace(/\D/g, "") === emp);
+      return linhas;
+    }
+
+    async function carregarParceiro() {
+      pcMsg("Carregando os jovens do grupo…");
+      try {
+        const campos = "id,chave_origem,periodo_referencia,empresa,cnpj,identificador,cidade,aprendiz,data_inicio,data_fim,tipo_contrato,carga_horaria,ativo_no_mes";
+        const admin = currentProfile?.role === "admin";
+        const montar = () => {
+          let q = sb.from("bi_carteira_consultores").select(campos).order("id", { ascending: true });
+          if (admin) q = q.not("identificador", "is", null);
+          return q;
+        };
+        pcDados = await lerEmParalelo(montar);
+        pcMsg(pcDados.length ? "" : admin ? "Nenhuma linha da Carteira tem identificador ainda. Confira se a coluna “identificador” está sendo preenchida." : "Ainda não há jovens do seu grupo na base. Se achar que é um erro, fale com a GERAR.", pcDados.length ? "info" : "error");
+        pcPreencherFiltros();
+        pcRenderizar();
+      } catch (error) {
+        pcMsg(/identificador|does not exist|schema cache/i.test(error?.message || "") ? "Falta rodar o parceiros.sql no Supabase." : `Não foi possível carregar: ${friendlyError(error)}`, "error");
+      }
+    }
+
+    function pcPreencherFiltros() {
+      const ids = pcIdsAtivos();
+      const base = ids ? pcDados.filter(r => ids.includes(normalize(r.identificador))) : pcDados;
+      const empresas = new Map();
+      base.forEach(r => { const c = String(r.cnpj || "").replace(/\D/g, ""); if (c && !empresas.has(c)) empresas.set(c, r.empresa || pcCnpj(c)); });
+      const selE = $("pc-empresa"), atualE = selE.value;
+      selE.replaceChildren(new Option("Todas as empresas do grupo", ""), ...[...empresas].sort((a, b) => String(a[1]).localeCompare(String(b[1]), "pt-BR")).map(([c, n]) => new Option(`${n} · ${pcCnpj(c)}`, c)));
+      if ([...empresas.keys()].includes(atualE)) selE.value = atualE;
+      const meses = [...new Set(base.map(r => pcMes(r.periodo_referencia)).filter(Boolean))].sort().reverse();
+      const selM = $("pc-mes"), atualM = selM.value;
+      selM.replaceChildren(...meses.map(m => new Option(pcRotuloMes(m), m)));
+      selM.value = meses.includes(atualM) ? atualM : (meses[0] || "");
+    }
+
+    function pcCalcular(linhas) {
+      const meses = [...new Set(linhas.map(r => pcMes(r.periodo_referencia)).filter(Boolean))].sort();
+      const contratos = new Map();
+      linhas.forEach(r => { const k = pcChave(r); if (!contratos.has(k)) contratos.set(k, r); });
+      const ativosPorMes = new Map(meses.map(m => [m, new Set()]));
+      linhas.forEach(r => { if (pcAtivo(r)) ativosPorMes.get(pcMes(r.periodo_referencia))?.add(pcChave(r)); });
+      const contaMes = campo => { const m = new Map(); contratos.forEach(r => { const x = pcMes(r[campo]); if (x) m.set(x, (m.get(x) || 0) + 1); }); return m; };
+      return { meses, contratos, ativosPorMes, entradas: contaMes("data_inicio"), saidas: contaMes("data_fim") };
+    }
+
+    function pcRenderizar() {
+      const linhas = pcLinhas(), mes = $("pc-mes")?.value || "";
+      const c = pcCalcular(linhas);
+      const idx = c.meses.indexOf(mes), anterior = idx > 0 ? c.meses[idx - 1] : "";
+      const ativos = c.ativosPorMes.get(mes)?.size || 0, antes = anterior ? (c.ativosPorMes.get(anterior)?.size || 0) : null;
+      const empresasAtivas = new Set(linhas.filter(r => pcMes(r.periodo_referencia) === mes && pcAtivo(r)).map(r => String(r.cnpj || "").replace(/\D/g, ""))).size;
+      const nomeGrupo = currentProfile?.role === "admin" ? (pcListaParceiros[Number($("pc-parceiro")?.value)]?.nome || "") : (parceiroAtual?.nome || "");
+      $("pc-titulo").textContent = nomeGrupo ? `Jovens ${nomeGrupo}` : "Meus jovens";
+      const varTxt = antes == null ? "sem mês anterior" : `${ativos - antes >= 0 ? "+" : ""}${(ativos - antes).toLocaleString("pt-BR")} vs. ${pcRotuloMes(anterior)}`;
+      const kpi = (rot, val, sub, cls = "") => `<article class="pc-kpi ${cls}"><span>${rot}</span><strong>${val}</strong><small>${sub}</small></article>`;
+      $("pc-kpis").innerHTML =
+        kpi("Jovens ativos", ativos.toLocaleString("pt-BR"), varTxt, antes != null && ativos < antes ? "cai" : antes != null && ativos > antes ? "sobe" : "") +
+        kpi("Contratações no mês", (c.entradas.get(mes) || 0).toLocaleString("pt-BR"), `início de contrato em ${pcRotuloMes(mes)}`) +
+        kpi("Encerramentos no mês", (c.saidas.get(mes) || 0).toLocaleString("pt-BR"), `fim de contrato em ${pcRotuloMes(mes)}`) +
+        kpi("Empresas com jovens", empresasAtivas.toLocaleString("pt-BR"), "com jovem ativo no mês");
+      // gráficos
+      const ult = c.meses.slice(-12);
+      pcGrafico("pc-grafico-ativos", { type: "line", data: { labels: ult.map(pcRotuloMes), datasets: [{ label: "Jovens ativos", data: ult.map(m => c.ativosPorMes.get(m)?.size || 0), borderColor: "#17365d", backgroundColor: "rgba(23,54,93,.12)", fill: true, tension: .3, pointRadius: 3 }] } });
+      pcGrafico("pc-grafico-mov", { type: "bar", data: { labels: ult.map(pcRotuloMes), datasets: [
+        { label: "Contratações", data: ult.map(m => c.entradas.get(m) || 0), backgroundColor: "#1fa855" },
+        { label: "Encerramentos", data: ult.map(m => c.saidas.get(m) || 0), backgroundColor: "#e08a1e" }] } });
+      // por empresa
+      const porEmp = new Map();
+      linhas.forEach(r => { const k = String(r.cnpj || "").replace(/\D/g, ""); if (!porEmp.has(k)) porEmp.set(k, { nome: r.empresa, cnpj: k, id: r.identificador, linhas: [] }); porEmp.get(k).linhas.push(r); });
+      const emp = [...porEmp.values()].map(e => {
+        const x = pcCalcular(e.linhas);
+        const a = x.ativosPorMes.get(mes)?.size || 0, b = anterior ? (x.ativosPorMes.get(anterior)?.size || 0) : null;
+        return { ...e, a, v: b == null ? null : a - b, ent: x.entradas.get(mes) || 0, sai: x.saidas.get(mes) || 0 };
+      }).sort((p, q) => q.a - p.a || String(p.nome).localeCompare(String(q.nome), "pt-BR"));
+      $("pc-empresas-ref").textContent = `· ${pcRotuloMes(mes)}`;
+      $("pc-empresas-corpo").innerHTML = emp.map(e => `<tr><td>${escaparHTML(e.nome || "—")}</td><td>${escaparHTML(pcCnpj(e.cnpj))}</td><td>${escaparHTML(e.id || "—")}</td><td>${e.a.toLocaleString("pt-BR")}</td><td class="${e.v > 0 ? "pc-sobe" : e.v < 0 ? "pc-cai" : ""}">${e.v == null ? "—" : (e.v > 0 ? "+" : "") + e.v}</td><td>${e.ent}</td><td>${e.sai}</td></tr>`).join("") || '<tr><td colspan="7">Sem dados.</td></tr>';
+      pcRenderizarJovens(linhas, mes);
+      pcUltimo = { linhas, mes, emp, c };
+    }
+    let pcUltimo = null;
+    function pcRenderizarJovens(linhas = pcUltimo?.linhas || [], mes = $("pc-mes")?.value) {
+      const busca = normalize($("pc-busca")?.value || "");
+      const vistos = new Set();
+      const atuais = linhas.filter(r => pcMes(r.periodo_referencia) === mes && pcAtivo(r)).filter(r => { const k = pcChave(r); if (vistos.has(k)) return false; vistos.add(k); return true; })
+        .filter(r => !busca || [r.aprendiz, r.empresa, r.cidade].some(v => normalize(v).includes(busca)))
+        .sort((a, b) => String(a.aprendiz || "").localeCompare(String(b.aprendiz || ""), "pt-BR"));
+      $("pc-jovens-ref").textContent = `· ${atuais.length.toLocaleString("pt-BR")} em ${pcRotuloMes(mes)}`;
+      $("pc-jovens-corpo").innerHTML = atuais.slice(0, 500).map(r => `<tr><td>${escaparHTML(r.aprendiz || "—")}</td><td>${escaparHTML(r.empresa || "—")}</td><td>${escaparHTML(r.cidade || "—")}</td><td>${pcData(r.data_inicio)}</td><td>${pcData(r.data_fim)}</td><td>${escaparHTML(r.tipo_contrato || "—")}</td><td>${escaparHTML(r.carga_horaria == null ? "—" : String(r.carga_horaria))}</td></tr>`).join("")
+        + (atuais.length > 500 ? `<tr><td colspan="7">Mostrando 500 de ${atuais.length}. Use a busca ou o Excel.</td></tr>` : "")
+        || '<tr><td colspan="7">Nenhum jovem em contrato neste mês.</td></tr>';
+      return atuais;
+    }
+    function pcGrafico(id, cfg) {
+      const canvas = $(id);
+      if (!canvas || typeof Chart === "undefined") return;
+      pcGraficos[id]?.destroy?.();
+      cfg.options = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: cfg.type === "bar", position: "bottom" }, datalabels: { display: true, anchor: "end", align: "top", color: "#3d4b5e", font: { size: 10, weight: "bold" }, formatter: v => v || "" } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } };
+      pcGraficos[id] = new Chart(canvas, cfg);
+    }
+    function pcExportar() {
+      if (!pcUltimo) return;
+      const { linhas, mes, emp, c } = pcUltimo;
+      const atuais = pcRenderizarJovens(linhas, mes);
+      baixarExcel(`jovens-${normalize($("pc-titulo").textContent).replace(/[^a-z0-9]+/g, "-")}-${mes}.xlsx`, [
+        { nome: "Evolução", titulo: `${$("pc-titulo").textContent} — evolução mês a mês`, colunas: [{ titulo: "Mês" }, { titulo: "Jovens ativos", tipo: "inteiro" }, { titulo: "Contratações", tipo: "inteiro" }, { titulo: "Encerramentos", tipo: "inteiro" }],
+          linhas: c.meses.map(m => [pcRotuloMes(m), c.ativosPorMes.get(m)?.size || 0, c.entradas.get(m) || 0, c.saidas.get(m) || 0]) },
+        { nome: "Por empresa", titulo: `Por empresa — ${pcRotuloMes(mes)}`, colunas: [{ titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Identificador" }, { titulo: "Ativos", tipo: "inteiro" }, { titulo: "Variação no mês", tipo: "inteiro" }, { titulo: "Contratações", tipo: "inteiro" }, { titulo: "Encerramentos", tipo: "inteiro" }],
+          linhas: emp.map(e => [e.nome, pcCnpj(e.cnpj), e.id, e.a, e.v, e.ent, e.sai]) },
+        { nome: "Jovens em contrato", titulo: `Jovens em contrato — ${pcRotuloMes(mes)}`, colunas: [{ titulo: "Jovem" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Cidade" }, { titulo: "Início" }, { titulo: "Fim do contrato" }, { titulo: "Tipo" }, { titulo: "Carga horária" }],
+          linhas: atuais.map(r => [r.aprendiz, r.empresa, pcCnpj(r.cnpj), r.cidade, pcData(r.data_inicio), pcData(r.data_fim), r.tipo_contrato, r.carga_horaria]) }
+      ]);
+    }
+    function prepararParceiro() {
+      if (pcPronto) return;
+      pcPronto = true;
+      $("pc-empresa").addEventListener("change", pcRenderizar);
+      $("pc-mes").addEventListener("change", pcRenderizar);
+      $("pc-busca").addEventListener("input", () => pcRenderizarJovens());
+      $("pc-exportar").addEventListener("click", pcExportar);
+      $("pc-parceiro").addEventListener("change", () => { $("pc-empresa").value = ""; pcPreencherFiltros(); pcRenderizar(); });
+    }
+
+    // ---------- Administração: cadastro de parceiros
+    let paLista = [];
+    const paMsg = (t, tipo = "info") => { const m = $("pa-mensagem"); if (m) { m.textContent = t; m.dataset.tipo = tipo; } };
+    async function carregarParceirosAdmin() {
+      const corpo = $("pa-lista");
+      if (!corpo) return;
+      const sel = $("pa-usuario"), atual = sel.value;
+      sel.replaceChildren(new Option("Escolha o login", ""), ...adminUsers.filter(u => u.role !== "admin").map(u => new Option(`${u.email} — ${u.role || "user"}`, u.id)));
+      sel.value = atual;
+      const [{ data, error }, ids] = await Promise.all([
+        sb.from("parceiro_acessos").select("*").order("nome"),
+        sb.rpc("portal_identificadores").then(r => (Array.isArray(r.data) ? r.data : []), () => [])
+      ]);
+      $("pa-ids-lista").innerHTML = ids.map(x => `<option value="${escaparHTML(x.identificador)}">${escaparHTML(`${x.empresas} empresa(s)`)}</option>`).join("");
+      if (error) { corpo.innerHTML = `<tr><td colspan="4">${/does not exist|schema cache/i.test(error.message || "") ? "Falta rodar o parceiros.sql no Supabase." : escaparHTML(friendlyError(error))}</td></tr>`; return; }
+      paLista = data || [];
+      const email = id => adminUsers.find(u => u.id === id)?.email || id;
+      corpo.innerHTML = paLista.map(p => `<tr><td>${escaparHTML(email(p.user_id))}</td><td><strong>${escaparHTML(p.nome)}</strong></td><td>${escaparHTML((p.identificadores || []).join(", "))}</td>
+        <td class="eq-acoes"><button type="button" class="pj-secundario" data-pa-editar="${escaparHTML(p.user_id)}">Editar</button> <button type="button" class="pj-secundario eq-remover" data-pa-remover="${escaparHTML(p.user_id)}">Remover</button></td></tr>`).join("")
+        || '<tr><td colspan="4">Nenhum parceiro cadastrado.</td></tr>';
+    }
+    function configurarParceirosAdmin() {
+      if (!$("parceiros-card") || $("parceiros-card").dataset.pronto) return;
+      $("parceiros-card").dataset.pronto = "1";
+      $("pa-salvar").addEventListener("click", async () => {
+        const user_id = $("pa-usuario").value, nome = $("pa-nome").value.trim();
+        const identificadores = [...new Set($("pa-ids").value.split(",").map(x => x.trim()).filter(Boolean))];
+        if (!user_id) return paMsg("Escolha o login do parceiro.", "error");
+        if (!nome) return paMsg("Digite o nome do parceiro (ex.: Leapy).", "error");
+        if (!identificadores.length) return paMsg("Digite pelo menos um identificador (ex.: LEAPY).", "error");
+        const botao = $("pa-salvar");
+        setLoading(botao, true, "Salvando…");
+        try {
+          const { error } = await sb.from("parceiro_acessos").upsert({ user_id, nome, identificadores, atualizado_em: new Date().toISOString() }, { onConflict: "user_id" });
+          if (error) throw error;
+          paMsg(`${nome} salvo. No próximo acesso, o login verá “Meus jovens” e “Localidade GERAR”.`, "success");
+          $("pa-usuario").value = ""; $("pa-nome").value = ""; $("pa-ids").value = "";
+          await carregarParceirosAdmin();
+        } catch (error) {
+          paMsg(/does not exist|schema cache/i.test(error?.message || "") ? "Falta rodar o parceiros.sql no Supabase." : `Não foi possível salvar: ${friendlyError(error)}`, "error");
+        } finally { setLoading(botao, false); }
+      });
+      $("pa-lista").addEventListener("click", async e => {
+        const ed = e.target.closest("[data-pa-editar]"), rm = e.target.closest("[data-pa-remover]");
+        if (ed) { const p = paLista.find(x => x.user_id === ed.dataset.paEditar); if (!p) return; $("pa-usuario").value = p.user_id; $("pa-nome").value = p.nome; $("pa-ids").value = (p.identificadores || []).join(", "); $("pa-nome").focus(); }
+        if (rm) {
+          const p = paLista.find(x => x.user_id === rm.dataset.paRemover);
+          if (!p || !window.confirm(`Tirar o acesso de parceiro de ${p.nome}?`)) return;
+          const { error } = await sb.from("parceiro_acessos").delete().eq("user_id", p.user_id);
+          if (error) return paMsg(`Não foi possível remover: ${friendlyError(error)}`, "error");
+          paMsg(`${p.nome} removido.`, "success");
+          carregarParceirosAdmin();
+        }
+      });
+    }
+
+
+    // ============================================================
     // TUTORIAL GUIADO ("Como usar") — um passo a passo para cada aba.
     // Cada passo destaca uma parte da tela. Passos de partes que a pessoa
     // não vê (por perfil ou permissão) são pulados sozinhos.
@@ -1328,6 +1571,17 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         { alvo: "#ead-mapa-detalhes .ead-presencial-protocolo-link", titulo: "Baixar o protocolo", texto: "“↓ Baixar protocolo” abre o PDF numa nova aba. Se o navegador bloquear, permita pop-ups para o portal. Se aparecer “PDF ainda não cadastrado”, fale com a GERAR (Contatos GERAR)." },
         { alvo: "#ead-tabela-corpo", bloco: ".ead-tabela", titulo: "Tabela por município", texto: "Todos os municípios dos filtros, com potencial, ponto mais próximo, subsede, distância e classificações. Use Anterior/Próxima para trocar de página." },
         { alvo: ".ead-aviso", titulo: "Atenção", texto: "A distância e o potencial são um apoio: não significam aprovação automática para atendimento EaD." }
+      ] },
+      "parceiro-section": { titulo: "Meus jovens", passos: [
+        { alvo: "#pc-parceiro-wrap", titulo: "Ver como parceiro (administrador)", texto: "O administrador escolhe o parceiro para ver a tela exatamente como ele vê." },
+        { alvo: "#pc-empresa", titulo: "Empresa", texto: "Veja todas as empresas do grupo juntas ou escolha uma." },
+        { alvo: "#pc-mes", titulo: "Mês", texto: "Escolha o mês. Os números, a tabela por empresa e a lista de jovens mudam juntos." },
+        { alvo: "#pc-kpis", titulo: "Resumo do mês", texto: "Jovens ativos (e a variação sobre o mês anterior), contratações (início de contrato), encerramentos (fim de contrato) e quantas empresas têm jovens." },
+        { alvo: "#pc-grafico-ativos", bloco: ".pc-painel", titulo: "Evolução", texto: "Quantos jovens estavam ativos em cada mês." },
+        { alvo: "#pc-grafico-mov", bloco: ".pc-painel", titulo: "Entradas e saídas", texto: "Em verde, as contratações; em laranja, os encerramentos de contrato em cada mês." },
+        { alvo: "#pc-empresas-corpo", bloco: ".pc-painel", titulo: "Por empresa", texto: "Cada empresa do grupo com os jovens ativos, a variação, as contratações e os encerramentos do mês." },
+        { alvo: "#pc-jovens-corpo", bloco: ".pc-painel", titulo: "Jovens em contrato", texto: "Quem está em contrato no mês, com empresa, cidade, início e fim do contrato. Use a busca para achar alguém." },
+        { alvo: "#pc-exportar", titulo: "Excel", texto: "Baixa a evolução, a tabela por empresa e a lista de jovens em Excel." }
       ] },
       "contatos-section": { titulo: "Contatos GERAR", passos: [
         { alvo: "#ct-organograma", titulo: "Organograma", texto: "As pessoas da GERAR separadas por área. Quem coordena a área aparece em cima." },
@@ -1476,6 +1730,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         adminUsers = result.users || [];
         carregarAcessoConsultores();
         carregarPapeisProjecao();
+        configurarParceirosAdmin();
+        carregarParceirosAdmin().catch(() => {});
         preencherListaUsuarios();
         renderizarDashboardsAdministrativos();
       } catch (error) {
@@ -2676,7 +2932,62 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       }
     }
 
+    // Administrador: calcula a distância por rodovia (Edge Function ead-rodovia), em partes, até terminar.
+    let eadRodoviaRodando = false;
+    async function eadRodoviaStatus() {
+      const box = $("ead-rodovia-admin");
+      if (!box || currentProfile?.role !== "admin") return;
+      box.hidden = false;
+      try {
+        const { data, error } = await sb.functions.invoke("ead-rodovia", { body: { acao: "status" } });
+        if (error) throw error;
+        if (data?.error) throw new Error(data.error);
+        $("ead-rodovia-status").textContent = `${data.calculados.toLocaleString("pt-BR")} de ${data.total.toLocaleString("pt-BR")} municípios calculados` +
+          (data.pendentes ? ` · ${data.pendentes.toLocaleString("pt-BR")} pendentes` : " · tudo calculado") +
+          (data.sem_rota ? ` · ${data.sem_rota} sem rota (ficam em linha reta)` : "") +
+          (data.sem_coordenadas ? ` · ${data.sem_coordenadas} sem coordenadas` : "");
+      } catch (error) {
+        $("ead-rodovia-status").textContent = /Failed to send|not found|404/i.test(error?.message || "")
+          ? "A função ead-rodovia ainda não foi publicada no Supabase."
+          : `Não foi possível verificar: ${friendlyError(error)}`;
+      }
+    }
+    async function eadRodoviaCalcular(recalcular) {
+      if (eadRodoviaRodando) return;
+      if (recalcular && !window.confirm("Recalcular a distância por rodovia de todos os municípios? Pode levar alguns minutos.")) return;
+      eadRodoviaRodando = true;
+      const botoes = [$("ead-rodovia-calcular"), $("ead-rodovia-recalcular")];
+      botoes.forEach(b => { if (b) b.disabled = true; });
+      const rodada = new Date().toISOString();
+      let total = 0;
+      try {
+        for (let volta = 0; volta < 200; volta++) {
+          $("ead-rodovia-status").textContent = `Calculando por rodovia… ${total.toLocaleString("pt-BR")} município(s) feitos. Não feche esta página.`;
+          const { data, error } = await sb.functions.invoke("ead-rodovia", { body: { acao: "calcular", recalcular, rodada } });
+          if (error) throw error;
+          if (data?.error) throw new Error(data.error);
+          total += data.processados || 0;
+          if (data.aviso) { $("ead-rodovia-status").textContent = `${data.aviso} (${total} feitos; clique de novo depois para continuar)`; return; }
+          if (!data.restantes) break;
+        }
+        await eadRodoviaStatus();
+        showMessage("ead-message", "Distâncias por rodovia atualizadas. Atualizando a tela…", "success");
+        await carregarAnaliseEaD();
+      } catch (error) {
+        $("ead-rodovia-status").textContent = `Erro: ${friendlyError(error)}`;
+      } finally {
+        eadRodoviaRodando = false;
+        botoes.forEach(b => { if (b) b.disabled = false; });
+      }
+    }
+
     function prepararInterfaceEaD() {
+      if (EAD_RODOVIA_ATIVA && currentProfile?.role === "admin" && $("ead-rodovia-calcular") && !$("ead-rodovia-calcular").dataset.pronto) {
+        $("ead-rodovia-calcular").dataset.pronto = "1";
+        $("ead-rodovia-calcular").addEventListener("click", () => eadRodoviaCalcular(false));
+        $("ead-rodovia-recalcular").addEventListener("click", () => eadRodoviaCalcular(true));
+        eadRodoviaStatus();
+      }
       if ($("ead-atualizar")) {
         $("ead-atualizar").addEventListener("click", async () => {
           const button = $("ead-atualizar");
@@ -2772,6 +3083,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       // quando o administrador libera o módulo, o usuário autorizado visualiza
       // todas as subsedes. A restrição regional de supervisor não se aplica aqui.
       eadRegistros = registros;
+      await eadAplicarRodovia(eadRegistros);
       // Carrega também as unidades presenciais, agrupadas visualmente por endereço/unidade.
       // Os dados permanecem separados da tabela EaD para não misturar indicadores municipais.
       const presencialRows = [];
@@ -3287,12 +3599,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     }
 
     function eadMapaPopupMunicipio(r) {
-      const distancia = numeroSeguro(r.distancia_km);
       const potencial = numeroSeguro(r.potencial_cota);
-
-      const distanciaTexto = distancia === null
-        ? "Não informada"
-        : `${distancia.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} km`;
+      const distanciaTexto = eadTextoDistancia(r, 1);
 
       const potencialTexto = potencial === null
         ? valorTexto(r.potencial_cota)
@@ -3305,7 +3613,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         ["UF do ponto", valorTexto(r.uf_ponto)],
         ["Tipo do ponto", valorTexto(r.tipo_ponto)],
         ["Subsede responsável", valorTexto(r.subsede_responsavel)],
-        ["Distância registrada", distanciaTexto],
+        [EAD_RODOVIA_ATIVA ? "Distância" : "Distância registrada", distanciaTexto],
         ["Classificação de distância", valorTexto(r.classificacao_distancia)],
         ["Classificação de potencial", valorTexto(r.classificacao_potencial)],
         ["Status do cálculo", valorTexto(r.status_calculo)]
@@ -3688,7 +3996,153 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       return eadCursosValidados(r).length > 0;
     }
 
+    // ==================================================
+    // EaD — DISTÂNCIA POR RODOVIA
+    // A tabela ead_distancia_rodovia (Edge Function "ead-rodovia") guarda a distância de carro
+    // até a unidade mais próxima pela estrada. Quando existe, ela substitui a linha reta em tudo:
+    // classificação até/acima de 70 km, resumo, filtros, tabela, mapa e municípios próximos.
+    // ==================================================
+    // Distância e rota por rodovia: DESLIGADAS por enquanto. Para ligar, troque para true
+    // (precisa do rodovia.sql, da Edge Function ead-rodovia e do secret ORS_API_KEY).
+    const EAD_RODOVIA_ATIVA = false;
+    let eadRodoviaInfo = { total: 0, comRodovia: 0 };
+    const eadProximosRodovia = new Map(); // chave do município -> { destino: { km, min } } | null (falhou)
+    const eadProximosPedindo = new Set();
+    let eadDetalheAtual = "";
+
+    function eadFormatarTempo(min) {
+      const m = numeroSeguro(min);
+      if (m === null) return "";
+      if (m < 60) return `${Math.round(m)} min`;
+      const h = Math.floor(m / 60), r = Math.round(m % 60);
+      return r ? `${h}h${String(r).padStart(2, "0")}` : `${h}h`;
+    }
+
+    async function eadAplicarRodovia(registros) {
+      if (!EAD_RODOVIA_ATIVA) return;
+      // Rótulos de classificação já usados na base (para os filtros continuarem iguais).
+      let rotuloAte = "", rotuloAcima = "";
+      registros.forEach(r => {
+        const c = String(r.classificacao_distancia || ""), d = numeroSeguro(r.distancia_km);
+        if (!c || d === null) return;
+        if (d <= 70 && !rotuloAte) rotuloAte = c;
+        if (d > 70 && !rotuloAcima) rotuloAcima = c;
+      });
+      rotuloAte = rotuloAte || "Até 70 km — avaliação normal";
+      rotuloAcima = rotuloAcima || "Acima de 70 km";
+      let linhas = [];
+      try {
+        for (let de = 0; ; de += 1000) {
+          const { data, error } = await sb.from("ead_distancia_rodovia").select("*").range(de, de + 999);
+          if (error) throw error;
+          linhas.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+      } catch (_) { linhas = []; } // ainda não instalado: segue com a linha reta
+      const porChave = new Map(linhas.map(l => [l.chave, l]));
+      let com = 0;
+      registros.forEach(r => {
+        r.distancia_reta_km = r.distancia_reta_km ?? r.distancia_km;
+        const l = porChave.get(eadChaveMunicipio(r));
+        if (!l || l.status !== "ok" || numeroSeguro(l.distancia_km) === null) { r.distancia_tipo = "reta"; return; }
+        com++;
+        r.distancia_tipo = "rodovia";
+        r.distancia_km = numeroSeguro(l.distancia_km);
+        r.tempo_rodovia_min = numeroSeguro(l.tempo_min);
+        r.ponto_mais_proximo = l.ponto || r.ponto_mais_proximo;
+        r.uf_ponto = l.ponto_uf || r.uf_ponto;
+        r.tipo_ponto = l.ponto_tipo || r.tipo_ponto;
+        r.ponto_latitude = numeroSeguro(l.ponto_latitude);
+        r.ponto_longitude = numeroSeguro(l.ponto_longitude);
+        r.classificacao_distancia = r.distancia_km <= 70 ? rotuloAte : rotuloAcima;
+      });
+      eadRodoviaInfo = { total: registros.length, comRodovia: com };
+    }
+
+    function eadTextoDistancia(r, casas = 1) {
+      const d = numeroSeguro(r?.distancia_km);
+      if (d === null) return "Não informada";
+      if (!EAD_RODOVIA_ATIVA) return `${d.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} km`;
+      const km = `${d.toLocaleString("pt-BR", { maximumFractionDigits: casas })} km`;
+      if (r.distancia_tipo !== "rodovia") return `${km} (linha reta)`;
+      const t = eadFormatarTempo(r.tempo_rodovia_min);
+      return `${km} por rodovia${t ? ` (${t})` : ""}`;
+    }
+
+    function eadLinkRota(r) {
+      if (!EAD_RODOVIA_ATIVA) return "";
+      const oLat = numeroSeguro(r?.latitude_municipio), oLng = numeroSeguro(r?.longitude_municipio);
+      let dLat = numeroSeguro(r?.ponto_latitude), dLng = numeroSeguro(r?.ponto_longitude);
+      if (dLat === null || dLng === null) {
+        const p = typeof eadMapaEncontrarPonto === "function" ? eadMapaEncontrarPonto(r) : null;
+        if (p) { dLat = p[4]; dLng = p[5]; }
+      }
+      if (oLat === null || oLng === null || dLat === null || dLng === null) return "";
+      return `https://www.google.com/maps/dir/?api=1&origin=${oLat},${oLng}&destination=${dLat},${dLng}&travelmode=driving`;
+    }
+
+    // Pede (uma vez) a distância por rodovia até os vizinhos e redesenha o painel quando chegar.
+    function eadPedirProximosRodovia(selecionado, candidatos) {
+      const k = eadChaveMunicipio(selecionado);
+      if (!EAD_RODOVIA_ATIVA || eadProximosRodovia.has(k) || eadProximosPedindo.has(k) || !candidatos.length || !sb?.functions) return;
+      eadProximosPedindo.add(k);
+      sb.functions.invoke("ead-rodovia", { body: {
+        acao: "proximos",
+        origem: { municipio: selecionado.municipio, uf: selecionado.uf, lat: numeroSeguro(selecionado.latitude_municipio), lng: numeroSeguro(selecionado.longitude_municipio) },
+        destinos: candidatos.map(c => ({ municipio: c.registro.municipio, uf: c.registro.uf, lat: numeroSeguro(c.registro.latitude_municipio), lng: numeroSeguro(c.registro.longitude_municipio) }))
+      } }).then(({ data, error }) => {
+        const ok = !error && data?.distancias && Object.keys(data.distancias).length;
+        eadProximosRodovia.set(k, ok ? data.distancias : null);
+      }).catch(() => eadProximosRodovia.set(k, null)).finally(() => {
+        eadProximosPedindo.delete(k);
+        if (eadDetalheAtual === k && typeof eadMapaRenderizarDetalhes === "function") eadMapaRenderizarDetalhes(selecionado);
+      });
+    }
+
+    // Rota de carro desenhada no mapa do portal (Edge Function ead-rodovia, ação "rota").
+    const eadRotasCache = new Map();
+    let eadMapaCamadaRota = null, eadRotaAtual = null;
+    function eadMapaDesenharRota(r, origem, destino) {
+      if (!EAD_RODOVIA_ATIVA || !window.L || !eadMapa || !sb?.functions) return;
+      const chaveSel = eadChaveMunicipio(r), k = [...origem, ...destino].map(v => Number(v).toFixed(4)).join(";");
+      const desenhar = rota => {
+        if (eadMapaUltimaSelecao !== chaveSel || !rota?.pontos?.length) return;
+        if (eadMapaCamadaRota) { eadMapa.removeLayer(eadMapaCamadaRota); eadMapaCamadaRota = null; }
+        if (eadMapaLinhaConexao) { eadMapa.removeLayer(eadMapaLinhaConexao); eadMapaLinhaConexao = null; }
+        const contorno = window.L.polyline(rota.pontos, { color: "#ffffff", weight: 8, opacity: 0.9, lineCap: "round", lineJoin: "round" });
+        const linha = window.L.polyline(rota.pontos, { color: "#1f6fd1", weight: 5, opacity: 0.95, lineCap: "round", lineJoin: "round" });
+        const resumo = [numeroSeguro(rota.distancia_km) !== null ? `${numeroSeguro(rota.distancia_km).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km` : "", eadFormatarTempo(rota.tempo_min)].filter(Boolean).join(" · ");
+        linha.bindTooltip(`Rota de carro${resumo ? `: ${resumo}` : ""}`, { permanent: true, direction: "center", className: "ead-rota-rotulo" });
+        eadMapaCamadaRota = window.L.layerGroup([contorno, linha]).addTo(eadMapa);
+        eadRotaAtual = linha;
+      };
+      if (eadRotasCache.has(k)) { setTimeout(() => desenhar(eadRotasCache.get(k)), 0); return; }
+      sb.functions.invoke("ead-rodovia", { body: { acao: "rota", origem: { lat: origem[0], lng: origem[1] }, destino: { lat: destino[0], lng: destino[1] } } })
+        .then(({ data, error }) => { if (error || !data?.pontos?.length) return; eadRotasCache.set(k, data); desenhar(data); })
+        .catch(() => {});
+    }
+    function eadMapaFocarRota() {
+      const painel = $("ead-mapa-painel") || $("ead-mapa-canvas");
+      painel?.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (eadRotaAtual && eadMapa) setTimeout(() => eadMapa.fitBounds(eadRotaAtual.getBounds().pad(0.15), { animate: true }), 350);
+    }
+
     function eadMapaObterMunicipiosProximos(selecionado) {
+      const linhaReta = eadMapaObterMunicipiosProximosReta(selecionado);
+      if (!selecionado) return linhaReta;
+      const cache = eadProximosRodovia.get(eadChaveMunicipio(selecionado));
+      if (!cache) return linhaReta;
+      // Por rodovia: a estrada é sempre igual ou maior que a linha reta, então os candidatos já estão na lista.
+      return linhaReta.map(item => {
+        const d = cache[eadChaveMunicipio(item.registro)];
+        return d && numeroSeguro(d.km) !== null
+          ? { ...item, distanciaProximidadeKm: numeroSeguro(d.km), tempoMin: numeroSeguro(d.min), porRodovia: true }
+          : null;
+      }).filter(item => item && item.distanciaProximidadeKm <= EAD_RAIO_PROXIMIDADE_KM)
+        .sort((a, b) => a.distanciaProximidadeKm - b.distanciaProximidadeKm);
+    }
+
+    function eadMapaObterMunicipiosProximosReta(selecionado) {
       if (!selecionado || !eadMapaCoordenadasValidas(selecionado)) {
         return [];
       }
@@ -3819,6 +4273,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
     function eadHtmlMunicipiosProximos(selecionado) {
       const proximos = eadMapaObterMunicipiosProximos(selecionado);
+      const porRodoviaProx = !!eadProximosRodovia.get(eadChaveMunicipio(selecionado));
+      if (!eadProximosRodovia.has(eadChaveMunicipio(selecionado))) eadPedirProximosRodovia(selecionado, eadMapaObterMunicipiosProximosReta(selecionado));
 
       const conteudo = proximos.length
         ? proximos.map(item => {
@@ -3852,7 +4308,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
                 <div>
                   <strong>${escaparHTML(valorTexto(r.municipio))} - ${escaparHTML(valorTexto(r.uf))}</strong>
                   <small>
-                    ${distancia} km em linha reta ·
+                    ${distancia} km ${item.porRodovia ? `por rodovia${item.tempoMin != null ? ` (${eadFormatarTempo(item.tempoMin)})` : ""}` : "em linha reta"} ·
                     ${quantidadeCursos} ${quantidadeCursos === 1 ? "curso validado" : "cursos validados"}
                   </small>
                   ${identificacaoUnidades}
@@ -3900,8 +4356,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           </div>
 
           <p style="margin:10px 0 0;color:#60758b;font-size:12px;line-height:1.6">
-            Distâncias calculadas em linha reta pelas coordenadas dos municípios,
-            considerando o limite de ${EAD_RAIO_PROXIMIDADE_KM} km.
+            ${porRodoviaProx || (EAD_RODOVIA_ATIVA && !eadMapaObterMunicipiosProximosReta(selecionado).length)
+              ? `Distâncias por rodovia (de carro), considerando o limite de ${EAD_RAIO_PROXIMIDADE_KM} km.`
+              : eadProximosPedindo.has(eadChaveMunicipio(selecionado))
+                ? "Calculando as distâncias por rodovia… (por enquanto, em linha reta)"
+                : `Distâncias em linha reta pelas coordenadas dos municípios, considerando o limite de ${EAD_RAIO_PROXIMIDADE_KM} km.`}
           </p>
 
           ${conteudo}
@@ -5070,12 +5529,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         return;
       }
 
-      const distancia = numeroSeguro(r.distancia_km);
+      eadDetalheAtual = eadChaveMunicipio(r);
       const potencial = numeroSeguro(r.potencial_cota);
-
-      const distanciaTexto = distancia === null
-        ? "Não informada"
-        : `${distancia.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} km`;
+      const distanciaTexto = eadTextoDistancia(r, 1);
+      const retaNum = numeroSeguro(r.distancia_reta_km);
+      const linkRota = eadLinkRota(r);
 
       const potencialTexto = potencial === null
         ? valorTexto(r.potencial_cota)
@@ -5088,7 +5546,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         ["UF do ponto", valorTexto(r.uf_ponto)],
         ["Tipo de ponto", valorTexto(r.tipo_ponto)],
         ["Subsede responsável", valorTexto(r.subsede_responsavel)],
-        ["Distância registrada", distanciaTexto],
+        [r.distancia_tipo === "rodovia" ? "Distância por rodovia" : "Distância registrada", distanciaTexto],
+        ...(r.distancia_tipo === "rodovia" && retaNum !== null ? [["Distância em linha reta", `${retaNum.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km`]] : []),
         ["Classificação de distância", valorTexto(r.classificacao_distancia)],
         ["Classificação de potencial", valorTexto(r.classificacao_potencial)],
         ["Status do cálculo", valorTexto(r.status_calculo)],
@@ -5144,7 +5603,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
         <p style="font-size:12px;line-height:1.5;color:#60758b;margin:12px 0 0">
           ${escaparHTML(avisoPonto)}
-          A distância apresentada é a registrada na base e não representa necessariamente uma distância rodoviária.
+          ${!EAD_RODOVIA_ATIVA
+            ? "A distância apresentada é a registrada na base e não representa necessariamente uma distância rodoviária."
+            : r.distancia_tipo === "rodovia"
+              ? "A distância é por rodovia (trajeto de carro até a unidade mais próxima pela estrada)."
+              : "A distância por rodovia deste município ainda não foi calculada: o valor mostrado é em linha reta."}
+          ${linkRota ? `<button type="button" class="ead-rota-link" data-ead-ver-rota>🗺 Ver rota no mapa</button>
+            <a class="ead-rota-google" href="${escaparHTML(linkRota)}" target="_blank" rel="noopener">abrir no Google Maps ↗</a>` : ""}
         </p>
 
         ${secaoCursos}
@@ -5154,6 +5619,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       `;
 
       eadVincularGerenciadorProtocolos();
+      container.querySelector("[data-ead-ver-rota]")?.addEventListener("click", eadMapaFocarRota);
 
       const limpar = $("ead-mapa-limpar-selecao");
 
@@ -5178,6 +5644,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
     function eadMapaLimparSelecao() {
       if (eadMapaCamadaSelecao) eadMapaCamadaSelecao.clearLayers();
+      if (eadMapaCamadaRota && eadMapa) { eadMapa.removeLayer(eadMapaCamadaRota); eadMapaCamadaRota = null; eadRotaAtual = null; }
 
       if (eadMapaLinhaConexao && eadMapa) {
         eadMapa.removeLayer(eadMapaLinhaConexao);
@@ -5198,7 +5665,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const lat = numeroSeguro(r.latitude_municipio);
       const lng = numeroSeguro(r.longitude_municipio);
       const coordenadaMunicipio = [lat, lng];
-      const ponto = eadMapaEncontrarPonto(r);
+      let ponto = eadMapaEncontrarPonto(r);
 
       const coordenadasEnquadramento = [coordenadaMunicipio];
 
@@ -5241,7 +5708,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             ${escaparHTML(vizinho.municipio)} - ${escaparHTML(vizinho.uf)}
           </div>
           <div class="ead-popup-linha">
-            <strong>Distância em linha reta:</strong> ${distanciaTexto} km
+            <strong>Distância ${item.porRodovia ? "por rodovia" : "em linha reta"}:</strong> ${distanciaTexto} km
           </div>
           <div class="ead-popup-linha">
             <strong>Cursos validados:</strong> ${quantidadeCursos}
@@ -5286,6 +5753,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       });
 
       // Destaca o ponto de atendimento registrado, se for possível identificá-lo.
+      // Com a distância por rodovia, o ponto é a unidade mais próxima pela estrada.
+      if (numeroSeguro(r.ponto_latitude) !== null && numeroSeguro(r.ponto_longitude) !== null) {
+        const achado = eadMapaEncontrarPonto(r);
+        ponto = [achado?.[0] || r.tipo_ponto || "SUBSEDE", r.ponto_mais_proximo, r.uf_ponto, achado?.[3] || r.subsede_responsavel || "", numeroSeguro(r.ponto_latitude), numeroSeguro(r.ponto_longitude)];
+      }
       if (ponto) {
         const coordenadaPonto = [ponto[4], ponto[5]];
         const corPonto = ponto[0] === "SUBSEDE" ? "#16835b" : "#e58a22";
@@ -5306,6 +5778,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         `);
 
         marcadorPonto.addTo(eadMapaCamadaSelecao);
+
+        eadMapaDesenharRota(r, coordenadaMunicipio, coordenadaPonto);
 
         eadMapaLinhaConexao = window.L.polyline(
           [coordenadaMunicipio, coordenadaPonto],
@@ -5625,7 +6099,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             aviso.textContent =
               `Selecionado: ${selecao.municipio} - ${selecao.uf}. ` +
               `${proximos.length} município(s) com cursos validados encontrados em até ` +
-              `${EAD_RAIO_PROXIMIDADE_KM} km em linha reta. ` +
+              `${EAD_RAIO_PROXIMIDADE_KM} km${EAD_RODOVIA_ATIVA ? "" : " em linha reta"}. ` +
               "Clique nos marcadores ou nos botões de consulta para abrir os detalhes.";
           }
         } else {
@@ -5824,7 +6298,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
         const distanciaFormatada = distancia === null
           ? "—"
-          : `${distancia.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} km`;
+          : `${distancia.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} km${!EAD_RODOVIA_ATIVA ? "" : r.distancia_tipo === "rodovia" ? (r.tempo_rodovia_min != null ? ` · ${eadFormatarTempo(r.tempo_rodovia_min)}` : "") : " (reta)"}`;
 
         const potencialFormatado = potencial === null
           ? valorTexto(r.potencial_cota)
@@ -8365,7 +8839,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       async function buscarTodos() {
         const conexao = window.sb || sb;
         if (!conexao) throw new Error("Conexão com Supabase não encontrada.");
-        const campos = "id,chave_origem,periodo_referencia,empresa,cnpj,consultor,cidade,subsede,regiao,aprendiz,data_inicio,data_fim,tipo_contrato,carga_horaria,cartao_futuro,contribuicao_mensal,contribuicao_unica,contribuicao_adm_folha,ativo_no_mes,origem";
+        let campos = "id,chave_origem,periodo_referencia,empresa,cnpj,consultor,cidade,subsede,regiao,aprendiz,data_inicio,data_fim,tipo_contrato,carga_horaria,cartao_futuro,contribuicao_mensal,contribuicao_unica,contribuicao_adm_folha,ativo_no_mes,origem";
+        // "identificador" (grupo da empresa) só entra se a coluna já existir no Supabase (parceiros.sql).
+        const temIdentificador = await conexao.from(TABLE).select("identificador").limit(1).then(r => !r.error, () => false);
+        if (temIdentificador) campos += ",identificador";
         // Algumas páginas ao mesmo tempo, ordenadas pelo "id" (rápido e estável entre as páginas).
         const todos = await lerEmParalelo(({ contar }) => conexao.from(TABLE)
           .select(campos, contar ? { count: "exact" } : undefined)
@@ -8399,11 +8876,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           if (!mapa.has(digitos)) mapa.set(digitos, { cnpj: digitos, empresas: new Set() });
           const nome = txt(r.empresa);
           if (nome) mapa.get(digitos).empresas.add(nome);
+          if (txt(r.identificador)) (mapa.get(digitos).ids ||= new Set()).add(txt(r.identificador));
         });
         return [...mapa.values()].map(item => ({
           cnpj: item.cnpj,
           empresas: [...item.empresas].sort((a,b)=>a.localeCompare(b,"pt-BR")),
-          rotuloEmpresa: [...item.empresas].join(" / ") || "Empresa não identificada"
+          rotuloEmpresa: [...item.empresas].join(" / ") || "Empresa não identificada",
+          identificador: [...(item.ids || [])].join(" / ")
         })).sort((a,b)=>a.rotuloEmpresa.localeCompare(b.rotuloEmpresa,"pt-BR") || a.cnpj.localeCompare(b.cnpj));
       }
 
@@ -8413,7 +8892,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const termo = (el("cc-cnpj-busca")?.value || "").toLocaleLowerCase("pt-BR").trim();
         const opcoes = listaCnpjsDisponiveis();
         const visiveis = opcoes.filter(item => {
-          const texto = `${item.rotuloEmpresa} ${formatarCnpj(item.cnpj)} ${item.cnpj}`.toLocaleLowerCase("pt-BR");
+          const texto = `${item.rotuloEmpresa} ${item.identificador} ${formatarCnpj(item.cnpj)} ${item.cnpj}`.toLocaleLowerCase("pt-BR");
           return !termo || texto.includes(termo);
         });
         const contagem = el("cc-cnpj-contagem");
@@ -8428,7 +8907,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             <input type="checkbox" class="cc-cnpj-checkbox" value="${escape(item.cnpj)}" ${cnpjsSelecionados.has(item.cnpj) ? "checked" : ""}>
             <span class="cc-cnpj-opcao-texto">
               <strong>${escape(item.rotuloEmpresa)}</strong>
-              <small>${escape(formatarCnpj(item.cnpj))}</small>
+              <small>${escape(formatarCnpj(item.cnpj))}${item.identificador ? ` · ${escape(item.identificador)}` : ""}</small>
             </span>
           </label>`).join("");
         lista.querySelectorAll(".cc-cnpj-checkbox").forEach(checkbox => {
@@ -8469,7 +8948,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             (!consultor || txt(r.consultor)===consultor) &&
             (!subsede || txt(r.subsede)===subsede) &&
             (!cidade || txt(r.cidade)===cidade) &&
-            (!empresa || [r.empresa,r.cnpj,formatarCnpj(r.cnpj),r.aprendiz,r.consultor].some(v=>txt(v).toLocaleLowerCase("pt-BR").includes(empresa))) &&
+            (!empresa || [r.empresa,r.identificador,r.cnpj,formatarCnpj(r.cnpj),r.aprendiz,r.consultor].some(v=>txt(v).toLocaleLowerCase("pt-BR").includes(empresa))) &&
             (!status || String(ativo(r))===status) &&
             (!cnpjsSelecionados.size || cnpjsSelecionados.has(cnpj));
         });
@@ -8676,11 +9155,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       function atualizarTabela(lista) {
         const corpo=el("cc-tabela-corpo"); if(!corpo) return;
         const busca=(el("cc-busca")?.value||"").toLocaleLowerCase("pt-BR");
-        const filtrados=lista.filter(r=>!busca || [r.empresa,r.cnpj,formatarCnpj(r.cnpj),r.consultor,r.cidade,r.subsede,r.aprendiz,r.tipo_contrato,r.cartao_futuro].some(v=>txt(v).toLocaleLowerCase("pt-BR").includes(busca)));
+        const filtrados=lista.filter(r=>!busca || [r.empresa,r.identificador,r.cnpj,formatarCnpj(r.cnpj),r.consultor,r.cidade,r.subsede,r.aprendiz,r.tipo_contrato,r.cartao_futuro].some(v=>txt(v).toLocaleLowerCase("pt-BR").includes(busca)));
         const pagina=Math.max(1,Number(el("cc-pagina")?.value)||1), tamanho=50, totalPaginas=Math.max(1,Math.ceil(filtrados.length/tamanho)), p=Math.min(pagina,totalPaginas);
         if(el("cc-pagina")) el("cc-pagina").value=String(p);
         const inicio=(p-1)*tamanho, paginaDados=filtrados.slice(inicio,inicio+tamanho);
-        corpo.innerHTML=paginaDados.length?paginaDados.map(r=>`<tr><td>${escape(periodoLabel(periodoKey(r.periodo_referencia)))}</td><td>${escape(r.consultor||"—")}</td><td>${escape(r.subsede||"—")}</td><td>${escape(r.empresa||"—")}</td><td>${escape(formatarCnpj(r.cnpj))}</td><td>${escape(r.aprendiz||"—")}</td><td>${escape(r.cidade||"—")}</td><td>${escape(r.tipo_contrato||"—")}</td><td>${classificarCartaoFuturo(r.cartao_futuro)==="com"?"Com Cartão Futuro":"Sem Cartão Futuro"}</td><td>${ativo(r)?"Ativo":"Inativo"}</td><td>${moeda(r.contribuicao_mensal)}</td></tr>`).join(""):`<tr><td colspan="11">Nenhum contrato encontrado com os filtros selecionados.</td></tr>`;
+        corpo.innerHTML=paginaDados.length?paginaDados.map(r=>`<tr><td>${escape(periodoLabel(periodoKey(r.periodo_referencia)))}</td><td>${escape(r.consultor||"—")}</td><td>${escape(r.subsede||"—")}</td><td>${escape(r.empresa||"—")}</td><td>${escape(r.identificador||"—")}</td><td>${escape(formatarCnpj(r.cnpj))}</td><td>${escape(r.aprendiz||"—")}</td><td>${escape(r.cidade||"—")}</td><td>${escape(r.tipo_contrato||"—")}</td><td>${classificarCartaoFuturo(r.cartao_futuro)==="com"?"Com Cartão Futuro":"Sem Cartão Futuro"}</td><td>${ativo(r)?"Ativo":"Inativo"}</td><td>${moeda(r.contribuicao_mensal)}</td></tr>`).join(""):`<tr><td colspan="12">Nenhum contrato encontrado com os filtros selecionados.</td></tr>`;
         if(el("cc-contador")) el("cc-contador").textContent=filtrados.length?`Exibindo ${inicio+1}–${Math.min(inicio+tamanho,filtrados.length)} de ${inteiro(filtrados.length)} contratos · Página ${p} de ${totalPaginas}`:"Nenhum contrato encontrado.";
         if(el("cc-anterior")) el("cc-anterior").disabled=p<=1;
         if(el("cc-proxima")) el("cc-proxima").disabled=p>=totalPaginas;
@@ -8705,8 +9184,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               {titulo:"% do faturamento da subsede",tipo:"pct"},{titulo:"Faturamento total da subsede",tipo:"moeda"},{titulo:"Posição no mês anterior",tipo:"inteiro"}],
             linhas:rank.itens.map(x=>[x.posicao,x.consultor,x.subsede,x.ativos,x.varAtivos,fr(x.partJ),x.totalAtivos,x.faturamento,x.varFat,fr(x.partF),x.totalFat,x.posicaoAnterior]) },
           { nome:"Contratos", titulo:`Contratos — ${inteiro(lista.length)} registro(s)`,
-            colunas:[{titulo:"Período"},{titulo:"Consultor"},{titulo:"Subsede"},{titulo:"Empresa"},{titulo:"CNPJ"},{titulo:"Aprendiz"},{titulo:"Cidade"},{titulo:"Tipo de contrato"},{titulo:"Cartão Futuro"},{titulo:"Situação"},{titulo:"Contribuição mensal",tipo:"moeda"}],
-            linhas:lista.map(x=>[periodoKey(x.periodo_referencia),x.consultor,x.subsede,x.empresa,formatarCnpj(x.cnpj),x.aprendiz,x.cidade,x.tipo_contrato,classificarCartaoFuturo(x.cartao_futuro)==="com"?"Com Cartão Futuro":"Sem Cartão Futuro",ativo(x)?"Ativo":"Inativo",x.contribuicao_mensal]) }
+            colunas:[{titulo:"Período"},{titulo:"Consultor"},{titulo:"Subsede"},{titulo:"Empresa"},{titulo:"Identificador (grupo)"},{titulo:"CNPJ"},{titulo:"Aprendiz"},{titulo:"Cidade"},{titulo:"Tipo de contrato"},{titulo:"Cartão Futuro"},{titulo:"Situação"},{titulo:"Contribuição mensal",tipo:"moeda"}],
+            linhas:lista.map(x=>[periodoKey(x.periodo_referencia),x.consultor,x.subsede,x.empresa,x.identificador||"",formatarCnpj(x.cnpj),x.aprendiz,x.cidade,x.tipo_contrato,classificarCartaoFuturo(x.cartao_futuro)==="com"?"Com Cartão Futuro":"Sem Cartão Futuro",ativo(x)?"Ativo":"Inativo",x.contribuicao_mensal]) }
         ]);
       }
       function renderizar() { const lista=filtros(); atualizarKpis(lista); renderizarMetas(lista); renderizarRanking(); atualizarGraficos(lista); graficoEvolucaoMeta(); if(el("cc-pagina"))el("cc-pagina").value="1"; atualizarTabela(lista); }
