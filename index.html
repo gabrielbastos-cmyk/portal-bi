@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261209-tutorial2">
+      <link rel="stylesheet" href="./style.css?v=20261209-semrota">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261209-tutorial2" defer></script>
+      <script src="./script.js?v=20261209-semrota" defer></script>
 
       <style>
 
@@ -538,7 +538,11 @@
             id="ead-nav-link"
             hidden
           >
-            <span class="nav-icon">⌖</span> Análise Geográfica EaD
+            <span class="nav-icon">⌖</span> <span id="ead-nav-texto">Análise Geográfica EaD</span>
+          </a>
+
+          <a class="nav-link" href="#parceiro-section" id="parceiro-nav-link" hidden>
+            <span class="nav-icon">◉</span> <span id="parceiro-nav-texto">Meus jovens</span>
           </a>
 
           <a class="nav-link" href="#contatos-section" id="contatos-nav-link" hidden>
@@ -1257,7 +1261,7 @@
             <article class="cc-painel">
               <div class="cc-tabela-topo"><div><h3>Detalhamento dos contratos</h3><p id="cc-contador">Carregando…</p></div><div class="cc-botoes"><input id="cc-busca" type="search" placeholder="Pesquisar na tabela…" aria-label="Pesquisar na tabela"><button id="cc-exportar" type="button">⤓ Exportar Excel</button></div></div>
               <input id="cc-pagina" type="hidden" value="1">
-              <div class="cc-tabela-scroll"><table><thead><tr><th>Período</th><th>Consultor</th><th>Subsede</th><th>Empresa</th><th>CNPJ</th><th>Aprendiz / Contrato</th><th>Cidade</th><th>Tipo</th><th>Cartão Futuro</th><th>Status</th><th>Contribuição mensal</th></tr></thead><tbody id="cc-tabela-corpo"><tr><td colspan="11">Carregando dados…</td></tr></tbody></table></div>
+              <div class="cc-tabela-scroll"><table><thead><tr><th>Período</th><th>Consultor</th><th>Subsede</th><th>Empresa</th><th>Identificador</th><th>CNPJ</th><th>Aprendiz / Contrato</th><th>Cidade</th><th>Tipo</th><th>Cartão Futuro</th><th>Status</th><th>Contribuição mensal</th></tr></thead><tbody id="cc-tabela-corpo"><tr><td colspan="12">Carregando dados…</td></tr></tbody></table></div>
               <div class="cc-botoes" style="justify-content:flex-end;margin-top:14px"><button id="cc-anterior" type="button" disabled>← Anterior</button><button id="cc-proxima" type="button" disabled>Próxima →</button></div>
             </article>
           </section>
@@ -1440,7 +1444,7 @@
             <div class="section-heading">
               <div>
                 <p class="section-kicker">ANÁLISE DE LOCALIDADES</p>
-                <h2>Análise Geográfica EaD</h2>
+                <h2 id="ead-titulo">Análise Geográfica EaD</h2>
                 <p class="muted">
                   Consulte o potencial de atendimento, os pontos mais próximos
                   e as distâncias calculadas para cada município.
@@ -1453,6 +1457,18 @@
             </div>
 
             <p id="ead-message" role="status" aria-live="polite"></p>
+
+            <!-- Só administrador: cálculo da distância por rodovia -->
+            <div class="ead-rodovia-admin" id="ead-rodovia-admin" hidden>
+              <div>
+                <strong>Distância por rodovia</strong>
+                <span id="ead-rodovia-status">Verificando…</span>
+              </div>
+              <div class="ead-rodovia-botoes">
+                <button type="button" id="ead-rodovia-calcular">Calcular pendentes</button>
+                <button type="button" class="secondary-button" id="ead-rodovia-recalcular">Recalcular tudo</button>
+              </div>
+            </div>
 
             <!-- FILTROS EaD -->
             <div class="ead-filtros">
@@ -1617,6 +1633,38 @@
             </dialog>
           </section>
 
+
+          <!-- PARCEIRO: JOVENS DO GRUPO (ex.: Leapy) -->
+          <section id="parceiro-section" class="dashboard-section" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">ACOMPANHAMENTO</p>
+                <h2 id="pc-titulo">Meus jovens</h2>
+                <p class="muted">Evolução dos jovens aprendizes das empresas do seu grupo: ativos, contratações, encerramentos e quem está em contrato hoje.</p>
+              </div>
+              <span class="dados-atualizados" id="pc-atualizado"></span>
+            </div>
+            <div class="pc-filtros">
+              <label id="pc-parceiro-wrap" hidden>Ver como parceiro (administrador)<select id="pc-parceiro"></select></label>
+              <label>Empresa<select id="pc-empresa"><option value="">Todas as empresas do grupo</option></select></label>
+              <label>Mês<select id="pc-mes"></select></label>
+              <button type="button" class="pj-secundario" id="pc-exportar">⤓ Exportar Excel</button>
+            </div>
+            <p id="pc-mensagem" role="status" aria-live="polite"></p>
+            <div class="pc-kpis" id="pc-kpis"></div>
+            <div class="pc-graficos">
+              <article class="pc-painel"><h3>Jovens ativos mês a mês</h3><div class="pc-grafico"><canvas id="pc-grafico-ativos"></canvas></div></article>
+              <article class="pc-painel"><h3>Contratações e encerramentos por mês</h3><div class="pc-grafico"><canvas id="pc-grafico-mov"></canvas></div></article>
+            </div>
+            <article class="pc-painel">
+              <h3>Por empresa do grupo <small id="pc-empresas-ref"></small></h3>
+              <div class="cc-tabela-scroll"><table class="pc-tabela"><thead><tr><th>Empresa</th><th>CNPJ</th><th>Identificador</th><th>Ativos</th><th>Variação no mês</th><th>Contratações</th><th>Encerramentos</th></tr></thead><tbody id="pc-empresas-corpo"></tbody></table></div>
+            </article>
+            <article class="pc-painel">
+              <div class="pc-painel-topo"><h3>Jovens em contrato <small id="pc-jovens-ref"></small></h3><input type="search" id="pc-busca" placeholder="Buscar jovem, empresa ou cidade…"></div>
+              <div class="cc-tabela-scroll"><table class="pc-tabela"><thead><tr><th>Jovem</th><th>Empresa</th><th>Cidade</th><th>Início</th><th>Fim do contrato</th><th>Tipo</th><th>Carga horária</th></tr></thead><tbody id="pc-jovens-corpo"></tbody></table></div>
+            </article>
+          </section>
 
           <!-- METAS DO APRENDIZ -->
           <section id="metas-aprendiz-section" class="dashboard-section" hidden>
@@ -1832,6 +1880,26 @@
                     <p id="dashboard-form-message" role="status" aria-live="polite"></p>
                   </div>
                 </form>
+              </section>
+
+              <!-- PARCEIROS (EMPRESAS / GRUPOS) -->
+              <section class="admin-card admin-card-wide" id="parceiros-card" data-aba="usuarios">
+                <h3>
+                  <span class="admin-card-icon">◉</span>
+                  Parceiros — jovens do grupo
+                </h3>
+                <p class="muted">Ligue o login do parceiro (ex.: Leapy) ao <strong>identificador</strong> das empresas dele na Carteira. Ele passa a ver a aba <strong>Meus jovens</strong> só com os jovens dessas empresas, e a Análise Geográfica aparece para ele como <strong>Localidade GERAR</strong>. Crie o login antes, como Supervisor.</p>
+                <div class="pa-form">
+                  <label>Login<select id="pa-usuario"><option value="">Escolha o login</option></select></label>
+                  <label>Nome do parceiro<input id="pa-nome" placeholder="Ex.: Leapy"></label>
+                  <label>Identificador(es) <small>(separe por vírgula)</small><input id="pa-ids" list="pa-ids-lista" placeholder="Ex.: LEAPY"></label>
+                  <button type="button" id="pa-salvar">Salvar parceiro</button>
+                </div>
+                <datalist id="pa-ids-lista"></datalist>
+                <p id="pa-mensagem" role="status" aria-live="polite"></p>
+                <div class="relatorio-tabela-scroll">
+                  <table class="relatorio-tabela"><thead><tr><th>Login</th><th>Parceiro</th><th>Identificadores</th><th></th></tr></thead><tbody id="pa-lista"><tr><td colspan="4">Carregando…</td></tr></tbody></table>
+                </div>
               </section>
 
               <!-- ACESSO DOS CONSULTORES -->
