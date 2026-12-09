@@ -3311,3 +3311,7 @@
 #pj-papeis-card .pj-papel-unidades-lista input { width: 16px; height: 16px; min-height: 0; margin: 0; }
 #pj-papeis-card .relatorio-secundario { padding: 5px 10px; min-height: 0; font-size: 11px; background: #fff; color: var(--navy); border: 1px solid var(--border); }
 #pj-papeis-card .ca-botoes { gap: 6px; }
+.pj-total-aviso { margin: 0 0 12px; padding: 10px 12px; border-radius: 9px; background: #fff6e0; color: #8a5a10; font-size: 13px; }
+.pj-total-aviso[hidden] { display: none; }
+.pj-tabela-geral tr.pj-linha-polo td { background: #fbfcfe; font-size: 12px; }
+.pj-tabela-geral tr.pj-linha-polo td:first-child { padding-left: 28px; color: #5b6b80; }
