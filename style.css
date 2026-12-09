@@ -3279,3 +3279,28 @@
 .cc-sem-anotacao { color: #b45309; font-size: 11px; font-weight: 700; }
 #carteira-consultores-section .cc-atividades { margin-bottom: 22px; }
 #carteira-consultores-section .cc-part strong { color: var(--navy); }
+
+/* Área do consultor: lista de reuniões */
+.mr-reu-form { display: grid; grid-template-columns: .9fr .6fr 1.4fr 1fr 1fr; gap: 10px; align-items: end; margin: 4px 0 8px; }
+.mr-reu-form[hidden] { display: none; }
+.mr-reu-form label { margin: 0; font-size: 11px; font-weight: 700; color: var(--muted); }
+.mr-reu-form label small { font-weight: 500; }
+.mr-reu-form input, .mr-reu-form select { display: block; width: 100%; margin-top: 4px; min-height: 40px; }
+.mr-reu-form .mr-reu-obs { grid-column: 1 / 4; }
+.mr-reu-botoes { grid-column: 4 / 6; display: flex; gap: 8px; justify-content: flex-end; }
+.mr-reu-botoes button { margin: 0; min-height: 40px; }
+#mr-reu-mensagem:empty { display: none; }
+#mr-reu-mensagem[data-tipo="success"] { background: #eefaf3; color: #146c4a; }
+.mr-reu-filtro { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 10px; padding: 4px; border-radius: 11px; background: #eef2f7; }
+.mr-reu-filtro button { min-height: 32px; margin: 0; padding: 5px 12px; border: 0; border-radius: 8px; background: transparent; color: #5b6b80; font-size: 12px; font-weight: 700; box-shadow: none; cursor: pointer; }
+.mr-reu-filtro button.ativo { background: #fff; color: var(--navy); box-shadow: 0 1px 3px rgba(20, 48, 79, .15); }
+.mr-reu-tabela td small { display: block; color: #7b899c; font-size: 11px; }
+.mr-reu-clicavel { cursor: pointer; }
+.mr-reu-clicavel:hover { background: #f7fbff; }
+.mr-reu-andamento { min-height: 32px; margin: 0; padding: 4px 8px; border-radius: 99px; font-size: 12px; font-weight: 700; }
+.mr-reu-selo { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 11px; font-weight: 800; }
+.mr-reu-andamento.ok, .mr-reu-selo.ok { background: #e6f6ee; color: #146c4a; border-color: #b7dcc8; }
+.mr-reu-andamento.perdida, .mr-reu-selo.perdida { background: #f4f5f7; color: #7b899c; }
+.mr-reu-andamento.agendada, .mr-reu-selo.agendada { background: #eaf1fb; color: #245b91; border-color: #c6d8ef; }
+.mr-reu-andamento.andamento, .mr-reu-selo.andamento { background: #fff6e0; color: #a56a12; border-color: #f1dca6; }
+@media (max-width: 900px) { .mr-reu-form { grid-template-columns: 1fr 1fr; } .mr-reu-form .mr-reu-obs, .mr-reu-botoes { grid-column: 1 / -1; } }
