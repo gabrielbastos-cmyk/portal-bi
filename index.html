@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261209-leapy">
+      <link rel="stylesheet" href="./style.css?v=20261209-leapy2">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261209-leapy" defer></script>
+      <script src="./script.js?v=20261209-leapy2" defer></script>
 
       <style>
 
@@ -599,6 +599,48 @@
           </header>
 
           <!-- BOAS-VINDAS -->
+          <!-- PARCEIRO: BOAS-VINDAS (cores, logo e mensagem do parceiro) -->
+          <section class="ph" id="parceiro-home" hidden>
+            <div class="ph-banner" id="ph-banner">
+              <div class="ph-logo" id="ph-logo"></div>
+              <div class="ph-texto">
+                <p class="ph-kicker">PORTAL GERAR · PARCEIRO</p>
+                <h1 id="ph-titulo">Bem-vindo!</h1>
+                <p id="ph-mensagem">Aqui você acompanha os jovens do seu grupo, consulta as localidades da GERAR e fala com a nossa equipe.</p>
+              </div>
+            </div>
+            <div class="ph-atalhos">
+              <a class="ph-atalho" href="#parceiro-section" id="ph-atalho-jovens" hidden>
+                <span class="ph-atalho-icone">◉</span><strong>Meus jovens</strong>
+                <span class="ph-num" id="ph-jovens-num">—</span><small id="ph-jovens-sub">jovens ativos</small>
+              </a>
+              <a class="ph-atalho" href="#parceiro-section" id="ph-atalho-fat" hidden>
+                <span class="ph-atalho-icone">R$</span><strong>Faturamento</strong>
+                <span class="ph-num" id="ph-fat-num">—</span><small id="ph-fat-sub">no último mês</small>
+              </a>
+              <a class="ph-atalho" href="#ead-section" id="ph-atalho-local">
+                <span class="ph-atalho-icone">⌖</span><strong>Localidade GERAR</strong>
+                <small>Unidades, cursos aprovados e protocolos</small>
+              </a>
+              <a class="ph-atalho" href="#contatos-section" id="ph-atalho-contatos">
+                <span class="ph-atalho-icone">☎</span><strong>Contatos GERAR</strong>
+                <small>Quem procurar para cada assunto</small>
+              </a>
+            </div>
+            <article class="ph-sugestoes" id="ph-sugestoes" hidden>
+              <div>
+                <h3>Tem uma sugestão para o portal?</h3>
+                <p class="muted">Conte o que você gostaria de ver aqui. A equipe GERAR analisa e responde nesta mesma tela.</p>
+                <textarea id="ph-sug-texto" rows="3" maxlength="2000" placeholder="Ex.: queria ver os jovens por cidade…"></textarea>
+                <div class="ph-sug-acoes"><button type="button" id="ph-sug-enviar">Enviar sugestão</button><span id="ph-sug-msg" role="status" aria-live="polite"></span></div>
+              </div>
+              <div>
+                <h4>Suas sugestões</h4>
+                <ul class="ph-sug-lista" id="ph-sug-lista"><li class="muted">Nenhuma sugestão enviada ainda.</li></ul>
+              </div>
+            </article>
+          </section>
+
           <section class="welcome-banner">
             <div class="welcome-copy">
               <p class="eyebrow light">CENTRAL DE INDICADORES</p>
@@ -1655,10 +1697,11 @@
             <div class="pc-graficos">
               <article class="pc-painel"><h3>Jovens ativos mês a mês</h3><div class="pc-grafico"><canvas id="pc-grafico-ativos"></canvas></div></article>
               <article class="pc-painel"><h3>Contratações e encerramentos por mês</h3><div class="pc-grafico"><canvas id="pc-grafico-mov"></canvas></div></article>
+              <article class="pc-painel pc-painel-largo"><h3>Faturamento mês a mês</h3><div class="pc-grafico"><canvas id="pc-grafico-fat"></canvas></div></article>
             </div>
             <article class="pc-painel">
               <h3>Por empresa do grupo <small id="pc-empresas-ref"></small></h3>
-              <div class="cc-tabela-scroll"><table class="pc-tabela"><thead><tr><th>Empresa</th><th>CNPJ</th><th>Identificador</th><th>Ativos</th><th>Variação no mês</th><th>Contratações</th><th>Encerramentos</th></tr></thead><tbody id="pc-empresas-corpo"></tbody></table></div>
+              <div class="cc-tabela-scroll"><table class="pc-tabela"><thead><tr><th>Empresa</th><th>CNPJ</th><th>Identificador</th><th>Ativos</th><th>Variação no mês</th><th>Contratações</th><th>Encerramentos</th><th>Faturamento</th></tr></thead><tbody id="pc-empresas-corpo"></tbody></table></div>
             </article>
             <article class="pc-painel">
               <div class="pc-painel-topo"><h3>Jovens em contrato <small id="pc-jovens-ref"></small></h3><input type="search" id="pc-busca" placeholder="Buscar jovem, empresa ou cidade…"></div>
@@ -1897,9 +1940,37 @@
                 </div>
                 <datalist id="pa-ids-lista"></datalist>
                 <p class="pa-previa" id="pa-previa"></p>
+                <details class="pa-visual" id="pa-visual">
+                  <summary>Tela de boas-vindas do parceiro (cores, logo e mensagem)</summary>
+                  <div class="pa-visual-grade">
+                    <div class="pa-visual-campos">
+                      <label>Cor principal<input type="color" id="pa-cor1" value="#17365d"></label>
+                      <label>Cor de destaque<input type="color" id="pa-cor2" value="#b0247a"></label>
+                      <label class="pa-logo-campo">Logo (PNG ou JPG)<input type="file" id="pa-logo" accept="image/*"><button type="button" class="pj-secundario" id="pa-logo-tirar">Sem logo</button></label>
+                      <label class="pa-msg-campo">Mensagem de boas-vindas<textarea id="pa-mensagem-boas" rows="3" maxlength="400" placeholder="Ex.: Que bom ter vocês com a gente! Aqui estão os jovens do grupo e as localidades GERAR."></textarea></label>
+                    </div>
+                    <div>
+                      <small class="muted">Prévia</small>
+                      <div class="ph-banner pa-previa-banner" id="pa-previa-banner"><div class="ph-logo" id="pa-previa-logo"></div><div class="ph-texto"><p class="ph-kicker">PORTAL GERAR · PARCEIRO</p><h1 id="pa-previa-titulo">Bem-vindo!</h1><p id="pa-previa-msg"></p></div></div>
+                    </div>
+                  </div>
+                </details>
                 <p id="pa-mensagem" role="status" aria-live="polite"></p>
                 <div class="relatorio-tabela-scroll">
                   <table class="relatorio-tabela"><thead><tr><th>Login</th><th>Parceiro</th><th>Identificadores</th><th></th></tr></thead><tbody id="pa-lista"><tr><td colspan="4">Carregando…</td></tr></tbody></table>
+                </div>
+              </section>
+
+              <!-- SUGESTÕES DOS PARCEIROS -->
+              <section class="admin-card admin-card-wide" id="sugestoes-card" data-aba="usuarios">
+                <h3>
+                  <span class="admin-card-icon">✎</span>
+                  Sugestões dos parceiros <span class="pa-badge" id="sug-badge" hidden></span>
+                </h3>
+                <p class="muted">O que os parceiros escreveram em “Tem uma sugestão para o portal?”. Mude a situação e escreva uma resposta: o parceiro vê na tela inicial dele.</p>
+                <p id="sug-mensagem" role="status" aria-live="polite"></p>
+                <div class="relatorio-tabela-scroll">
+                  <table class="relatorio-tabela"><thead><tr><th>Data</th><th>Parceiro</th><th>Sugestão</th><th>Situação</th><th>Resposta para o parceiro</th><th></th></tr></thead><tbody id="sug-lista"><tr><td colspan="6">Carregando…</td></tr></tbody></table>
                 </div>
               </section>
 
