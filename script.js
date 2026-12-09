@@ -8797,10 +8797,34 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       // Matriz + polos da subsede (no indicador escolhido; Estágio não tem polos).
       function locaisDe(un, ind = indicador) {
         const fonte = info(ind).fonte, set = new Set([un]);
-        historico.forEach(r => { if (r.fonte === fonte && r.unidade.startsWith(un + SEP) && !poloEhSede(r.unidade)) set.add(r.unidade); });
+        historico.forEach(r => { if (r.fonte === fonte && r.unidade.startsWith(un + SEP)) set.add(r.unidade); });
         metas.forEach(x => { if (x.indicador === ind && String(x.unidade).startsWith(un + SEP)) set.add(x.unidade); });
-        const polos = [...set].filter(k => k !== un).sort((a, b) => a.localeCompare(b, "pt-BR"));
+        const todos = [...set].filter(k => k !== un).sort((a, b) => a.localeCompare(b, "pt-BR"));
+        // Caso 1: a "Matriz" do BI já é a soma de todos os polos → só os polos (a matriz sairia em dobro).
+        if (todos.length && matrizEhSoma(un, todos, ind)) return todos;
+        // Caso 2: o BI repete a sede dentro dos polos (ex.: "Curitiba › Curitiba") → essa linha já é a matriz.
+        const polos = todos.filter(k => !poloEhSede(k));
+        if (!polos.length) return [un];
+        // Em algumas subsedes o BI já traz a "Matriz" como a soma dos polos (ex.: Grande Florianópolis = Criciúma +
+        // Florianópolis + Palhoça…). Aí a matriz não entra como linha, senão o total soma duas vezes.
         return [un, ...polos];
+      }
+      const cacheSoma = new Map();
+      function matrizEhSoma(un, polos, ind) {
+        const fonte = info(ind).fonte, ck = `${fonte}|${un}`;
+        if (cacheSoma.has(ck)) return cacheSoma.get(ck);
+        const m = new Map(), p = new Map();
+        historico.forEach(r => {
+          if (r.fonte !== fonte) return;
+          const v = Number(r.jovens) || 0;
+          if (r.unidade === un) m.set(r.mes, (m.get(r.mes) || 0) + v);
+          else if (polos.includes(r.unidade)) p.set(r.mes, (p.get(r.mes) || 0) + v);
+        });
+        // Compara os últimos meses em que existem os dois.
+        const meses = [...m.keys()].filter(x => p.has(x)).sort().slice(-3);
+        const soma = meses.length > 0 && meses.every(x => Math.abs(m.get(x) - p.get(x)) <= Math.max(1, m.get(x) * 0.005));
+        cacheSoma.set(ck, soma);
+        return soma;
       }
       // O BI repete a sede dentro dos polos (ex.: "Curitiba › Curitiba"): ela já é a matriz.
       const poloEhSede = k => { const [sub, polo] = String(k).split(SEP); return !!polo && normalize(polo) === normalize(sub); };
@@ -9199,7 +9223,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           ]);
           const erro = h.error || m.error || o.error;
           if (erro) throw erro;
-          historico = (h.data || []).filter(r => !poloEhSede(r.unidade)).map(r => {
+          cacheSoma.clear();
+          historico = (h.data || []).map(r => {
             const [sub, polo] = String(r.unidade || "").split(SEP);
             const un = unidadeProjecao(sub) || sub;
             return { ...r, unidade: polo ? `${un}${SEP}${polo}` : un };
