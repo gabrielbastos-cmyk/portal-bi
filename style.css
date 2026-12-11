@@ -3644,3 +3644,20 @@ tr.ac-nunca td { color: #b42318; }
 .pj-meses-escolha > span { font-size: 12px; font-weight: 700; color: #5b6b80; margin-right: 2px; }
 .pj-meses-escolha label { display: inline-flex !important; align-items: center; gap: 5px; margin: 0; font-weight: 600; white-space: nowrap; }
 .pj-meses-escolha input { width: auto; margin: 0; }
+/* Carteira — evolução mensal dos consultores */
+.cc-resumo { margin-top: 18px; }
+.cc-resumo-controles { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.cc-resumo-controles label { margin: 0; display: grid; gap: 4px; font-size: 12px; }
+.cc-resumo-controles select { min-width: 160px; }
+.cc-resumo-grafico { position: relative; height: 280px; margin: 10px 0 16px; }
+.cc-resumo-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cc-resumo-tabela th, .cc-resumo-tabela td { padding: 8px 10px; border-bottom: 1px solid #edf1f6; text-align: right; white-space: nowrap; }
+.cc-resumo-tabela th { background: #f5f7fb; font-size: 12px; color: #4a5b70; }
+.cc-resumo-tabela td:first-child, .cc-resumo-tabela th:first-child { text-align: left; position: sticky; left: 0; background: #fff; z-index: 1; }
+.cc-resumo-tabela th:first-child { background: #f5f7fb; }
+.cc-resumo-tabela td:first-child small { display: block; color: #6b7a8f; font-size: 11px; }
+.cc-resumo-tabela tr.cc-resumo-total td { background: #eef4fb; border-bottom: 2px solid #c9d8ea; font-weight: 700; }
+.cc-resumo-tabela tr.cc-resumo-saiu td { color: #94a3b8; }
+.cc-resumo-tabela .cc-var-sobe { color: #16835b; font-weight: 700; }
+.cc-resumo-tabela .cc-var-cai { color: #b42318; font-weight: 700; }
+.cc-resumo-novo { display: inline-block; padding: 2px 8px; border-radius: 99px; background: #eef4fb; color: #245b91; font-weight: 700; font-size: 11px; }
