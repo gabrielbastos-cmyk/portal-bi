@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261211-ranking1">
+      <link rel="stylesheet" href="./style.css?v=20261211-resumo2">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261211-ranking1" defer></script>
+      <script src="./script.js?v=20261211-resumo2" defer></script>
 
       <style>
 
@@ -1295,6 +1295,28 @@
                 <table class="cc-ranking-tabela">
                   <thead><tr><th>Posição</th><th>Movimento</th><th>Consultor</th><th>Jovens ativos <small>(vs mês anterior)</small></th><th>% do total de jovens</th><th>Faturamento <small>(vs mês anterior)</small></th><th>% do faturamento</th></tr></thead>
                   <tbody id="cc-ranking-corpo"><tr><td colspan="7">Carregando…</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+            <article class="cc-painel cc-resumo" id="cc-resumo" aria-label="Evolução mensal dos consultores">
+              <div class="cc-ranking-topo">
+                <div>
+                  <h3>Evolução mensal dos consultores <span class="ajuda" tabindex="0" role="note" aria-label="Vem da aba Carteira Subsede da planilha Resultados_Subsede: o número de cada consultor (Angariador) mês a mês, desde janeiro. Crescimento no ano = último mês comparado com o primeiro mês da tabela. % do total = parte do consultor no total do mês (global com Todas as subsedes)." data-ajuda="Vem da aba Carteira Subsede da planilha Resultados_Subsede: o número de cada consultor (Angariador) mês a mês, desde janeiro. Crescimento no ano = último mês comparado com o primeiro mês da tabela. % do total = parte do consultor no total do mês (global com Todas as subsedes).">?</span></h3>
+                  <p class="muted" id="cc-resumo-referencia">Carregando…</p>
+                </div>
+                <div class="cc-resumo-controles">
+                  <label>Indicador<select id="cc-resumo-indicador"><option value="jovens">Jovens ativos</option><option value="faturamento">Faturamento</option><option value="tkm">Ticket médio</option></select></label>
+                  <label>Subsede<select id="cc-resumo-subsede"><option value="">Todas (global)</option></select></label>
+                  <label>No gráfico<select id="cc-resumo-consultor"><option value="">Os 5 primeiros da lista</option></select></label>
+                  <label>Ordenar por<select id="cc-resumo-ordem"><option value="ultimo">Resultado do último mês</option><option value="ano">Crescimento no ano</option><option value="mes">Crescimento no último mês</option></select></label>
+                  <button type="button" class="cc-botao-excel" id="cc-resumo-exportar">⤓ Exportar Excel</button>
+                </div>
+              </div>
+              <div class="cc-resumo-grafico"><canvas id="cc-resumo-canvas"></canvas></div>
+              <div class="cc-ranking-scroll cc-resumo-scroll">
+                <table class="cc-resumo-tabela">
+                  <thead id="cc-resumo-cabeca"></thead>
+                  <tbody id="cc-resumo-corpo"><tr><td>Carregando…</td></tr></tbody>
                 </table>
               </div>
             </article>
