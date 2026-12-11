@@ -9670,7 +9670,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       let iniciado = false, carregando = false, grafico = null;
       let perfil = null;            // { nome, outros_nomes, subsede }
-      let contratos = [], metas = [], posicao = null, subs = [], vagas = [], totais = [], atividades = [], reunioes = [], agendaStatus = null;
+      let contratos = [], metas = [], posicao = null, subs = [], vagas = [], totais = [], atividades = [], reunioes = [], agendaStatus = null, resumoMensal = [];
       let filtroReu = "todas";
       const ANDAMENTO_ABERTO = ["Agendada", "Realizada", "Proposta enviada", "Em negociação"];
       // Quem pode anotar: o próprio consultor, ou o admin na prévia de um consultor que tem login ligado.
@@ -9806,6 +9806,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             perfil.user_id ? sb.from("consultor_reunioes").select("*").eq("user_id", perfil.user_id).order("data", { ascending: false }).limit(300).then(r => r.data || [], () => []) : Promise.resolve([])
           ]);
           reunioes = rr;
+          // Evolução desde janeiro (aba "Carteira Subsede" — carteira-resumo.sql). Os nomes lá são curtos
+          // ("Elaine"): vale o nome, os "Outros nomes" ou o primeiro nome na mesma subsede.
+          resumoMensal = await lerTudo(() => sb.from("bi_carteira_resumo").select("subsede,consultor,mes,faturamento,jovens,tkm")).catch(() => []);
+          {
+            const meusN = nomes(), primeiro = chave(String(perfil.nome || "").split(/\s+/)[0]);
+            const subP = chave(subsedePadrao(perfil.subsede || "")).replace(/[^a-z0-9]/g, "");
+            const exato = resumoMensal.filter(r => meusN.includes(chave(r.consultor)));
+            resumoMensal = exato.length ? exato : resumoMensal.filter(r => chave(r.consultor) === primeiro && (!subP || chave(subsedePadrao(r.subsede)).replace(/[^a-z0-9]/g, "") === subP));
+          }
           agendaStatus = null;
           if (perfil.user_id) agendaStatus = await sb.from("agenda_status").select("*").eq("user_id", perfil.user_id).maybeSingle()
             .then(r => r.error ? { instalada: false } : { instalada: true, ...(r.data || {}) }, () => ({ instalada: false }));
@@ -9912,13 +9921,31 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             : cartao("Sua posição no ranking", "—", posicao ? "Disponível só para o mês mais recente." : "Ranking indisponível no momento.")
         ].join("");
 
-        // Evolução
-        const serie = meses.map(x => ({ mes: x, ...resumoMes(x) }));
+        // Evolução: desde janeiro pela planilha (Carteira Subsede); meses mais novos, pela carteira detalhada.
+        const porMesResumo = new Map();
+        resumoMensal.forEach(r => {
+          const k = String(r.mes).slice(0, 7);
+          const x = porMesResumo.get(k) || { ativos: 0, fat: 0 };
+          x.ativos += Number(r.jovens) || 0; x.fat += Number(r.faturamento) || 0;
+          porMesResumo.set(k, x);
+        });
+        const chaveMesMr = x => String(x).slice(0, 7);
+        const primeiroResumo = [...porMesResumo.keys()].sort()[0];
+        const mesesSerie = [...new Set([...[...porMesResumo.keys()], ...meses.map(chaveMesMr)])].sort()
+          .filter(k => unidadeSel() || !primeiroResumo || k >= primeiroResumo);
+        const doDetalhado = new Map(meses.map(x => [chaveMesMr(x), x]));
+        const serie = mesesSerie.map(k => porMesResumo.has(k) && !unidadeSel()
+          ? { mes: doDetalhado.get(k) || `${k}-01`, ...porMesResumo.get(k), fonte: "planilha" }
+          : doDetalhado.has(k) ? { mes: doDetalhado.get(k), ...resumoMes(doDetalhado.get(k)) } : null).filter(Boolean);
+        const notaEvo = el("mr-grafico")?.closest("article")?.querySelector(".muted");
+        if (notaEvo) notaEvo.textContent = porMesResumo.size && !unidadeSel()
+          ? `Jovens ativos e faturamento da sua carteira, mês a mês desde ${periodoLabel(serie[0]?.mes || "")}.`
+          : "Jovens ativos e faturamento da sua carteira em cada mês.";
         if (window.Chart && el("mr-grafico")) {
           grafico?.destroy?.();
           grafico = new Chart(el("mr-grafico"), {
             type: "line",
-            data: { labels: serie.map(x => periodoLabel(x.mes)), datasets: [
+            data: { labels: serie.map(x => serie.length > 6 ? new Date(String(x.mes).slice(0, 7) + "-01T12:00:00").toLocaleDateString("pt-BR", { month: "short", year: "2-digit" }).replace(". de ", "/").replace(" de ", "/").replace(".", "") : periodoLabel(x.mes)), datasets: [
               { label: "Jovens ativos", data: serie.map(x => x.ativos), borderColor: "#245b91", backgroundColor: "#245b9122", tension: .28, pointRadius: 4, yAxisID: "y", fill: true },
               { label: "Faturamento (R$)", data: serie.map(x => Math.round(x.fat)), borderColor: "#16835b", backgroundColor: "#16835b22", tension: .28, pointRadius: 4, yAxisID: "y1" }
             ] },
@@ -11240,3 +11267,139 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       });
       window.carregarAtividadesConsultores = () => carregar().catch(() => {});
     })();
+
+// =====================================================================
+// CARTEIRA — EVOLUÇÃO MENSAL DOS CONSULTORES (tabela bi_carteira_resumo,
+// aba "Carteira Subsede" da planilha Resultados_Subsede; carteira-resumo.sql)
+// =====================================================================
+(() => {
+  const $r = id => document.getElementById(id);
+  let linhas = null, carregando = false, atualizado = null;
+  const norm = v => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const moeda = v => v == null ? "—" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(v);
+  const inteiro = v => v == null ? "—" : Math.round(v).toLocaleString("pt-BR");
+  const pct = v => v == null || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+  const mesTxt = m => new Date(m + "T12:00:00").toLocaleDateString("pt-BR", { month: "short", year: "2-digit" }).replace(". de ", "/").replace(" de ", "/").replace(".", "");
+  const ind = () => $r("cc-resumo-indicador")?.value || "jovens";
+  const fmt = v => ind() === "jovens" ? inteiro(v) : moeda(v);
+
+  async function carregar() {
+    if (carregando || linhas) return;
+    if (typeof currentUser === "undefined" || !currentUser) return;
+    carregando = true;
+    const sbc = window.sb || (typeof sb !== "undefined" ? sb : null);
+    if (!sbc) { carregando = false; return; }
+    const { data, error } = await sbc.from("bi_carteira_resumo").select("subsede,consultor,mes,faturamento,jovens,tkm,data_inicio").order("mes");
+    carregando = false;
+    const painel = $r("cc-resumo");
+    if (error) {
+      if (/does not exist|schema cache|Could not find/i.test(error.message || "")) { if (painel) painel.hidden = true; return; }
+      $r("cc-resumo-referencia").textContent = "Não foi possível ler o resumo: " + (error.message || error);
+      return;
+    }
+    linhas = (data || []).map(r => ({ ...r, subsede: String(r.subsede || "").trim(), mes: String(r.mes).slice(0, 7) + "-01" }));
+    if (painel) painel.hidden = !linhas.length;
+    if (!linhas.length) { linhas = null; return; }
+    atualizado = await sbc.rpc("carteira_resumo_atualizacao").then(r => r.data, () => null);
+    const subs = [...new Set(linhas.map(r => r.subsede))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    preencherConsultores();
+    const sel = $r("cc-resumo-subsede");
+    sel.replaceChildren(new Option(subs.length > 1 ? "Todas (global)" : "Todas", ""), ...subs.map(s => new Option(s, s)));
+    renderizar();
+  }
+
+  function preencherConsultores() {
+    const sel = $r("cc-resumo-consultor");
+    if (!sel || !linhas) return;
+    const sub = $r("cc-resumo-subsede").value, atual = sel.value;
+    const nomes = [...new Set(linhas.filter(r => !sub || r.subsede === sub).map(r => r.consultor))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    sel.replaceChildren(new Option("Os 5 primeiros da lista", ""), ...nomes.map(n => new Option(n, norm(n))));
+    sel.value = nomes.some(n => norm(n) === atual) ? atual : "";
+  }
+
+  function calcular() {
+    const sub = $r("cc-resumo-subsede").value, i = ind();
+    const base = linhas.filter(r => !sub || r.subsede === sub);
+    const meses = [...new Set(base.map(r => r.mes))].sort();
+    // Um consultor = mesmo nome na mesma subsede (no global, soma as subsedes do mesmo nome).
+    const chave = r => sub ? norm(r.consultor) + "|" + norm(r.subsede) : norm(r.consultor);
+    const grupos = new Map(), total = new Map();
+    base.forEach(r => {
+      const k = chave(r);
+      if (!grupos.has(k)) grupos.set(k, { consultor: r.consultor, subsedes: new Set(), inicio: null, meses: new Map() });
+      const g = grupos.get(k);
+      g.subsedes.add(r.subsede);
+      if (r.data_inicio && (!g.inicio || r.data_inicio < g.inicio)) g.inicio = r.data_inicio;
+      [g.meses, total].forEach(mp => { const x = mp.get(r.mes) || { f: 0, j: 0 }; x.f += Number(r.faturamento) || 0; x.j += Number(r.jovens) || 0; mp.set(r.mes, x); });
+    });
+    const valor = x => !x ? null : i === "jovens" ? x.j : i === "faturamento" ? x.f : (x.j > 0 ? x.f / x.j : null);
+    const ult = meses.at(-1), ant = meses.at(-2);
+    const linhaDe = (nome, mp, extra = {}) => {
+      const vals = meses.map(m => valor(mp.get(m)));
+      // Crescimento no ano só para quem já tinha resultado no 1º mês da tabela (quem começou depois é "novo").
+      const prim = vals[0], u = vals.at(-1), a = vals.at(-2), iNovo = vals.findIndex(v => v > 0);
+      return { nome, vals, ultimo: u, novo: !(prim > 0) && iNovo > 0 ? meses[iNovo] : null, cAno: prim > 0 && u != null ? u / prim - 1 : null, cMes: a > 0 && u != null ? u / a - 1 : null,
+        part: i !== "tkm" && u != null && valor(total.get(ult)) > 0 ? u / valor(total.get(ult)) : null, ...extra };
+    };
+    const itens = [...grupos.values()].map(g => linhaDe(g.consultor, g.meses, { subsedes: [...g.subsedes].join(", "), inicio: g.inicio, temUltimo: g.meses.has(ult) }));
+    const ordem = $r("cc-resumo-ordem").value, chaveOrd = x => ordem === "ano" ? x.cAno : ordem === "mes" ? x.cMes : x.ultimo;
+    itens.sort((a, b) => (chaveOrd(b) ?? -Infinity) - (chaveOrd(a) ?? -Infinity) || a.nome.localeCompare(b.nome, "pt-BR"));
+    return { sub, meses, itens, totalLinha: linhaDe(sub ? `Total ${sub}` : "Total — todas as subsedes", total), ult, ant };
+  }
+
+  function renderizar() {
+    if (!linhas?.length) return;
+    const { sub, meses, itens, totalLinha, ult } = calcular(), i = ind();
+    const nomeInd = { jovens: "jovens ativos", faturamento: "faturamento", tkm: "ticket médio" }[i];
+    $r("cc-resumo-referencia").textContent = `${nomeInd[0].toUpperCase() + nomeInd.slice(1)} de cada consultor, de ${mesTxt(meses[0])} a ${mesTxt(ult)} · ${sub ? sub : "todas as subsedes (global)"}` +
+      (atualizado ? ` · planilha atualizada em ${new Date(atualizado).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "");
+    const cls = v => v > 0 ? "cc-var-sobe" : v < 0 ? "cc-var-cai" : "";
+    $r("cc-resumo-cabeca").innerHTML = `<tr><th>Consultor</th>${meses.map(m => `<th>${mesTxt(m)}</th>`).join("")}<th>Cresc. no ano</th><th>Último mês</th>${i !== "tkm" ? "<th>% do total</th>" : ""}</tr>`;
+    const linhaHtml = (x, total) => `<tr class="${total ? "cc-resumo-total" : x.temUltimo === false ? "cc-resumo-saiu" : ""}">
+      <td>${total ? `<strong>${esc(x.nome)}</strong>` : `<strong>${esc(x.nome)}</strong><small>${esc(x.subsedes)}${x.inicio ? ` · desde ${new Date(x.inicio + "T12:00:00").toLocaleDateString("pt-BR", { month: "short", year: "numeric" })}` : ""}</small>`}</td>
+      ${x.vals.map(v => `<td>${fmt(v)}</td>`).join("")}
+      <td class="${cls(x.cAno)}">${x.novo ? `<small class="cc-resumo-novo">novo · ${mesTxt(x.novo)}</small>` : pct(x.cAno)}</td><td class="${cls(x.cMes)}">${pct(x.cMes)}</td>
+      ${i !== "tkm" ? `<td>${total ? "100%" : x.part == null ? "—" : (x.part * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%"}</td>` : ""}</tr>`;
+    $r("cc-resumo-corpo").innerHTML = linhaHtml(totalLinha, true) + itens.map(x => linhaHtml(x)).join("");
+    // Gráfico: total e os 5 primeiros da ordem escolhida.
+    if (window.Chart && $r("cc-resumo-canvas")) {
+      const cores = ["#245b91", "#16835b", "#d97706", "#7c3aed", "#c2413b"];
+      const escolhido = $r("cc-resumo-consultor")?.value || "";
+      const top = escolhido ? itens.filter(x => norm(x.nome) === escolhido) : itens.slice(0, 5);
+      const ds = top.map((x, n) => ({ label: x.nome, data: x.vals, borderColor: cores[n], backgroundColor: cores[n], tension: .25, pointRadius: 3, spanGaps: true, yAxisID: "y", datalabels: { display: false } }));
+      if (i !== "tkm") ds.unshift({ label: totalLinha.nome, data: totalLinha.vals, borderColor: "#94a3b8", borderDash: [6, 4], pointRadius: 2, tension: .25, yAxisID: "y2", datalabels: { display: false } });
+      const cfg = { type: "line", data: { labels: meses.map(mesTxt), datasets: ds },
+        options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: "bottom" } },
+          scales: { y: { beginAtZero: false, title: { display: true, text: "Consultores" } }, ...(i !== "tkm" ? { y2: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "Total" } } } : {}) } } };
+      window.__ccResumoGrafico?.destroy?.();
+      window.__ccResumoGrafico = new Chart($r("cc-resumo-canvas"), cfg);
+    }
+  }
+
+  function exportar() {
+    if (!linhas?.length) return;
+    const { sub, meses, itens, totalLinha } = calcular(), i = ind(), tipo = i === "jovens" ? "inteiro" : "moeda";
+    const nomeInd = { jovens: "Jovens ativos", faturamento: "Faturamento", tkm: "Ticket médio" }[i];
+    window.baixarExcel(`evolucao-consultores-${i}${sub ? "-" + norm(sub).replace(/[^a-z0-9]+/g, "-") : ""}.xlsx`, [{
+      nome: nomeInd, titulo: `${nomeInd} por consultor — ${sub || "todas as subsedes (global)"}`,
+      colunas: [{ titulo: "Consultor", largura: 24 }, { titulo: "Subsede", largura: 22 }, ...meses.map(m => ({ titulo: mesTxt(m), tipo })), { titulo: "Crescimento no ano", tipo: "pct" }, { titulo: "Crescimento no último mês", tipo: "pct" }],
+      linhas: [totalLinha, ...itens].map(x => [x.nome, x.subsedes || "", ...x.vals, x.cAno, x.cMes])
+    }]);
+  }
+
+  function ligar() {
+    if (window.__ccResumoLigado || !$r("cc-resumo")) return;
+    window.__ccResumoLigado = true;
+    ["cc-resumo-indicador", "cc-resumo-ordem", "cc-resumo-consultor"].forEach(id => $r(id)?.addEventListener("change", renderizar));
+    $r("cc-resumo-subsede")?.addEventListener("change", () => { preencherConsultores(); renderizar(); });
+    $r("cc-resumo-exportar")?.addEventListener("click", exportar);
+    const tentar = () => { if (location.hash === "#carteira-consultores-section" || !$r("carteira-consultores-section")?.hidden) carregar().catch(() => {}); };
+    window.addEventListener("hashchange", tentar);
+    document.addEventListener("click", e => { if (e.target.closest?.('a[href="#carteira-consultores-section"]')) setTimeout(() => carregar().catch(() => {}), 50); });
+    setTimeout(tentar, 2500);
+  }
+  window.ccResumoRecarregar = () => { linhas = null; carregar().catch(() => {}); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
+})();
+
