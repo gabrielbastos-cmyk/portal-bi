@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261209-agenda2">
+      <link rel="stylesheet" href="./style.css?v=20261211-visao1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261209-agenda2" defer></script>
+      <script src="./script.js?v=20261211-visao1" defer></script>
 
       <style>
 
@@ -805,12 +805,15 @@
             </div>
             <div class="pj-filtros">
               <label>Período<select id="pj-ciclo"></select></label>
+              <label>Estado<select id="pj-estado"><option value="">Todos</option></select></label>
               <label>Unidade<select id="pj-unidade"></select></label>
               <div class="pj-indicadores" role="tablist" aria-label="Indicador">
                 <button type="button" data-pj-indicador="aprendiz_jovens" class="ativo">Aprendiz · jovens</button>
                 <button type="button" data-pj-indicador="aprendiz_faturamento">Aprendiz · faturamento</button>
+                <button type="button" data-pj-indicador="aprendiz_ticket">Aprendiz · ticket médio</button>
                 <button type="button" data-pj-indicador="estagio_jovens">Estágio · jovens</button>
                 <button type="button" data-pj-indicador="estagio_faturamento">Estágio · faturamento</button>
+                <button type="button" data-pj-indicador="estagio_ticket">Estágio · ticket médio</button>
               </div>
             </div>
             <p class="pj-mensagem" id="pj-mensagem" role="status" aria-live="polite"></p>
@@ -826,9 +829,20 @@
               <article class="pj-painel pj-wide" id="pj-polos" hidden>
                 <div class="pj-painel-topo">
                   <h3 id="pj-polos-titulo">Matriz e polos</h3>
-                  <label class="pj-polos-coluna">Coluna
-                    <select id="pj-polos-origem"></select>
-                  </label>
+                  <div class="pj-polos-controles">
+                    <label>Subsede<select id="pj-polos-unidade"></select></label>
+                    <label class="pj-polos-coluna" id="pj-polos-coluna-wrap">Coluna
+                      <select id="pj-polos-origem"></select>
+                    </label>
+                    <label id="pj-polos-digitar-wrap">Digitar a meta em
+                      <select id="pj-polos-digitar">
+                        <option value="valor">Valor do mês</option>
+                        <option value="pct">% sobre o mês anterior</option>
+                        <option value="qtd">Quantidade a mais no mês</option>
+                      </select>
+                    </label>
+                    <label class="pj-polos-check" id="pj-polos-comparar-wrap"><input type="checkbox" id="pj-polos-comparar" checked> Mostrar as outras colunas</label>
+                  </div>
                 </div>
                 <p class="pj-polos-ajuda">Preencha a meta da matriz e de cada polo. A linha <strong>TOTAL</strong> soma tudo sozinha e é a meta da subsede (aparece no gráfico e na tabela abaixo).</p>
                 <div class="pj-preencher" id="pj-polos-rapido">
@@ -888,7 +902,7 @@
 
                 <div class="pj-tabela-scroll">
                   <table class="pj-tabela">
-                    <thead><tr><th>Mês</th><th>Projeção do portal</th><th>Coordenador</th><th>Superintendência</th><th>Sr. Francisco (meta final)</th></tr></thead>
+                    <thead id="pj-cabeca"><tr><th>Mês</th><th>Projeção do portal</th><th>Coordenador</th><th>Superintendência</th><th>Presidência — Sr. Francisco (meta final)</th></tr></thead>
                     <tbody id="pj-corpo"></tbody>
                     <tfoot id="pj-rodape"></tfoot>
                   </table>
@@ -918,7 +932,7 @@
                 </div>
                 <div class="pj-tabela-scroll">
                   <table class="pj-tabela pj-tabela-geral">
-                    <thead><tr><th>Unidade</th><th>Base (último mês)</th><th>Projeção do portal</th><th>Coordenador</th><th>Superintendência</th><th>Sr. Francisco</th><th>Crescimento final</th><th>Situação</th></tr></thead>
+                    <thead id="pj-geral-cabeca"><tr><th>Unidade</th><th>Base (último mês)</th><th>Projeção do portal</th><th>Coordenador</th><th>Superintendência</th><th>Presidência</th><th>Crescimento final</th><th>Situação</th></tr></thead>
                     <tbody id="pj-geral-corpo"></tbody>
                   </table>
                 </div>
@@ -1731,7 +1745,8 @@
             <div class="metas-filtros">
               <label>Tipo de unidade<select id="metas-tipo"><option value="Matriz">Matriz</option><option value="Polos">Polos</option></select></label>
               <label>Mês de referência<select id="metas-mes"><option value="">Carregando meses...</option></select></label>
-              <label>Subsede<select id="metas-subsede"><option value="">Todas as subsedes</option></select></label>
+              <label>Estado<select id="metas-estado"><option value="">Todos</option><option value="PR">Paraná</option><option value="SC">Santa Catarina</option><option value="EAD">EAD Global</option></select></label>
+              <label>Subsede<select id="metas-subsede"><option value="">Todas as subsedes (total)</option></select></label>
               <label id="metas-unidade-wrap" hidden>Unidade / Polo<select id="metas-unidade"><option value="">Todas as unidades da subsede</option></select></label>
             </div>
             <div class="metas-kpis">
@@ -1758,6 +1773,11 @@
                 </table>
               </div>
             </article><article class="metas-panel"><h3>Ranking de subsedes — ticket médio</h3><div class="metas-table-scroll"><table><thead><tr><th id="metas-ranking-ticket-dimensao">Subsede</th><th>Ticket médio</th><th>Jovens</th></tr></thead><tbody id="metas-ranking-ticket"></tbody></table></div></article></div>
+            <article class="metas-panel metas-ticket-mensal">
+              <h3>Ticket médio mês a mês</h3>
+              <p class="muted">Faturamento ÷ jovens, nos últimos 12 meses até o mês escolhido. A primeira linha é o total dos filtros; embaixo, cada subsede (ou polo).</p>
+              <div class="metas-table-scroll"><table><thead id="metas-ticket-mensal-cabeca"></thead><tbody id="metas-ticket-mensal-corpo"></tbody></table></div>
+            </article>
             <p class="metas-nota">Os cartões representam o mês selecionado. Os gráficos apresentam o histórico mensal disponível na tabela bi_aprendiz_historico.</p>
           </section>
 
