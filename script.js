@@ -1825,7 +1825,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         { alvo: "#pj-ciclo", titulo: "Quadrimestre", texto: "Escolha o período: 1º (jan–abr), 2º (mai–ago) ou 3º (set–dez). O portal abre no próximo quadrimestre." },
         { alvo: "#pj-unidade", titulo: "Unidade", texto: "Escolha a subsede. O coordenador vê só as unidades dele." },
         { alvo: "[data-pj-indicador]", bloco: ".pj-indicadores, [role=tablist]", titulo: "Indicador", texto: "Troque entre Aprendiz e Estágio: jovens, faturamento e ticket médio. O ticket médio (faturamento ÷ jovens) é calculado sozinho em cada coluna, mês a mês." },
-        { alvo: "#pj-polos-digitar", bloco: "#pj-polos", titulo: "Matriz e polos", texto: "Troque a subsede aqui mesmo. Em \"Digitar a meta em\" escolha valor, % sobre o mês anterior ou quantidade a mais no mês. Embaixo de cada local aparecem as outras colunas que você pode ver, para comparar." },
+        { alvo: "#pj-polos-digitar", bloco: "#pj-polos", titulo: "Matriz e polos", texto: "No Preencher rápido, marque os meses (ex.: só jan e fev) para aplicar o % ou a quantidade só neles. Troque a subsede aqui mesmo. Em \"Digitar a meta em\" escolha valor, % sobre o mês anterior ou quantidade a mais no mês. Embaixo de cada local aparecem as outras colunas que você pode ver, para comparar." },
         { alvo: "#pj-estado", titulo: "Estado e total", texto: "Filtre por estado (Paraná, Santa Catarina, EAD). Na Unidade, a opção ★ Todas as subsedes mostra o total consolidado (ou o total do estado escolhido)." },
         { alvo: "#pj-grafico", bloco: "article", titulo: "Gráfico", texto: "Linha cheia: o que foi realizado. À direita: a projeção do portal e as metas sugeridas por cada um." },
         { alvo: "#pj-polos", titulo: "Matriz e polos (Aprendiz)", texto: "Nas subsedes com polos, preencha a meta da matriz e de cada polo. A linha TOTAL soma tudo sozinha e vira a meta da subsede." },
@@ -10355,15 +10355,31 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const aoMes = (fimV, b) => { const t = noPeriodo(fimV, b); return t == null || t <= -1 ? null : Math.pow(1 + t, 1 / 4) - 1; };
 
       // ---------- preencher rápido
+      // Meses marcados no "Preencher rápido" (dá para aplicar só em jan e fev, por exemplo).
+      const mesesEscolhidos = { principal: [true, true, true, true], polos: [true, true, true, true] };
+      function renderizarEscolhaMeses(qual) {
+        const caixa = el(qual === "polos" ? "pj-polos-meses" : "pj-preencher-meses");
+        if (!caixa) return;
+        caixa.innerHTML = `<span>Meses</span>` + mesesCiclo().map((m, i) =>
+          `<label><input type="checkbox" data-pj-mes="${i}" data-pj-qual="${qual}" ${mesesEscolhidos[qual][i] ? "checked" : ""}> ${rotuloMes(m)}</label>`).join("");
+      }
+      // Calcula os 4 meses: nos marcados aplica a regra; nos outros mantém o que já está.
+      // O % e a quantidade são sempre sobre o mês anterior (o 1º mês, sobre a base).
+      function valoresComMeses(un, modo, n, marcados, origem) {
+        const mapa = serie(un), b = base(mapa), meses = mesesCiclo();
+        if (modo === "projecao") { const pr = projetar(mapa); return meses.map((m, i) => marcados[i] ? pr[i] : valorMeta(m, un, indicador, origem)); }
+        if (!b || !Number.isFinite(n)) return null;
+        let antes = b.valor;
+        return meses.map((m, i) => {
+          let v = valorMeta(m, un, indicador, origem);
+          if (marcados[i]) v = arred(modo === "pct" ? antes * (1 + n / 100) : modo === "qtd" ? antes + n : b.valor + (n - b.valor) * (i + 1) / 4);
+          if (v != null) antes = Math.max(0, v);
+          return v == null ? null : Math.max(0, v);
+        });
+      }
       function valoresPreencher(un) {
-        const mapa = serie(un), b = base(mapa), modo = el("pj-preencher-modo").value, n = Number(el("pj-preencher-valor").value);
-        if (modo === "projecao") return projetar(mapa);
-        if (!b) return null;
-        if (!Number.isFinite(n)) return null;
-        return [1, 2, 3, 4].map(i => arred(
-          modo === "pct" ? b.valor * Math.pow(1 + n / 100, i)
-          : modo === "qtd" ? b.valor + n * i
-          : b.valor + (n - b.valor) * i / 4));
+        const modo = el("pj-preencher-modo").value, n = Number(el("pj-preencher-valor").value);
+        return valoresComMeses(un, modo, n, mesesEscolhidos.principal, el("pj-preencher-coluna").value || editaveis()[0]);
       }
       function atualizarPreencher() {
         const d = info(), modo = el("pj-preencher-modo").value;
@@ -10372,13 +10388,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           : `Valor em ${rotuloMes(mesesCiclo()[3])}`;
         el("pj-preencher-valor-wrap").hidden = modo === "projecao";
         el("pj-preencher-valor").step = modo === "pct" ? "0.1" : d.dinheiro ? "100" : "1";
+        renderizarEscolhaMeses("principal");
         const vals = alvo() ? valoresPreencher(alvo()) : null;
         const b = base(serie(alvo()));
         if (el("pj-flag")) el("pj-flag").textContent = `Definição ${nomeQuadrimestre(ciclo())}`;
         if (!vals || !b) { el("pj-preencher-previa").innerHTML = "Sem resultado anterior para usar como base."; return; }
-        const linha = `${rotuloMes(b.mes)}: ${fmt(b.valor)} → ` + mesesCiclo().map((m, i) => `${rotuloMes(m)} ${fmt(vals[i])}`).join(" · ");
+        const linha = `${rotuloMes(b.mes)}: ${fmt(b.valor)} → ` + mesesCiclo().map((m, i) => `${rotuloMes(m)} ${fmt(vals[i])}${mesesEscolhidos.principal[i] ? "" : " (mantém)"}`).join(" · ");
         // Conversão: % → quantos a mais; quantidade → quantos % a mais.
         const unidadeTxt = d.dinheiro ? "" : " jovens";
+        if (vals.some(v => v == null) || !mesesEscolhidos.principal.every(Boolean)) {
+          el("pj-preencher-previa").innerHTML = `${esc(linha)}<br><span class="pj-conversao">Só os meses marcados mudam; os outros ficam como estão.</span>`;
+          return;
+        }
         const difMes1 = vals[0] - b.valor, difTotal = vals[3] - b.valor;
         const pctMes1 = cresc(vals[0], b.valor), pctTotal = cresc(vals[3], b.valor), pctMedio = aoMes(vals[3], b);
         const qtd = v => `${v > 0 ? "+" : ""}${d.dinheiro ? fmt(v) : Math.round(v).toLocaleString("pt-BR")}${unidadeTxt}`;
@@ -10393,9 +10414,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const un = alvo(), origem = el("pj-preencher-coluna").value, vals = valoresPreencher(un);
         if (ehTotal(un)) { mensagem("O total é a soma da matriz e dos polos: preencha na tabela \"matriz e polos\".", "error"); return; }
         if (!origem || !vals) { mensagem("Não dá para preencher: falta o resultado do último mês desta unidade.", "error"); return; }
-        mesesCiclo().forEach((m, i) => { if (vals[i] != null) edicoes.set(chaveMeta(m, un, indicador, origem), vals[i]); });
+        if (!mesesEscolhidos.principal.some(Boolean)) { mensagem("Marque pelo menos um mês.", "error"); return; }
+        const valsCol = valoresComMeses(un, el("pj-preencher-modo").value, Number(el("pj-preencher-valor").value), mesesEscolhidos.principal, origem);
+        mesesCiclo().forEach((m, i) => { if (mesesEscolhidos.principal[i] && valsCol[i] != null) edicoes.set(chaveMeta(m, un, indicador, origem), valsCol[i]); });
         renderizar();
-        mensagem(`Coluna ${NOME_ORIGEM[origem]} preenchida. Confira e clique em Salvar.`);
+        mensagem(`Coluna ${NOME_ORIGEM[origem]} preenchida nos meses marcados. Confira e clique em Salvar.`);
       }
 
       // ---------- tela
@@ -10420,6 +10443,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           if (comPolos.includes(un)) subSel.value = un;
         }
         if (painel.hidden) return;
+        renderizarEscolhaMeses("polos");
         const meses = mesesCiclo(), d = info(), pode = editaveisAqui(), vis = visiveis();
         const sel = el("pj-polos-origem");
         sel.replaceChildren(...vis.map(o => new Option(NOME_ORIGEM[o] + (pode.includes(o) ? "" : " (só ver)"), o)));
@@ -10478,11 +10502,12 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         });
       }
       function aplicarGrade(linhas, n) {
-        const modo = el("pj-polos-modo").value, meses = mesesCiclo(), semBase = [];
+        const modo = el("pj-polos-modo").value, meses = mesesCiclo(), semBase = [], marcados = mesesEscolhidos.polos;
+        if (!marcados.some(Boolean)) { mensagem("Marque pelo menos um mês.", "error"); return; }
         linhas.forEach(k => {
-          const vals = valoresPor(k, modo, n);
+          const vals = valoresComMeses(k, modo, n, marcados, origemGrade);
           if (!vals) { semBase.push(k === unidade() ? "matriz" : nomeCurto(k)); return; }
-          meses.forEach((m, i) => { if (vals[i] != null) edicoes.set(chaveMeta(m, k, indicador, origemGrade), vals[i]); });
+          meses.forEach((m, i) => { if (marcados[i] && vals[i] != null) edicoes.set(chaveMeta(m, k, indicador, origemGrade), vals[i]); });
         });
         renderizar();
         mensagem(semBase.length ? `Sem resultado anterior para: ${semBase.join(", ")} — digite esses valores direto.` : "Preenchido. Confira e clique em Salvar.", semBase.length ? "error" : "info");
@@ -10905,6 +10930,12 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         });
         el("pj-preencher-valor").addEventListener("input", atualizarPreencher);
         el("pj-preencher-aplicar").addEventListener("click", aplicarPreencher);
+        document.addEventListener("change", e => {
+          const c = e.target.closest?.("[data-pj-mes]");
+          if (!c) return;
+          mesesEscolhidos[c.dataset.pjQual][Number(c.dataset.pjMes)] = c.checked;
+          if (c.dataset.pjQual === "principal") atualizarPreencher();
+        });
         el("pj-exportar").addEventListener("click", exportar);
         el("pj-geral-corpo").addEventListener("click", e => {
           const tr = e.target.closest("tr[data-pj-unidade]");
