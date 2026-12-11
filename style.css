@@ -3619,3 +3619,23 @@ tr.ac-nunca td { color: #b42318; }
 .ca-agenda { font-size: 11.5px; color: #6b7a8f; }
 .ca-agenda.ok { color: #1f7a3f; }
 .ca-agenda.erro { color: #b42318; }
+/* Ticket médio mês a mês */
+.metas-ticket-mensal { margin-top: 18px; }
+.metas-ticket-mensal table { min-width: 900px; }
+.metas-ticket-mensal td, .metas-ticket-mensal th { white-space: nowrap; text-align: right; }
+.metas-ticket-mensal td:first-child, .metas-ticket-mensal th:first-child { text-align: left; position: sticky; left: 0; background: #fff; }
+.metas-ticket-mensal tr.metas-linha-total td { background: #eef4fb; border-bottom: 2px solid #c9d8ea; }
+.metas-ticket-mensal .pj-sobe { color: #16835b; font-weight: 700; }
+.metas-ticket-mensal .pj-cai { color: #b42318; font-weight: 700; }
+/* Projeção: matriz e polos com as outras colunas */
+.pj-polos-controles { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; justify-content: flex-end; }
+.pj-polos-controles label { margin: 0; display: grid; gap: 4px; font-size: 12px; }
+.pj-polos-controles select { min-width: 170px; }
+.pj-polos-check { display: flex !important; align-items: center; gap: 6px !important; padding-bottom: 10px; white-space: nowrap; }
+.pj-polos-check input { width: auto; margin: 0; }
+.pj-tabela-polos .pj-col-origem { font-size: 12px; color: #5b6b80; white-space: nowrap; text-align: left; }
+.pj-tabela-polos tr.pj-linha-outra td { background: #fafbfd; color: #5b6b80; font-size: 13px; padding-top: 4px; padding-bottom: 4px; }
+.pj-tabela-polos tr.pj-linha-outra td small { display: block; font-size: 10.5px; }
+.pj-tabela-polos tr.pj-linha-dona td, .pj-tabela-polos tr.pj-linha-dona th { border-top: 2px solid #e3e9f1; }
+.pj-tabela-polos .pj-res { display: block; margin-top: 3px; font-size: 11px; color: #245b91; font-weight: 700; }
+.pj-polos-controles [hidden] { display: none !important; }
