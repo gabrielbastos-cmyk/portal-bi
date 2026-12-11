@@ -9964,18 +9964,23 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           grafico = new Chart(el("mr-grafico"), {
             type: "line",
             data: { labels: serie.map(x => serie.length > 6 ? new Date(String(x.mes).slice(0, 7) + "-01T12:00:00").toLocaleDateString("pt-BR", { month: "short", year: "2-digit" }).replace(". de ", "/").replace(" de ", "/").replace(".", "") : periodoLabel(x.mes)), datasets: [
-              { label: "Jovens ativos", data: serie.map(x => x.ativos), borderColor: "#245b91", backgroundColor: "#245b9122", tension: .28, pointRadius: 4, yAxisID: "y", fill: true },
-              { label: "Faturamento (R$)", data: serie.map(x => Math.round(x.fat)), borderColor: "#16835b", backgroundColor: "#16835b22", tension: .28, pointRadius: 4, yAxisID: "y1" }
+              { label: "Jovens ativos", data: serie.map(x => x.ativos), borderColor: "#245b91", borderWidth: 3, tension: .35, cubicInterpolationMode: "monotone", yAxisID: "y", fill: "start",
+                backgroundColor: ctx => { const a = ctx.chart.chartArea; if (!a) return "#245b9122"; const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom); g.addColorStop(0, "#245b9138"); g.addColorStop(1, "#245b9100"); return g; },
+                pointRadius: 4.5, pointHoverRadius: 7, pointBackgroundColor: "#fff", pointBorderColor: "#245b91", pointBorderWidth: 2.5 },
+              { label: "Faturamento (R$)", data: serie.map(x => Math.round(x.fat)), borderColor: "#16835b", borderWidth: 2, borderDash: [6, 5], backgroundColor: "#16835b", tension: .35, cubicInterpolationMode: "monotone",
+                pointRadius: 2.5, pointBackgroundColor: "#16835b", yAxisID: "y1" }
             ] },
             options: { responsive: true, maintainAspectRatio: false, animation: false,
-              plugins: { legend: { position: "bottom" },
+              plugins: { legend: { position: "bottom", labels: { usePointStyle: true, pointStyle: "circle", boxWidth: 8, boxHeight: 8, padding: 18, color: "#4a5b70", font: { size: 12, weight: "600" } } },
                 tooltip: { callbacks: { label: ctx => ctx.datasetIndex ? `Faturamento: ${moeda(ctx.raw)}` : `Jovens ativos: ${inteiro(ctx.raw)}` } },
-                datalabels: { display: ctx => ctx.datasetIndex === 0, align: "top", color: "#245b91", font: { weight: "700", size: 10 }, textAlign: "center",
+                datalabels: { display: ctx => ctx.datasetIndex === 0, align: "top", anchor: "end", offset: 6, color: "#245b91", font: { weight: "700", size: 10.5 }, textAlign: "center",
+                  backgroundColor: "#ffffff", borderColor: "#245b9155", borderWidth: 1, borderRadius: 7, padding: { top: 3, bottom: 3, left: 6, right: 6 },
                   formatter: (v, ctx) => { const pj = serie[ctx.dataIndex]?.partJ; return pj == null ? inteiro(v) : [inteiro(v), `${pct1(pj)} do total`]; } } },
-              layout: { padding: { top: 22 } },
-              scales: { y: { beginAtZero: true, grace: "12%", position: "left", ticks: { precision: 0 } },
-                y1: { beginAtZero: true, grace: "12%", position: "right", grid: { drawOnChartArea: false }, ticks: { callback: v => moeda(v).replace(",00", "") } },
-                x: { ticks: { maxRotation: 0 } } } }
+              layout: { padding: { top: 34, left: 16, right: 16 } },
+              interaction: { mode: "index", intersect: false },
+              scales: { y: { display: false, beginAtZero: false, grace: "35%" },
+                y1: { display: false, beginAtZero: false, grace: "60%" },
+                x: { grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, color: "#6b7a8f", font: { weight: "600" } } } } }
           });
         }
 
@@ -11392,15 +11397,53 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       // Com um consultor escolhido (ou só um na lista), mostra o número e o % do total em cada ponto.
       const comRotulo = top.length === 1;
       const pctTxt = v => v == null ? "" : `${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% do total`;
-      const ds = top.map((x, n) => ({ label: x.nome, data: x.vals, borderColor: cores[n], backgroundColor: cores[n], tension: .25, pointRadius: comRotulo ? 4 : 3, spanGaps: true, yAxisID: "y",
-        datalabels: comRotulo ? { display: ctx => ctx.dataset.data[ctx.dataIndex] != null, align: "top", anchor: "end", offset: 4, color: cores[n], font: { weight: "700", size: 10.5 }, textAlign: "center",
-          formatter: (v, ctx) => i === "tkm" ? fmt(v) : [fmt(v), pctTxt(x.parts[ctx.dataIndex])] } : { display: false } }));
-      if (i !== "tkm") ds.unshift({ label: totalLinha.nome, data: totalLinha.vals, borderColor: "#94a3b8", borderDash: [6, 4], pointRadius: 2, tension: .25, yAxisID: "y2",
-        datalabels: comRotulo ? { display: true, align: "bottom", offset: 4, color: "#64748b", font: { size: 9.5 }, formatter: v => fmt(v) } : { display: false } });
+      const ultimoIdx = d => { for (let k = d.length - 1; k >= 0; k--) if (d[k] != null) return k; return -1; };
+      // Faixas separadas: a linha do consultor fica em cima e a do total embaixo, sem se cruzar.
+      const faixa = (vals, cima) => {
+        const v = vals.filter(x => x != null); if (!v.length) return {};
+        const mn = Math.min(...v), mx = Math.max(...v), sp = Math.max(mx - mn, Math.abs(mx) * 0.03, 1);
+        return cima ? { min: mn - sp * 1.25, max: mx + sp * 0.45 } : { min: mn - sp * 0.3, max: mx + sp * 1.7 };
+      };
+      const gradiente = cor => ctx => {
+        const { chart } = ctx, a = chart.chartArea;
+        if (!a) return cor + "22";
+        const g = chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+        g.addColorStop(0, cor + "38"); g.addColorStop(1, cor + "00");
+        return g;
+      };
+      const etiqueta = (cor, fundo = "#ffffff") => ({ backgroundColor: fundo, borderColor: cor + "55", borderWidth: 1, borderRadius: 7, padding: { top: 3, bottom: 3, left: 6, right: 6 } });
+      const ds = top.map((x, n) => ({
+        label: x.nome, data: x.vals, borderColor: cores[n], borderWidth: comRotulo ? 3 : 2.2,
+        backgroundColor: comRotulo ? gradiente(cores[n]) : cores[n], fill: comRotulo ? "start" : false,
+        tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, yAxisID: "y",
+        pointRadius: comRotulo ? 4.5 : 2.5, pointHoverRadius: 7, pointBackgroundColor: "#fff", pointBorderColor: cores[n], pointBorderWidth: 2.5,
+        datalabels: comRotulo
+          ? { display: ctx => ctx.dataset.data[ctx.dataIndex] != null, align: "top", anchor: "end", offset: 6, color: cores[n], textAlign: "center",
+              font: ctx => ({ weight: "700", size: 11 }), ...etiqueta(cores[n]),
+              formatter: (v, ctx) => i === "tkm" || x.parts[ctx.dataIndex] == null ? fmt(v) : [fmt(v), pctTxt(x.parts[ctx.dataIndex])] }
+          : { display: ctx => ctx.dataIndex === ultimoIdx(ctx.dataset.data), align: "right", anchor: "center", offset: 6, color: cores[n], font: { weight: "700", size: 10.5 }, ...etiqueta(cores[n]), formatter: v => fmt(v) }
+      }));
+      if (i !== "tkm") ds.unshift({
+        label: totalLinha.nome, data: totalLinha.vals, borderColor: "#a3b1c2", borderWidth: 2, borderDash: [6, 5], backgroundColor: "#a3b1c2",
+        pointRadius: comRotulo ? 2.5 : 0, pointBackgroundColor: "#a3b1c2", tension: .35, cubicInterpolationMode: "monotone", yAxisID: "y2",
+        datalabels: comRotulo ? { display: true, align: "bottom", offset: 5, color: "#7b8797", font: { size: 9.5, weight: "600" }, formatter: v => fmt(v) } : { display: false }
+      });
+      const yC = i === "tkm" || !comRotulo ? {} : faixa(top[0]?.vals || [], true), yT = faixa(totalLinha.vals, false);
+      const semEixo = { display: false, grid: { display: false } };
       const cfg = { type: "line", data: { labels: meses.map(mesTxt), datasets: ds },
-        options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: "bottom" } },
-          layout: { padding: { top: comRotulo ? 26 : 6 } },
-          scales: { y: { beginAtZero: false, grace: comRotulo ? "18%" : 0, title: { display: true, text: "Consultores" } }, ...(i !== "tkm" ? { y2: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "Total" } } } : {}) } } };
+        options: { responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { position: "bottom", labels: { usePointStyle: true, pointStyle: "circle", boxWidth: 8, boxHeight: 8, padding: 18, color: "#4a5b70", font: { size: 12, weight: "600" } } },
+            tooltip: { backgroundColor: "#17365d", padding: 10, cornerRadius: 8, titleFont: { weight: "700" },
+              callbacks: { label: ctx => { const x = top.find(t => t.nome === ctx.dataset.label); const p = x?.parts?.[ctx.dataIndex]; return ` ${ctx.dataset.label}: ${fmt(ctx.raw)}${p != null && i !== "tkm" ? ` (${pctTxt(p)})` : ""}`; } } }
+          },
+          layout: { padding: { top: comRotulo ? 34 : 10, right: comRotulo ? 18 : 70, left: 18, bottom: 0 } },
+          scales: {
+            x: { grid: { display: false }, border: { display: false }, ticks: { color: "#6b7a8f", font: { size: 11.5, weight: "600" } } },
+            y: { ...semEixo, ...(comRotulo ? yC : { grace: "10%" }) },
+            ...(i !== "tkm" ? { y2: { ...semEixo, position: "right", ...(comRotulo ? yT : { grace: "10%" }) } } : {})
+          } } };
       window.__ccResumoGrafico?.destroy?.();
       window.__ccResumoGrafico = new Chart($r("cc-resumo-canvas"), cfg);
     }
