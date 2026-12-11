@@ -9670,7 +9670,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       let iniciado = false, carregando = false, grafico = null;
       let perfil = null;            // { nome, outros_nomes, subsede }
-      let contratos = [], metas = [], posicao = null, subs = [], vagas = [], totais = [], atividades = [], reunioes = [], agendaStatus = null, resumoMensal = [];
+      let contratos = [], metas = [], posicao = null, subs = [], vagas = [], totais = [], atividades = [], reunioes = [], agendaStatus = null, resumoMensal = [], resumoTotais = [];
       let filtroReu = "todas";
       const ANDAMENTO_ABERTO = ["Agendada", "Realizada", "Proposta enviada", "Em negociação"];
       // Quem pode anotar: o próprio consultor, ou o admin na prévia de um consultor que tem login ligado.
@@ -9809,6 +9809,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           // Evolução desde janeiro (aba "Carteira Subsede" — carteira-resumo.sql). Os nomes lá são curtos
           // ("Elaine"): vale o nome, os "Outros nomes" ou o primeiro nome na mesma subsede.
           resumoMensal = await lerTudo(() => sb.from("bi_carteira_resumo").select("subsede,consultor,mes,faturamento,jovens,tkm")).catch(() => []);
+          resumoTotais = await sb.rpc("carteira_resumo_totais").then(r => r.data || [], () => []);
           {
             const meusN = nomes(), primeiro = chave(String(perfil.nome || "").split(/\s+/)[0]);
             const subP = chave(subsedePadrao(perfil.subsede || "")).replace(/[^a-z0-9]/g, "");
@@ -9937,6 +9938,23 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const serie = mesesSerie.map(k => porMesResumo.has(k) && !unidadeSel()
           ? { mes: doDetalhado.get(k) || `${k}-01`, ...porMesResumo.get(k), fonte: "planilha" }
           : doDetalhado.has(k) ? { mes: doDetalhado.get(k), ...resumoMes(doDetalhado.get(k)) } : null).filter(Boolean);
+        // % dos jovens da subsede (do mês) que é do consultor — só nos meses da planilha.
+        const subsMr = new Set(resumoMensal.map(r => r.subsede));
+        const totMes = new Map();
+        resumoTotais.filter(t => subsMr.has(t.subsede)).forEach(t => {
+          const k = String(t.mes).slice(0, 7), x = totMes.get(k) || { j: 0, f: 0 };
+          x.j += Number(t.jovens) || 0; x.f += Number(t.faturamento) || 0; totMes.set(k, x);
+        });
+        serie.forEach(x => { const t = x.fonte === "planilha" ? totMes.get(String(x.mes).slice(0, 7)) : null; x.partJ = t?.j > 0 ? x.ativos / t.j * 100 : (x.fonte ? null : x.partJ); x.totJ = t?.j || x.totalAtivos || null; });
+        const pct1 = v => v == null ? "" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+        const rotMes = x => new Date(String(x.mes).slice(0, 7) + "-01T12:00:00").toLocaleDateString("pt-BR", { month: "short", year: "2-digit" }).replace(". de ", "/").replace(" de ", "/").replace(".", "");
+        const tabEvo = el("mr-evo-tabela");
+        if (tabEvo) {
+          tabEvo.innerHTML = serie.length ? `<thead><tr><th></th>${serie.map(x => `<th>${rotMes(x)}</th>`).join("")}</tr></thead><tbody>
+            <tr><th>Jovens ativos</th>${serie.map(x => `<td>${inteiro(x.ativos)}</td>`).join("")}</tr>
+            <tr><th>% do total de jovens${subsMr.size ? ` (${esc([...subsMr].join(", "))})` : ""}</th>${serie.map(x => `<td>${x.partJ == null ? "—" : pct1(x.partJ)}${x.totJ ? `<small>de ${inteiro(x.totJ)}</small>` : ""}</td>`).join("")}</tr>
+            <tr><th>Faturamento</th>${serie.map(x => `<td>${moeda(x.fat)}</td>`).join("")}</tr></tbody>` : "";
+        }
         const notaEvo = el("mr-grafico")?.closest("article")?.querySelector(".muted");
         if (notaEvo) notaEvo.textContent = porMesResumo.size && !unidadeSel()
           ? `Jovens ativos e faturamento da sua carteira, mês a mês desde ${periodoLabel(serie[0]?.mes || "")}.`
@@ -9952,7 +9970,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             options: { responsive: true, maintainAspectRatio: false, animation: false,
               plugins: { legend: { position: "bottom" },
                 tooltip: { callbacks: { label: ctx => ctx.datasetIndex ? `Faturamento: ${moeda(ctx.raw)}` : `Jovens ativos: ${inteiro(ctx.raw)}` } },
-                datalabels: { display: ctx => ctx.datasetIndex === 0, align: "top", color: "#34445b", font: { weight: "600", size: 10 } } },
+                datalabels: { display: ctx => ctx.datasetIndex === 0, align: "top", color: "#245b91", font: { weight: "700", size: 10 }, textAlign: "center",
+                  formatter: (v, ctx) => { const pj = serie[ctx.dataIndex]?.partJ; return pj == null ? inteiro(v) : [inteiro(v), `${pct1(pj)} do total`]; } } },
+              layout: { padding: { top: 22 } },
               scales: { y: { beginAtZero: true, grace: "12%", position: "left", ticks: { precision: 0 } },
                 y1: { beginAtZero: true, grace: "12%", position: "right", grid: { drawOnChartArea: false }, ticks: { callback: v => moeda(v).replace(",00", "") } },
                 x: { ticks: { maxRotation: 0 } } } }
@@ -11339,7 +11359,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const vals = meses.map(m => valor(mp.get(m)));
       // Crescimento no ano só para quem já tinha resultado no 1º mês da tabela (quem começou depois é "novo").
       const prim = vals[0], u = vals.at(-1), a = vals.at(-2), iNovo = vals.findIndex(v => v > 0);
-      return { nome, vals, ultimo: u, novo: !(prim > 0) && iNovo > 0 ? meses[iNovo] : null, cAno: prim > 0 && u != null ? u / prim - 1 : null, cMes: a > 0 && u != null ? u / a - 1 : null,
+      const tot = meses.map(m => valor(total.get(m)));
+      const parts = i === "tkm" ? meses.map(() => null) : vals.map((v, n) => v != null && tot[n] > 0 ? v / tot[n] : null);
+      return { nome, vals, parts, ultimo: u, novo: !(prim > 0) && iNovo > 0 ? meses[iNovo] : null, cAno: prim > 0 && u != null ? u / prim - 1 : null, cMes: a > 0 && u != null ? u / a - 1 : null,
         part: i !== "tkm" && u != null && valor(total.get(ult)) > 0 ? u / valor(total.get(ult)) : null, ...extra };
     };
     const itens = [...grupos.values()].map(g => linhaDe(g.consultor, g.meses, { subsedes: [...g.subsedes].join(", "), inicio: g.inicio, temUltimo: g.meses.has(ult) }));
@@ -11358,7 +11380,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     $r("cc-resumo-cabeca").innerHTML = `<tr><th>Consultor</th>${meses.map(m => `<th>${mesTxt(m)}</th>`).join("")}<th>Cresc. no ano</th><th>Último mês</th>${i !== "tkm" ? "<th>% do total</th>" : ""}</tr>`;
     const linhaHtml = (x, total) => `<tr class="${total ? "cc-resumo-total" : x.temUltimo === false ? "cc-resumo-saiu" : ""}">
       <td>${total ? `<strong>${esc(x.nome)}</strong>` : `<strong>${esc(x.nome)}</strong><small>${esc(x.subsedes)}${x.inicio ? ` · desde ${new Date(x.inicio + "T12:00:00").toLocaleDateString("pt-BR", { month: "short", year: "numeric" })}` : ""}</small>`}</td>
-      ${x.vals.map(v => `<td>${fmt(v)}</td>`).join("")}
+      ${x.vals.map((v, n) => `<td>${fmt(v)}${!total && x.parts[n] != null ? `<small class="cc-resumo-part">${(x.parts[n] * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</small>` : ""}</td>`).join("")}
       <td class="${cls(x.cAno)}">${x.novo ? `<small class="cc-resumo-novo">novo · ${mesTxt(x.novo)}</small>` : pct(x.cAno)}</td><td class="${cls(x.cMes)}">${pct(x.cMes)}</td>
       ${i !== "tkm" ? `<td>${total ? "100%" : x.part == null ? "—" : (x.part * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%"}</td>` : ""}</tr>`;
     $r("cc-resumo-corpo").innerHTML = linhaHtml(totalLinha, true) + itens.map(x => linhaHtml(x)).join("");
@@ -11367,11 +11389,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const cores = ["#245b91", "#16835b", "#d97706", "#7c3aed", "#c2413b"];
       const escolhido = $r("cc-resumo-consultor")?.value || "";
       const top = escolhido ? itens.filter(x => norm(x.nome) === escolhido) : itens.slice(0, 5);
-      const ds = top.map((x, n) => ({ label: x.nome, data: x.vals, borderColor: cores[n], backgroundColor: cores[n], tension: .25, pointRadius: 3, spanGaps: true, yAxisID: "y", datalabels: { display: false } }));
-      if (i !== "tkm") ds.unshift({ label: totalLinha.nome, data: totalLinha.vals, borderColor: "#94a3b8", borderDash: [6, 4], pointRadius: 2, tension: .25, yAxisID: "y2", datalabels: { display: false } });
+      // Com um consultor escolhido (ou só um na lista), mostra o número e o % do total em cada ponto.
+      const comRotulo = top.length === 1;
+      const pctTxt = v => v == null ? "" : `${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% do total`;
+      const ds = top.map((x, n) => ({ label: x.nome, data: x.vals, borderColor: cores[n], backgroundColor: cores[n], tension: .25, pointRadius: comRotulo ? 4 : 3, spanGaps: true, yAxisID: "y",
+        datalabels: comRotulo ? { display: ctx => ctx.dataset.data[ctx.dataIndex] != null, align: "top", anchor: "end", offset: 4, color: cores[n], font: { weight: "700", size: 10.5 }, textAlign: "center",
+          formatter: (v, ctx) => i === "tkm" ? fmt(v) : [fmt(v), pctTxt(x.parts[ctx.dataIndex])] } : { display: false } }));
+      if (i !== "tkm") ds.unshift({ label: totalLinha.nome, data: totalLinha.vals, borderColor: "#94a3b8", borderDash: [6, 4], pointRadius: 2, tension: .25, yAxisID: "y2",
+        datalabels: comRotulo ? { display: true, align: "bottom", offset: 4, color: "#64748b", font: { size: 9.5 }, formatter: v => fmt(v) } : { display: false } });
       const cfg = { type: "line", data: { labels: meses.map(mesTxt), datasets: ds },
         options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: "bottom" } },
-          scales: { y: { beginAtZero: false, title: { display: true, text: "Consultores" } }, ...(i !== "tkm" ? { y2: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "Total" } } } : {}) } } };
+          layout: { padding: { top: comRotulo ? 26 : 6 } },
+          scales: { y: { beginAtZero: false, grace: comRotulo ? "18%" : 0, title: { display: true, text: "Consultores" } }, ...(i !== "tkm" ? { y2: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "Total" } } } : {}) } } };
       window.__ccResumoGrafico?.destroy?.();
       window.__ccResumoGrafico = new Chart($r("cc-resumo-canvas"), cfg);
     }
