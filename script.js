@@ -1852,7 +1852,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         { alvo: "#cc-filtro-periodo", bloco: ".cc-filtros, .filters, .filtros", titulo: "Filtros", texto: "Período, consultor, subsede, cidade, status e empresa. O portal lembra os filtros da última vez." },
         { alvo: "#cc-kpi-total", bloco: ".cc-kpis, .kpi-grid", titulo: "Indicadores", texto: "Jovens, ativos, empresas, faturamento, ticket médio e crescimento no período escolhido." },
         { alvo: "#cc-metas-corpo", bloco: "article, .cc-metas-painel", titulo: "Metas", texto: "Quanto cada regional já atingiu da meta de jovens e de faturamento. O botão Excel baixa a tabela." },
-        { alvo: "#cc-ranking-corpo", bloco: "article", titulo: "Ranking", texto: "Posição de cada consultor pela participação no total da subsede (jovens ou faturamento)." },
+        { alvo: "#cc-ranking-corpo", bloco: "article", titulo: "Ranking", texto: "Com \"Todas as subsedes\", o ranking é global: cada consultor comparado com o total de toda a GERAR. Escolhendo uma subsede, compara com o total daquela subsede." },
         { alvo: "#cc-atividades-corpo", bloco: "article", titulo: "Reuniões e ligações", texto: "O que cada consultor anotou de reuniões e ligações por semana." },
         { alvo: "#cc-grafico-meta-mensal", bloco: "article", titulo: "Evolução da meta", texto: "Realizado x meta mês a mês." },
         { alvo: "#cc-tabela-corpo", bloco: "table", titulo: "Contratos", texto: "Lista completa dos contratos filtrados. Use a busca e o botão Excel." }
@@ -9093,7 +9093,23 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         });
         return t;
       }
+      // Com "Todas as subsedes" o ranking é GLOBAL: cada consultor (somando as subsedes dele)
+      // comparado com o total de jovens/faturamento de toda a GERAR no mês.
+      const rankingGlobal = () => !el("cc-filtro-subsede")?.value;
       function comParticipacao(linhas, mes) {
+        if (rankingGlobal()) {
+          let ta = 0, tf = 0;
+          dados.forEach(r => { if (periodoKey(r.periodo_referencia) !== mes) return; if (ativo(r)) ta++; tf += valor(r.contribuicao_mensal); });
+          const porConsultor = new Map();
+          linhas.forEach(l => {
+            const k = normalize(l.consultor);
+            const x = porConsultor.get(k) || { ...l, chave: "__global", ativos: 0, faturamento: 0, _subs: new Set() };
+            x.ativos += Number(l.ativos) || 0; x.faturamento += Number(l.faturamento) || 0; x._subs.add(l.subsede);
+            porConsultor.set(k, x);
+          });
+          return [...porConsultor.values()].map(l => ({ ...l, subsede: [...l._subs].filter(Boolean).join(", "), totalAtivos: ta, totalFat: tf, global: true,
+            partJ: ta > 0 ? l.ativos / ta * 100 : null, partF: tf > 0 ? l.faturamento / tf * 100 : null }));
+        }
         const t = totaisPorSubsede(mes);
         return linhas.map(l => {
           const tot = t.get(l.chave) || { ativos: 0, faturamento: 0 };
@@ -9140,7 +9156,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const { periodo, anterior, itens, caiu, criterio } = calcularRanking();
         const fat = criterio === "faturamento";
         el("cc-ranking-referencia").textContent = periodo
-          ? `${periodoLabel(periodo)}${anterior ? ` comparado com ${periodoLabel(anterior)}` : " (sem mês anterior para comparar)"} · ordem por quanto % do total de ${fat ? "faturamento" : "jovens"} da subsede é de cada consultor`
+          ? `${periodoLabel(periodo)}${anterior ? ` comparado com ${periodoLabel(anterior)}` : " (sem mês anterior para comparar)"} · ordem por quanto % do total de ${fat ? "faturamento" : "jovens"} ${rankingGlobal() ? "de toda a GERAR (todas as subsedes)" : "da subsede"} é de cada consultor`
           : "Sem período disponível.";
         const sinal = (v, formato) => v == null ? '<small class="cc-var">—</small>'
           : `<small class="cc-var ${v > 0 ? "cc-var-sobe" : v < 0 ? "cc-var-cai" : ""}">${v > 0 ? "+" : ""}${formato(v)}</small>`;
@@ -9157,7 +9173,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             <td class="cc-ranking-pos">${medalha(x.posicao)}</td><td>${movimento(x)}</td>
             <td><strong>${escape(x.consultor)}</strong><small>${escape(x.subsede)}</small></td>
             <td>${inteiro(x.ativos)}${sinal(x.varAtivos, inteiro)}</td>
-            <td class="cc-part"><strong>${part(x.partJ)}</strong><small>de ${inteiro(x.totalAtivos)} jovens da subsede</small>${!fat ? sinal(x.varPct, pp) : ""}</td>
+            <td class="cc-part"><strong>${part(x.partJ)}</strong><small>de ${inteiro(x.totalAtivos)} jovens ${x.global ? (currentProfile?.role === "admin" ? "da GERAR" : "das suas subsedes") : "da subsede"}</small>${!fat ? sinal(x.varPct, pp) : ""}</td>
             <td>${moeda(x.faturamento)}${sinal(x.varFat, moeda)}</td>
             <td class="cc-part"><strong>${part(x.partF)}</strong><small>de ${moeda(x.totalFat)}</small>${fat ? sinal(x.varPct, pp) : ""}</td>
           </tr>`;
@@ -9553,9 +9569,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               {titulo:"Faturamento",tipo:"moeda"},{titulo:"Meta de faturamento",tipo:"moeda"},{titulo:"% da meta (faturamento)",tipo:"pct"}],
             linhas:[...r.linhas.map(l=>[l.consultor,l.subsede,l.meta?.subsede||nomeRegional(l.subsede),l.ativos,l.meta?.mj??null,fr(l.pj),l.faturamento,l.meta?.mf??null,fr(l.pf)]),
               ["Total do filtro","","",r.somaAtivos,r.somaMj||null,fr(r.ptj),r.somaFat,r.somaMf||null,fr(r.ptf)]] },
-          { nome:"Ranking", titulo:`Ranking de consultores — ${rotuloPeriodo}${rank.anterior?` comparado com ${periodoLabel(rank.anterior)}`:""} · ordem pelo % do total de ${rank.criterio==="faturamento"?"faturamento":"jovens"} da subsede`,
+          { nome:"Ranking", titulo:`Ranking de consultores — ${rotuloPeriodo}${rank.anterior?` comparado com ${periodoLabel(rank.anterior)}`:""} · ordem pelo % do total de ${rank.criterio==="faturamento"?"faturamento":"jovens"} ${rankingGlobal()?"de toda a GERAR":"da subsede"}`,
             colunas:[{titulo:"Posição",tipo:"inteiro"},{titulo:"Consultor"},{titulo:"Subsede"},{titulo:"Jovens ativos",tipo:"inteiro"},{titulo:"Variação de jovens no mês",tipo:"inteiro"},
-              {titulo:"% do total de jovens da subsede",tipo:"pct"},{titulo:"Total de jovens da subsede",tipo:"inteiro"},{titulo:"Faturamento",tipo:"moeda"},{titulo:"Variação de faturamento no mês",tipo:"moeda"},
+              {titulo:rankingGlobal()?"% do total de jovens da GERAR":"% do total de jovens da subsede",tipo:"pct"},{titulo:rankingGlobal()?"Total de jovens da GERAR":"Total de jovens da subsede",tipo:"inteiro"},{titulo:"Faturamento",tipo:"moeda"},{titulo:"Variação de faturamento no mês",tipo:"moeda"},
               {titulo:"% do faturamento da subsede",tipo:"pct"},{titulo:"Faturamento total da subsede",tipo:"moeda"},{titulo:"Posição no mês anterior",tipo:"inteiro"}],
             linhas:rank.itens.map(x=>[x.posicao,x.consultor,x.subsede,x.ativos,x.varAtivos,fr(x.partJ),x.totalAtivos,x.faturamento,x.varFat,fr(x.partF),x.totalFat,x.posicaoAnterior]) },
           { nome:"Contratos", titulo:`Contratos — ${inteiro(lista.length)} registro(s)`,
