@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261211-visao1">
+      <link rel="stylesheet" href="./style.css?v=20261211-meses1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261211-visao1" defer></script>
+      <script src="./script.js?v=20261211-meses1" defer></script>
 
       <style>
 
@@ -858,8 +858,9 @@
                   <label id="pj-polos-valor-wrap"><span id="pj-polos-rotulo">% ao mês</span>
                     <input type="number" id="pj-polos-valor" step="0.1" value="2">
                   </label>
+                  <div class="pj-meses-escolha" id="pj-polos-meses"></div>
                   <button type="button" class="pj-secundario" id="pj-polos-aplicar">Aplicar em todos</button>
-                  <small>Ou use o campo "Preencher a linha" para fazer só um polo.</small>
+                  <small>Marque só os meses que quer mudar (ex.: jan e fev). Ou use "Preencher a linha" para fazer só um polo.</small>
                 </div>
                 <div class="pj-tabela-scroll">
                   <table class="pj-tabela pj-tabela-polos">
@@ -895,6 +896,7 @@
                   <label id="pj-preencher-valor-wrap"><span id="pj-preencher-rotulo">% ao mês</span>
                     <input type="number" id="pj-preencher-valor" step="0.1" value="2">
                   </label>
+                  <div class="pj-meses-escolha" id="pj-preencher-meses"></div>
                   <button type="button" class="pj-secundario" id="pj-preencher-aplicar">Aplicar</button>
                   <span class="pj-flag" id="pj-flag">Definição 1º Quadrimestre</span>
                   <small id="pj-preencher-previa"></small>
