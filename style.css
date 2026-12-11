@@ -3639,3 +3639,8 @@ tr.ac-nunca td { color: #b42318; }
 .pj-tabela-polos tr.pj-linha-dona td, .pj-tabela-polos tr.pj-linha-dona th { border-top: 2px solid #e3e9f1; }
 .pj-tabela-polos .pj-res { display: block; margin-top: 3px; font-size: 11px; color: #245b91; font-weight: 700; }
 .pj-polos-controles [hidden] { display: none !important; }
+/* Preencher rápido: escolher os meses */
+.pj-meses-escolha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; }
+.pj-meses-escolha > span { font-size: 12px; font-weight: 700; color: #5b6b80; margin-right: 2px; }
+.pj-meses-escolha label { display: inline-flex !important; align-items: center; gap: 5px; margin: 0; font-weight: 600; white-space: nowrap; }
+.pj-meses-escolha input { width: auto; margin: 0; }
