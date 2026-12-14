@@ -3671,3 +3671,13 @@ tr.ac-nunca td { color: #b42318; }
 .mr-evo-tabela tbody th { text-align: left; color: #34445b; font-weight: 700; position: sticky; left: 0; background: #fff; }
 .mr-evo-tabela td small { display: block; color: #8a97a8; font-size: 10px; }
 .metas-grafico-nota { margin: -4px 0 6px; font-size: 11.5px; color: #7b8797; }
+/* Projeção: bateu a meta? */
+.pj-selo-meta { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 8px; border-radius: 99px; font-size: 10.5px; font-weight: 800; white-space: nowrap; }
+.pj-selo-meta em { font-style: normal; font-weight: 600; opacity: .8; }
+.pj-selo-meta.ok { background: #e3f5ec; color: #16835b; }
+.pj-selo-meta.quase { background: #fdf1df; color: #b86e0b; }
+.pj-selo-meta.abaixo { background: #fbe7e5; color: #b42318; }
+.pj-meta-hist { display: flex; justify-content: flex-end; gap: 3px; margin-top: 4px; }
+.pj-bola { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.pj-bola.ok { background: #1f9d6b; } .pj-bola.quase { background: #e29a2d; } .pj-bola.abaixo { background: #d6574f; }
+td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
