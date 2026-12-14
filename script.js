@@ -437,6 +437,27 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     }
     window.estadoDaSubsede = estadoDaSubsede;
 
+    // Liga o consultor do portal ao nome curto da planilha "Carteira Subsede" ("Michele" ↔ "Marilda Michele Leonor").
+    // 1) nome igual (ou "Outros nomes"); 2) todas as palavras do nome da planilha estão no nome do portal, na mesma subsede.
+    function casarResumoConsultor(linhas, nomesPortal, subsedesPortal) {
+      const n = v => normalize(String(v || "")).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+      const sub = v => n(subsedePadrao(v || "")).replace(/ /g, "");
+      const meus = nomesPortal.map(n).filter(Boolean);
+      const subs = new Set(subsedesPortal.filter(Boolean).map(sub));
+      const exato = linhas.filter(r => meus.includes(n(r.consultor)));
+      if (exato.length) return exato;
+      const palavras = meus.map(m => new Set(m.split(" ")));
+      const cabe = r => { const p = n(r.consultor).split(" ").filter(Boolean); return p.length && palavras.some(w => p.every(x => w.has(x))); };
+      const cand = linhas.filter(cabe);
+      const naSubsede = cand.filter(r => subs.has(sub(r.subsede)));
+      if (naSubsede.length) return naSubsede;
+      // Fora da subsede, só nome com 2+ palavras e único (ex.: "Eduardo Gusmão"); nome de uma palavra só ("Elaine")
+      // precisa ser da mesma subsede — ou o administrador coloca em "Outros nomes".
+      const unico = new Set(cand.map(r => n(r.consultor) + "|" + sub(r.subsede))).size === 1;
+      return unico && n(cand[0].consultor).split(" ").length >= 2 ? cand : [];
+    }
+    window.casarResumoConsultor = casarResumoConsultor;
+
     function subsedePadrao(value) {
       const original = String(value ?? "").trim();
       return subsedeMapa.get(chaveNomeSubsede(original))?.subsede || original;
@@ -9910,12 +9931,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           // ("Elaine"): vale o nome, os "Outros nomes" ou o primeiro nome na mesma subsede.
           resumoMensal = await lerTudo(() => sb.from("bi_carteira_resumo").select("subsede,consultor,mes,faturamento,jovens,tkm")).catch(() => []);
           resumoTotais = await sb.rpc("carteira_resumo_totais").then(r => r.data || [], () => []);
-          {
-            const meusN = nomes(), primeiro = chave(String(perfil.nome || "").split(/\s+/)[0]);
-            const subP = chave(subsedePadrao(perfil.subsede || "")).replace(/[^a-z0-9]/g, "");
-            const exato = resumoMensal.filter(r => meusN.includes(chave(r.consultor)));
-            resumoMensal = exato.length ? exato : resumoMensal.filter(r => chave(r.consultor) === primeiro && (!subP || chave(subsedePadrao(r.subsede)).replace(/[^a-z0-9]/g, "") === subP));
-          }
+          resumoMensal = casarResumoConsultor(resumoMensal, [perfil.nome, ...(perfil.outros_nomes || [])],
+            [perfil.subsede, ...new Set((admin ? c.filter(doConsultor) : c).map(r => r.subsede))]);
           agendaStatus = null;
           if (perfil.user_id) agendaStatus = await sb.from("agenda_status").select("*").eq("user_id", perfil.user_id).maybeSingle()
             .then(r => r.error ? { instalada: false } : { instalada: true, ...(r.data || {}) }, () => ({ instalada: false }));
