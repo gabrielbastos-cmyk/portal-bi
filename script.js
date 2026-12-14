@@ -10630,6 +10630,22 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         return [1, 2, 3, 4].map(i => arred(modo === "pct" ? b.valor * Math.pow(1 + n / 100, i)
           : modo === "qtd" ? b.valor + n * i : b.valor + (n - b.valor) * i / 4));
       }
+      // Bateu a meta? Selo com o % da meta oficial no último mês e bolinhas dos últimos 3 meses.
+      function seloMeta(k, b) {
+        if (!b || info().ticket) return "";
+        // Soma só as unidades que têm meta oficial no mês (senão o total ficaria inflado).
+        const ks = chavesDe(k), series = ks.map(x => [serie(x), metaOficial(x)]);
+        const par = m => series.reduce((acc, [rs, mo]) => mo.get(m) > 0 ? [acc[0] + (rs.get(m) || 0), acc[1] + mo.get(m)] : acc, [0, 0]);
+        const nivel = a => a >= 1 ? "ok" : a >= .95 ? "quase" : "abaixo";
+        const pctTxt = a => `${a < 1 ? Math.min(99, Math.round(a * 100)) : Math.round(a * 100)}%`;
+        const mesesMeta = [...new Set(series.flatMap(([, mo]) => [...mo.keys()].filter(m => mo.get(m) > 0)))].filter(m => m <= b.mes).sort().slice(-3);
+        const bolinhas = mesesMeta.map(m => { const [r, mt] = par(m), a = r / mt; return `<i class="pj-bola ${nivel(a)}" title="${rotuloMes(m)}: ${fmt(r)} de ${fmt(mt)} (${pctTxt(a)})"></i>`; }).join("");
+        const [real, meta] = par(b.mes);
+        if (!(meta > 0)) return bolinhas ? `<span class="pj-meta-hist" title="Últimos 3 meses">${bolinhas}</span>` : "";
+        const a = real / meta;
+        return `<span class="pj-selo-meta ${nivel(a)}" title="Meta oficial de ${rotuloMes(b.mes)}: ${fmt(meta)} · realizado ${fmt(real)}">${a >= 1 ? "✓" : "✗"} ${pctTxt(a)} da meta <em>${a >= 1 ? "bateu" : "abaixo"}</em></span>${bolinhas ? `<span class="pj-meta-hist" title="Últimos 3 meses">${bolinhas}</span>` : ""}`;
+      }
+
       function renderizarGrade() {
         const painel = el("pj-polos"), un = unidade();
         if (!painel) return;
@@ -10672,7 +10688,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           const b = base(serie(k)), v4 = valorMeta(meses[3], k, indicador, origemGrade), g = noPeriodo(v4, b);
           const nome = esc(k === un ? `${un} (matriz)` : nomeCurto(k));
           const principal = `<tr data-pj-linha="${esc(k)}" class="${outras.length ? "pj-linha-dona" : ""}"><th scope="row"${outras.length ? ` rowspan="${outras.length + 1}"` : ""}>${nome}</th>${outras.length ? `<td class="pj-col-origem"><strong>${NOME_ORIGEM[origemGrade]}</strong></td>` : ""}
-            <td>${b ? `${fmt(b.valor)} <small>${rotuloMes(b.mes)}</small>` : "—"}</td>
+            <td>${b ? `${fmt(b.valor)} <small>${rotuloMes(b.mes)}</small>${seloMeta(k, b)}` : "—"}</td>
             ${meses.map((m, i) => edita ? celulaEdit(k, m, i, b) : `<td>${fmt(valorMeta(m, k, indicador, origemGrade))}</td>`).join("")}
             <td class="pj-polos-g ${g > 0 ? "pj-sobe" : g < 0 ? "pj-cai" : ""}">${v4 == null ? "—" : pct(g)}</td>
             ${edita ? `<td class="pj-polos-linha"><input type="number" step="0.1" data-pj-rapido placeholder="${el("pj-polos-modo").value === "pct" ? "%" : "valor"}" aria-label="Preencher ${esc(nomeCurto(k))}"><button type="button" class="pj-secundario" data-pj-aplicar-linha>OK</button></td>` : ""}</tr>`;
@@ -10692,7 +10708,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const vals = meses.map(m => valorMeta(m, t, indicador, origemGrade)), g = noPeriodo(vals[3], b);
         const faltam = locaisDe(un).filter(k => meses.some(m => valorMeta(m, k, indicador, origemGrade) == null)).length;
         const comOutras = el("pj-polos-cabeca")?.textContent.includes("Coluna");
-        el("pj-polos-rodape").innerHTML = `<tr><th scope="row">${esc(un)} — TOTAL</th>${comOutras ? `<td class="pj-col-origem">${NOME_ORIGEM[origemGrade]}</td>` : ""}<td>${b ? fmt(b.valor) : "—"}</td>${vals.map(v => `<td>${fmt(v)}</td>`).join("")}
+        el("pj-polos-rodape").innerHTML = `<tr><th scope="row">${esc(un)} — TOTAL</th>${comOutras ? `<td class="pj-col-origem">${NOME_ORIGEM[origemGrade]}</td>` : ""}<td>${b ? `${fmt(b.valor)}${seloMeta(t, b)}` : "—"}</td>${vals.map(v => `<td>${fmt(v)}</td>`).join("")}
           <td class="${g > 0 ? "pj-sobe" : g < 0 ? "pj-cai" : ""}">${vals[3] == null ? "—" : pct(g)}</td>${edita ? "<td></td>" : ""}</tr>`;
         el("pj-polos-aviso").textContent = faltam ? `Atenção: ${faltam} linha(s) ainda sem todos os meses — o total soma só o que já foi preenchido.` : "";
         // Atualiza o crescimento de cada linha sem redesenhar (não perde o cursor).
@@ -10931,7 +10947,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           else if (papel === "superintendencia") situacao = r.coordenador && r.superintendencia ? "Preenchida" : `Falta ${[!r.coordenador ? "coordenador" : "", !r.superintendencia ? "superintendência" : ""].filter(Boolean).join(" e ")}`;
           const g = noPeriodo(r[ultima + "Fim"], r.base);
           return `<tr data-pj-unidade="${esc(un)}" data-pj-local="${esc(k)}" class="${k === alvo() ? "pj-selecionada" : ""} ${filho ? "pj-linha-polo" : ""}">
-            <td>${filho ? `↳ ${esc(nomeCurto(k))}${k.includes(SEP) ? "" : " (matriz)"}` : ehGrupo(k) ? `<strong>★ ${esc(nomeGrupo(k))}</strong>` : `<strong>${esc(un)}${ehTotal(k) ? " — total" : ""}</strong>`}</td><td>${r.base ? `${fmt(r.base.valor)} <small>${rotuloMes(r.base.mes)}</small>` : "—"}</td><td>${fmt(r.projFim)}</td>
+            <td>${filho ? `↳ ${esc(nomeCurto(k))}${k.includes(SEP) ? "" : " (matriz)"}` : ehGrupo(k) ? `<strong>★ ${esc(nomeGrupo(k))}</strong>` : `<strong>${esc(un)}${ehTotal(k) ? " — total" : ""}</strong>`}</td><td>${r.base ? `${fmt(r.base.valor)} <small>${rotuloMes(r.base.mes)}</small>${seloMeta(k, r.base)}` : "—"}</td><td>${fmt(r.projFim)}</td>
             ${vis.map(o => `<td>${o === ultima ? `<strong>${fmt(r[o + "Fim"])}</strong>` : fmt(r[o + "Fim"])}</td>`).join("")}
             <td class="${g > 0 ? "pj-sobe" : g < 0 ? "pj-cai" : ""}">${pct(g)}</td>
             <td><span class="pj-situacao ${situacao === "Definida" || situacao === "Preenchida" ? "ok" : situacao.startsWith("Aguardando") ? "aguardando" : "falta"}">${esc(situacao)}</span></td></tr>`;
