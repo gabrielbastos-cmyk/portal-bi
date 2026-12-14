@@ -8236,20 +8236,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         };
       });
 
-      metasDesenharGrafico(
-        "metas-grafico-faturamento",
-        "faturamento",
-        historico.map(x => x.m),
-        [{ label: "Faturado", data: historico.map(x => x.f) }, { label: "Meta", data: historico.map(x => x.mf) }],
-        true
-      );
-      metasDesenharGrafico(
-        "metas-grafico-jovens",
-        "jovens",
-        historico.map(x => x.m),
-        [{ label: "Jovens", data: historico.map(x => x.j) }, { label: "Meta", data: historico.map(x => x.mj) }],
-        false
-      );
+      desenharRealizadoMeta("metas-grafico-faturamento", historico.map(x => x.m), historico.map(x => x.f), historico.map(x => x.mf), true, "Faturado");
+      desenharRealizadoMeta("metas-grafico-jovens", historico.map(x => x.m), historico.map(x => x.j), historico.map(x => x.mj), false, "Jovens");
 
       const dimensaoRanking = tipo === "Polos" ? "Unidade / Polo" : "Subsede";
       const thRanking = $("metas-ranking-dimensao");
@@ -8345,6 +8333,118 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       corpo.innerHTML = meses.length && linhas.size
         ? linhaHtml(nomeTotal, total, "metas-linha-total") + (linhas.size > 1 ? ordenadas.map(([n, m]) => linhaHtml(n, m)).join("") : "")
         : `<tr><td colspan="${meses.length + 2}">Sem dados para os filtros selecionados.</td></tr>`;
+    }
+
+    // Realizado × meta: barras do realizado (verde = bateu a meta, laranja = 95–99%, vermelho = abaixo),
+    // a meta como linha tracejada, e em cima de cada barra o valor e o % da meta. Sem números na lateral.
+    const graficosRealMeta = {};
+    function desenharRealizadoMeta(id, meses, real, meta, moeda, nomeReal) {
+      const canvas = $(id);
+      if (!canvas || !window.Chart) return;
+      graficosRealMeta[id]?.destroy?.();
+      const VERDE = "#1f9d6b", LARANJA = "#e29a2d", VERMELHO = "#d6574f", META = "#17365d";
+      const ating = meses.map((_, i) => Number(meta[i]) > 0 && real[i] != null ? Number(real[i]) / Number(meta[i]) : null);
+      const corDe = (a, alfa = "") => (a == null ? "#7f9cc0" : a >= 1 ? VERDE : a >= .95 ? LARANJA : VERMELHO) + alfa;
+      const compacto = v => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return "";
+        if (moeda) return n >= 1e6 ? `${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : `${(n / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil`;
+        return n.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
+      };
+      const cheio = v => moeda ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(v) : Number(v).toLocaleString("pt-BR");
+      const rotulo = m => { const d = new Date(String(m).slice(0, 7) + "-01T12:00:00"); return isNaN(d) ? String(m) : d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "") + "/" + String(d.getFullYear()).slice(2); };
+      const gradiente = (ctx, i) => {
+        const { chart } = ctx, a = chart.chartArea, cor = corDe(ating[i]);
+        if (!a) return cor;
+        const g = chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+        g.addColorStop(0, cor); g.addColorStop(1, cor + "99");
+        return g;
+      };
+      const etiquetas = {
+        id: "etiquetasRealMeta",
+        afterDatasetsDraw(chart) {
+          const { ctx } = chart, barras = chart.getDatasetMeta(1);
+          if (barras.hidden) return;
+          const larg = barras.data[0]?.width || 30;
+          ctx.save();
+          ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+          const area = chart.chartArea, chipY = area.top - 16;
+          barras.data.forEach((bar, i) => {
+            const v = Number(real[i]);
+            if (!Number.isFinite(v)) return;
+            const a = ating[i], fonte = larg < 34 ? 9.5 : 10.5;
+            // Valor dentro da barra (no topo); se a barra for baixa, logo acima dela.
+            ctx.font = `700 ${fonte}px Manrope, Arial, sans-serif`;
+            const dentro = bar.base - bar.y > 34;
+            ctx.fillStyle = dentro ? "#ffffff" : "#17365d";
+            ctx.textBaseline = dentro ? "top" : "bottom";
+            ctx.fillText(compacto(v), bar.x, dentro ? bar.y + 10 : bar.y - 4, Math.max(larg - 4, 30));
+            // % da meta numa faixa no alto, alinhada com cada mês.
+            if (a != null) {
+              const txt = `${a < 1 ? Math.min(99, Math.round(a * 100)) : Math.round(a * 100)}%`; // 99,6% não aparece como 100%
+              ctx.font = `800 ${fonte}px Manrope, Arial, sans-serif`;
+              const w = Math.min(ctx.measureText(txt).width + 12, Math.max(larg + 6, 34)), h = 18;
+              ctx.fillStyle = corDe(a, "1f");
+              ctx.beginPath();
+              if (ctx.roundRect) ctx.roundRect(bar.x - w / 2, chipY - h / 2, w, h, 9); else ctx.rect(bar.x - w / 2, chipY - h / 2, w, h);
+              ctx.fill();
+              ctx.fillStyle = corDe(a);
+              ctx.textBaseline = "middle";
+              ctx.fillText(txt, bar.x, chipY + .5, w);
+            }
+          });
+          ctx.restore();
+        }
+      };
+      const maximo = Math.max(...real.map(Number).filter(Number.isFinite), ...meta.map(Number).filter(Number.isFinite), 1);
+      graficosRealMeta[id] = new Chart(canvas, {
+        type: "bar",
+        data: {
+          labels: meses.map(rotulo),
+          datasets: [
+            { type: "line", label: "Meta", data: meta.map(v => Number(v) > 0 ? Number(v) : null), order: 0,
+              borderColor: META, borderWidth: 2, borderDash: [6, 4], pointRadius: 3.5, pointBackgroundColor: "#fff", pointBorderColor: META, pointBorderWidth: 2,
+              pointStyle: "circle", tension: 0, spanGaps: true, datalabels: { display: false } },
+            { type: "bar", label: nomeReal, data: real, order: 1,
+              backgroundColor: ctx => gradiente(ctx, ctx.dataIndex), borderRadius: { topLeft: 8, topRight: 8 }, borderSkipped: "bottom",
+              maxBarThickness: 46, categoryPercentage: .78, barPercentage: .82, datalabels: { display: false } }
+          ]
+        },
+        plugins: [etiquetas],
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: { duration: 350 },
+          interaction: { mode: "index", intersect: false },
+          layout: { padding: { top: 34, left: 6, right: 6 } },
+          scales: {
+            x: { grid: { display: false }, border: { display: false }, ticks: { color: "#5b6b80", font: { family: "Manrope", size: 11.5, weight: "700" } } },
+            y: { display: false, beginAtZero: true, max: maximo * 1.06 }
+          },
+          plugins: {
+            datalabels: { display: false },
+            legend: {
+              position: "bottom",
+              labels: {
+                usePointStyle: true, padding: 16, boxWidth: 9, boxHeight: 9, color: "#34445a", font: { family: "Manrope", size: 12, weight: "600" },
+                generateLabels: () => [
+                  { text: "Bateu a meta", fillStyle: VERDE, strokeStyle: VERDE, pointStyle: "rectRounded", lineWidth: 0, hidden: false, datasetIndex: 1 },
+                  { text: "95% a 99%", fillStyle: LARANJA, strokeStyle: LARANJA, pointStyle: "rectRounded", lineWidth: 0, hidden: false, datasetIndex: 1 },
+                  { text: "Abaixo de 95%", fillStyle: VERMELHO, strokeStyle: VERMELHO, pointStyle: "rectRounded", lineWidth: 0, hidden: false, datasetIndex: 1 },
+                  { text: "Meta", fillStyle: "#fff", strokeStyle: META, lineWidth: 2, pointStyle: "circle", hidden: false, datasetIndex: 0 }
+                ]
+              },
+              onClick: () => {}
+            },
+            tooltip: {
+              backgroundColor: "#102744", padding: 12, cornerRadius: 8,
+              titleFont: { family: "Manrope", weight: "700" }, bodyFont: { family: "DM Sans" },
+              callbacks: {
+                label: c => ` ${c.dataset.label}: ${c.raw == null ? "—" : cheio(c.raw)}`,
+                afterBody: items => { const a = ating[items[0]?.dataIndex]; return a == null ? "" : `Atingimento: ${Math.round(a * 1000) / 10}% da meta`; }
+              }
+            }
+          }
+        }
+      });
     }
 
     function metasDesenharGrafico(id, chave, labels, datasets, moeda) {
@@ -8682,8 +8782,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const rr=metasEstagioRegistros.filter(r=>String(r.data).slice(0,7)===m&&(!unidade||String(r.unidade||"").trim()===unidade));
         return {m:estagioMesLabel(m),f:sum(rr,"faturado"),mf:sum(rr,"meta_faturamento"),j:sum(rr,"numero_jovens"),mj:sum(rr,"meta_numero_jovens")};
       });
-      desenharGraficoEstagio("estagio-grafico-faturamento","f",historico.map(x=>x.m),[{label:"Faturado",data:historico.map(x=>x.f)},{label:"Meta",data:historico.map(x=>x.mf)}],"currency");
-      desenharGraficoEstagio("estagio-grafico-jovens","j",historico.map(x=>x.m),[{label:"Jovens",data:historico.map(x=>x.j)},{label:"Meta",data:historico.map(x=>x.mj)}],"number");
+      desenharRealizadoMeta("estagio-grafico-faturamento", meses, historico.map(x=>x.f), historico.map(x=>x.mf), true, "Faturado");
+      desenharRealizadoMeta("estagio-grafico-jovens", meses, historico.map(x=>x.j), historico.map(x=>x.mj), false, "Estagiários");
 
       // Ranking de ticket médio por unidade para o mês selecionado.
       const rankingTicket = rows.slice()
