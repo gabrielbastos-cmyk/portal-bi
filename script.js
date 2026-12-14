@@ -648,6 +648,12 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               subsedes: Array.isArray(access.subsedes) ? access.subsedes : [],
               dashboard_ids: Array.isArray(access.dashboard_ids) ? access.dashboard_ids.map(String) : []
             };
+            // Projeção de meta liberada pela tabela própria (projecao_acessos — libera-projecao-v2.sql).
+            if (profile.role === "supervisor" && !currentAccess.module_keys.includes("projecao_metas")) {
+              const temPj = await sb.from("projecao_acessos").select("user_id").eq("user_id", profile.id || currentUser?.id).maybeSingle()
+                .then(r => !!r.data, () => false);
+              if (temPj) currentAccess.module_keys.push("projecao_metas");
+            }
           } catch (accessError) {
             console.error("Não foi possível carregar as permissões do usuário:", accessError);
             currentAccess = { module_keys: [], subsedes: [], dashboard_ids: [] };
@@ -2330,8 +2336,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           // "Contatos GERAR" fica numa tabela própria (contatos_acessos), não na função de permissões.
           const temContatos = await sb.from("contatos_acessos").select("user_id").eq("user_id", userId).maybeSingle()
             .then(r => !!r.data).catch(() => false);
+          const temProjecao = await sb.from("projecao_acessos").select("user_id").eq("user_id", userId).maybeSingle()
+            .then(r => !!r.data).catch(() => false);
           renderizarOpcoesSupervisor(
-            [...(Array.isArray(result.module_keys) ? result.module_keys : []), ...(temContatos ? ["contatos"] : [])],
+            [...(Array.isArray(result.module_keys) ? result.module_keys : []), ...(temContatos ? ["contatos"] : []), ...(temProjecao ? ["projecao_metas"] : [])],
             Array.isArray(result.subsedes) ? result.subsedes : []
           );
 
@@ -2419,7 +2427,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               throw new Error("As permissões atuais do supervisor ainda não foram carregadas. Atualize a página e tente novamente antes de salvar.");
             }
             const marcados = [...$("permission-module-list").querySelectorAll('input[name="supervisor-module"]:checked')].map(i => i.value);
-            const module_keys = marcados.filter(k => k !== "contatos");
+            // "Contatos GERAR" e "Projeção de meta" ficam em tabelas próprias (a função portal-admin não aceita esses módulos).
+            const module_keys = marcados.filter(k => k !== "contatos" && k !== "projecao_metas");
             const subsedes = [...new Set([...$("permission-subsede-list").querySelectorAll('input[name="supervisor-subsede"]:checked')]
               .flatMap(i => nomesDaSubsedePermissao(i.value)))];
             // Listas vazias são permitidas: isso possibilita retirar totalmente o acesso a módulos ou subsedes.
@@ -2431,6 +2440,12 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             if (contatos.error) throw new Error(/does not exist|schema cache|Could not find/i.test(contatos.error.message || "")
               ? "Os outros módulos foram salvos, mas falta rodar o libera-contatos.sql no Supabase para liberar o Contatos GERAR."
               : `Os outros módulos foram salvos, mas o Contatos GERAR não: ${friendlyError(contatos.error)}`);
+            const projecao = marcados.includes("projecao_metas")
+              ? await sb.from("projecao_acessos").upsert({ user_id: userId }, { onConflict: "user_id" })
+              : await sb.from("projecao_acessos").delete().eq("user_id", userId);
+            if (projecao.error) throw new Error(/does not exist|schema cache|Could not find/i.test(projecao.error.message || "")
+              ? "Os outros módulos foram salvos, mas falta rodar o libera-projecao-v2.sql no Supabase para liberar a Projeção de meta."
+              : `Os outros módulos foram salvos, mas a Projeção de meta não: ${friendlyError(projecao.error)}`);
             await adminCall("set_permissions", { user_id: userId, dashboard_ids });
             showMessage("permission-message", "Módulos, subsedes e dashboards do supervisor salvos com sucesso!", "success");
           } else {
