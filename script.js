@@ -8704,7 +8704,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       metasEstagioInicializado = true;
       $("estagio-mes")?.addEventListener("change", renderizarMetasEstagio);
       $("estagio-unidade")?.addEventListener("change", renderizarMetasEstagio);
-      memoriaFiltrosEstagio = lembrarFiltros("metas-estagio", ["estagio-unidade"]);
+      $("estagio-estado")?.addEventListener("change", () => { estagioPreencherUnidades(); renderizarMetasEstagio(); });
+      memoriaFiltrosEstagio = lembrarFiltros("metas-estagio", ["estagio-estado", "estagio-unidade"]);
       $("metas-estagio-atualizar")?.addEventListener("click", carregarMetasEstagio);
       $("estagio-exportar")?.addEventListener("click", exportarMetasEstagio);
       carregarMetasEstagio();
@@ -8765,14 +8766,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           meses.slice().reverse().forEach(m=>mesSel.add(new Option(estagioMesLabel(m),m)));
           mesSel.value=meses.includes(mesAnterior)?mesAnterior:(meses.at(-1)||"");
         }
-        const unidades=[...new Set(metasEstagioRegistros.map(r=>String(r.unidade||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
-        const unSel=$("estagio-unidade"), unAnterior=unSel?.value;
-        if(unSel){
-          unSel.replaceChildren(new Option("Todas as unidades",""));
-          unidades.forEach(u=>unSel.add(new Option(u,u)));
-          unSel.value=unidades.includes(unAnterior)?unAnterior:"";
-          if(!estagioFiltrosRestaurados){estagioFiltrosRestaurados=true;memoriaFiltrosEstagio?.restaurar();}
-        }
+        estagioPreencherUnidades();
+        if(!estagioFiltrosRestaurados){estagioFiltrosRestaurados=true;memoriaFiltrosEstagio?.restaurar();estagioPreencherUnidades();}
         renderizarMetasEstagio();
         estagioMensagem(metasEstagioRegistros.length
           ? `${metasEstagioRegistros.length.toLocaleString("pt-BR")} registros de fechamento mensal carregados. O painel seleciona automaticamente a última data disponível de cada mês.`
@@ -8783,10 +8778,28 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         estagioMensagem("Falha ao consultar metas_estagio: "+(e.message||"erro desconhecido")+". Confira a tabela e a política SELECT (RLS).",true);
       } finally {if(btn)btn.disabled=false;}
     }
+    // Estado (PR, SC, EAD): filtra as unidades e os números; "Todas" = total consolidado.
+    const estagioEstado = () => $("estagio-estado")?.value || "";
+    const estagioNoFiltro = (r, unidade = $("estagio-unidade")?.value || "") => {
+      const un = String(r.unidade || "").trim(), est = estagioEstado();
+      return (!est || estadoDaSubsede(un) === est) && (!unidade || un === unidade);
+    };
+    function estagioPreencherUnidades() {
+      const unSel=$("estagio-unidade"); if(!unSel) return;
+      // Só mostra os estados que têm unidade na planilha (ex.: EAD não aparece no Estágio).
+      const temUF=new Set(metasEstagioRegistros.map(r=>estadoDaSubsede(String(r.unidade||"").trim())));
+      $("estagio-estado")?.querySelectorAll("option[value]").forEach(o=>{ if(o.value) o.hidden=!temUF.has(o.value); });
+      const est=estagioEstado(), anterior=unSel.value;
+      const unidades=[...new Set(metasEstagioRegistros.map(r=>String(r.unidade||"").trim()).filter(Boolean))]
+        .filter(u=>!est||estadoDaSubsede(u)===est).sort((a,b)=>a.localeCompare(b,"pt-BR"));
+      unSel.replaceChildren(new Option(est?`Todas — ${NOME_ESTADO_SUBSEDE[est]} (total)`:"Todas as unidades (total)",""));
+      unidades.forEach(u=>unSel.add(new Option(`${u} · ${estadoDaSubsede(u)}`,u)));
+      unSel.value=unidades.includes(anterior)?anterior:"";
+    }
     function renderizarMetasEstagio() {
       const mes=$("estagio-mes")?.value||"", unidade=$("estagio-unidade")?.value||"";
       const doMes=metasEstagioRegistros.filter(r=>String(r.data||"").slice(0,7)===mes);
-      const rows=doMes.filter(r=>!unidade||String(r.unidade||"").trim()===unidade);
+      const rows=doMes.filter(r=>estagioNoFiltro(r, unidade));
       const sum=(arr,k)=>arr.reduce((s,r)=>s+(Number(r[k])||0),0);
       const f=sum(rows,"faturado"), mf=sum(rows,"meta_faturamento"), j=sum(rows,"numero_jovens"), mj=sum(rows,"meta_numero_jovens");
       // TKM calculado a partir do faturamento e da quantidade de jovens/estagiários.
@@ -8806,16 +8819,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const tbody=$("estagio-tabela-corpo");
       if(tbody){
         tbody.replaceChildren();
-        if(!rows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=7;td.textContent="Nenhum registro para os filtros selecionados.";tr.appendChild(td);tbody.appendChild(tr);}
+        if(!rows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=8;td.textContent="Nenhum registro para os filtros selecionados.";tr.appendChild(td);tbody.appendChild(tr);}
         rows.slice().sort((a,b)=>String(a.unidade).localeCompare(String(b.unidade),"pt-BR")).forEach(r=>{
           const tr=document.createElement("tr");
-          [r.unidade,estagioDataBR(r.data),estagioMoeda(r.faturado),estagioMoeda(r.meta_faturamento),estagioNumero(r.numero_jovens),estagioNumero(r.meta_numero_jovens),estagioMoeda((Number(r.numero_jovens)||0)>0?(Number(r.faturado)||0)/Number(r.numero_jovens):0)].forEach(v=>{const td=document.createElement("td");td.textContent=v??"—";tr.appendChild(td);});
+          [r.unidade,NOME_ESTADO_SUBSEDE[estadoDaSubsede(r.unidade)]||"—",estagioDataBR(r.data),estagioMoeda(r.faturado),estagioMoeda(r.meta_faturamento),estagioNumero(r.numero_jovens),estagioNumero(r.meta_numero_jovens),estagioMoeda((Number(r.numero_jovens)||0)>0?(Number(r.faturado)||0)/Number(r.numero_jovens):0)].forEach(v=>{const td=document.createElement("td");td.textContent=v??"—";tr.appendChild(td);});
           tbody.appendChild(tr);
         });
       }
       const meses=[...new Set(metasEstagioRegistros.map(r=>String(r.data).slice(0,7)))].sort();
       const historico=meses.map(m=>{
-        const rr=metasEstagioRegistros.filter(r=>String(r.data).slice(0,7)===m&&(!unidade||String(r.unidade||"").trim()===unidade));
+        const rr=metasEstagioRegistros.filter(r=>String(r.data).slice(0,7)===m&&estagioNoFiltro(r, unidade));
         return {m:estagioMesLabel(m),f:sum(rr,"faturado"),mf:sum(rr,"meta_faturamento"),j:sum(rr,"numero_jovens"),mj:sum(rr,"meta_numero_jovens")};
       });
       desenharRealizadoMeta("estagio-grafico-faturamento", meses, historico.map(x=>x.f), historico.map(x=>x.mf), true, "Faturado");
@@ -8945,14 +8958,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
     function exportarMetasEstagio() {
       const mes=$("estagio-mes")?.value||"", unidade=$("estagio-unidade")?.value||"";
-      const rows=metasEstagioRegistros.filter(r=>String(r.data||"").slice(0,7)===mes&&(!unidade||String(r.unidade||"").trim()===unidade));
+      const rows=metasEstagioRegistros.filter(r=>String(r.data||"").slice(0,7)===mes&&estagioNoFiltro(r, unidade));
+      const est=estagioEstado();
       const pctDe=(a,b)=>Number(b)>0?Number(a||0)/Number(b):null;
       baixarExcel(`metas-estagio-${mes||"dados"}.xlsx`,[{
         nome:"Metas Estágio",
-        titulo:`Metas Estágio — ${mes||"todos os meses"}${unidade?` · ${unidade}`:""}`,
-        colunas:[{titulo:"Unidade"},{titulo:"Data do registro",tipo:"data"},{titulo:"Faturado",tipo:"moeda"},{titulo:"Meta faturamento",tipo:"moeda"},{titulo:"% faturamento",tipo:"pct"},
+        titulo:`Metas Estágio — ${mes||"todos os meses"}${est?` · ${NOME_ESTADO_SUBSEDE[est]}`:""}${unidade?` · ${unidade}`:""}`,
+        colunas:[{titulo:"Unidade"},{titulo:"Estado"},{titulo:"Data do registro",tipo:"data"},{titulo:"Faturado",tipo:"moeda"},{titulo:"Meta faturamento",tipo:"moeda"},{titulo:"% faturamento",tipo:"pct"},
           {titulo:"Jovens",tipo:"inteiro"},{titulo:"Meta jovens",tipo:"inteiro"},{titulo:"% jovens",tipo:"pct"},{titulo:"Ticket médio",tipo:"moeda"}],
-        linhas:rows.map(r=>[r.unidade,String(r.data||"").slice(0,10),r.faturado,r.meta_faturamento,pctDe(r.faturado,r.meta_faturamento),
+        linhas:rows.map(r=>[r.unidade,NOME_ESTADO_SUBSEDE[estadoDaSubsede(r.unidade)]||"",String(r.data||"").slice(0,10),r.faturado,r.meta_faturamento,pctDe(r.faturado,r.meta_faturamento),
           r.numero_jovens,r.meta_numero_jovens,pctDe(r.numero_jovens,r.meta_numero_jovens),r.ticket_medio])
       }]);
     }
