@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261214-projecao3">
+      <link rel="stylesheet" href="./style.css?v=20261215-estado1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261214-projecao3" defer></script>
+      <script src="./script.js?v=20261215-estado1" defer></script>
 
       <style>
 
@@ -1813,7 +1813,8 @@
             <p id="metas-estagio-message" role="status" aria-live="polite"></p>
             <div class="metas-filtros metas-estagio-filtros">
               <label>Mês de referência<select id="estagio-mes"><option value="">Carregando meses...</option></select></label>
-              <label>Unidade<select id="estagio-unidade"><option value="">Todas as unidades</option></select></label>
+              <label>Estado<select id="estagio-estado"><option value="">Todos (PR + SC)</option><option value="PR">Paraná</option><option value="SC">Santa Catarina</option><option value="EAD">EAD Global</option></select></label>
+              <label>Unidade<select id="estagio-unidade"><option value="">Todas as unidades (total)</option></select></label>
             </div>
             <div class="metas-kpis">
               <article class="metas-card"><span>Faturamento realizado</span><strong id="estagio-faturado">—</strong><small id="estagio-faturamento-meta">Meta: —</small><div class="metas-progress"><i id="estagio-faturamento-barra"></i></div><small id="estagio-faturamento-percentual">—</small></article>
@@ -1823,7 +1824,7 @@
             </div>
             <div class="metas-graficos"><article class="metas-panel"><h3>Faturamento × meta por mês</h3><p class="metas-grafico-nota">Barra = realizado (verde = bateu a meta) · linha tracejada = meta · no alto, o % da meta de cada mês</p><div><canvas id="estagio-grafico-faturamento"></canvas></div></article><article class="metas-panel"><h3>Jovens × meta por mês</h3><div><canvas id="estagio-grafico-jovens"></canvas></div></article></div>
             <article class="metas-panel estagio-ranking-ticket"><h3>Ranking de ticket médio (TKM) por unidade</h3><p class="muted">Unidades ordenadas do maior para o menor ticket médio no mês selecionado. Os valores aparecem ao lado das barras.</p><div class="estagio-ranking-ticket-chart"><canvas id="estagio-grafico-ticket"></canvas></div></article>
-            <article class="metas-panel estagio-tabela"><div class="metas-ranking-cabecalho"><h3>Detalhamento por unidade</h3><button type="button" id="estagio-exportar" class="access-pill">⤓ Exportar Excel</button></div><div class="metas-table-scroll"><table><thead><tr><th>Unidade</th><th>Data do registro</th><th>Faturado</th><th>Meta faturamento</th><th>Jovens</th><th>Meta jovens</th><th>Ticket médio</th></tr></thead><tbody id="estagio-tabela-corpo"><tr><td colspan="7">Carregando...</td></tr></tbody></table></div></article>
+            <article class="metas-panel estagio-tabela"><div class="metas-ranking-cabecalho"><h3>Detalhamento por unidade</h3><button type="button" id="estagio-exportar" class="access-pill">⤓ Exportar Excel</button></div><div class="metas-table-scroll"><table><thead><tr><th>Unidade</th><th>Estado</th><th>Data do registro</th><th>Faturado</th><th>Meta faturamento</th><th>Jovens</th><th>Meta jovens</th><th>Ticket médio</th></tr></thead><tbody id="estagio-tabela-corpo"><tr><td colspan="8">Carregando...</td></tr></tbody></table></div></article>
           </section>
 
           <!-- ADMINISTRAÇÃO -->
