@@ -1,4 +1,4 @@
-    "use strict";
+"use strict";
 
     let sb = window.sb; // Atualizado novamente nos carregamentos para evitar falha se Supabase iniciar depois do script.
     const $ = id => document.getElementById(id);
@@ -2912,7 +2912,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       subGraficos[id] = new Chart(canvas, {
         ...config,
-        plugins: [...(config.plugins || []), pluginRotulosSubstituicoes]
+        plugins: [...(config.plugins || []), ...(config.semRotulosPadrao ? [] : [pluginRotulosSubstituicoes])]
       });
     }
 
@@ -2965,74 +2965,113 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         mostrarErroSubstituicoes("A biblioteca Chart.js não carregou.");
         return;
       }
-
-      const meses = ordenarPeriodosMensais(agruparContagem(rows, r => r._mes));
-      const datasets = [
-        { label: "Fechadas no período correto", key: r => r._realizadaCerta, color: "#16835b" },
-        { label: "Fechadas em outro período", key: r => r._realizadaOutro, color: "#7b61a8" },
-        { label: "Pendentes", key: r => !r._realizada && !r._atrasada, color: "#3678c8" },
-        { label: "Em atraso", key: r => r._atrasada, color: "#c94c4c" }
+      const COR = { certa: "#1f9d6b", outra: "#7c5cc4", pend: "#3b82c4", atraso: "#d6574f", navy: "#17365d", cinza: "#9aa7b8" };
+      const num = v => Number(v || 0).toLocaleString("pt-BR");
+      const pct = (v, t) => t > 0 ? `${(v / t * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "0%";
+      const fonte = { family: "Manrope, Arial, sans-serif" };
+      const legenda = { position: "bottom", labels: { usePointStyle: true, pointStyle: "rectRounded", boxWidth: 10, boxHeight: 10, padding: 16, color: "#34445a", font: { ...fonte, size: 12, weight: "600" } } };
+      const dica = { backgroundColor: "#102744", padding: 12, cornerRadius: 8, titleFont: { ...fonte, weight: "700" }, bodyFont: { ...fonte } };
+      const semEixo = { display: false, grid: { display: false } };
+      const STATUS = [
+        { label: "Fechadas no período correto", key: r => r._realizadaCerta, cor: COR.certa },
+        { label: "Fechadas em outro período", key: r => r._realizadaOutro, cor: COR.outra },
+        { label: "Pendentes", key: r => !r._realizada && !r._atrasada, cor: COR.pend },
+        { label: "Em atraso", key: r => r._atrasada, cor: COR.atraso }
       ];
-
-      criarGraficoSubstituicoes("sub-grafico-mensal", {
-        type: "line",
-        data: {
-          labels: meses.map(item => item[0]),
-          datasets: datasets.map(d => ({
-            label: d.label,
-            data: meses.map(([mes]) => rows.filter(r => r._mes === mes && d.key(r)).length),
-            borderColor: d.color,
-            backgroundColor: d.color + "20",
-            pointBackgroundColor: d.color,
-            pointRadius: 4,
-            pointHoverRadius: 6,
-            borderWidth: 2,
-            tension: 0.25
-          }))
-        },
-        options: opcoesGraficoSubstituicoes()
-      });
-
-      const subsedes = agruparContagem(rows, r => r.subsede).slice(0, 12);
-      criarGraficoSubstituicoes("sub-grafico-subsede", {
-        type: "bar",
-        data: {
-          labels: subsedes.map(i => i[0]),
-          datasets: [{ label: "Registros", data: subsedes.map(i => i[1]), backgroundColor: "#3678c8", borderRadius: 5 }]
-        },
-        options: { ...opcoesGraficoSubstituicoes(), indexAxis: "y" }
-      });
-
-      const motivos = agruparContagem(rows, r => r.motivo || "Não informado").slice(0, 10);
-      criarGraficoSubstituicoes("sub-grafico-motivos", {
-        type: "bar",
-        data: {
-          labels: motivos.map(i => i[0]),
-          datasets: [{ label: "Registros", data: motivos.map(i => i[1]), backgroundColor: "#244b78", borderRadius: 5 }]
-        },
-        options: { ...opcoesGraficoSubstituicoes(), indexAxis: "y" }
-      });
-
-      const certas = rows.filter(r => r._realizadaCerta).length;
-      const outras = rows.filter(r => r._realizadaOutro).length;
-      const pendentes = rows.filter(r => !r._realizada && !r._atrasada).length;
-      const atrasadas = rows.filter(r => r._atrasada).length;
-
-      criarGraficoSubstituicoes("sub-grafico-situacao", {
-        type: "doughnut",
-        data: {
-          labels: ["Fechadas no período correto", "Fechadas em outro período", "Pendentes", "Em atraso"],
-          datasets: [{
-            data: [certas, outras, pendentes, atrasadas],
-            backgroundColor: ["#16835b", "#7b61a8", "#3678c8", "#c94c4c"],
-            borderWidth: 0
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { position: "bottom" }, tooltip: { enabled: true }, datalabels: { display: false } }
+      // Total em cima (ou no fim) de cada barra empilhada.
+      const totalNaBarra = horizontal => ({ id: "totalNaBarra", afterDatasetsDraw(chart) {
+        const { ctx } = chart, n = chart.data.labels.length, vis = chart.data.datasets.map((_, k) => chart.isDatasetVisible(k));
+        ctx.save(); ctx.font = `800 11.5px Manrope, Arial, sans-serif`; ctx.fillStyle = COR.navy;
+        for (let i = 0; i < n; i++) {
+          let tot = 0, ponta = null;
+          chart.data.datasets.forEach((d, k) => { if (!vis[k]) return; tot += Number(d.data[i]) || 0; const el = chart.getDatasetMeta(k).data[i]; if (el && (Number(d.data[i]) || 0) > 0) ponta = el; });
+          if (!ponta || !tot) continue;
+          if (horizontal) { ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(num(tot), ponta.x + 8, ponta.y); }
+          else { ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText(num(tot), ponta.x, ponta.y - 6); }
         }
+        ctx.restore();
+      } });
+      // Número dentro de cada pedaço, só quando cabe.
+      const rotuloDentro = (minimo) => ({ display: ctx => (Number(ctx.dataset.data[ctx.dataIndex]) || 0) >= minimo, color: "#ffffff", font: { ...fonte, weight: "800", size: 10.5 }, formatter: v => num(v), anchor: "center", align: "center", clip: true });
+
+      // 1) Evolução mensal: barras empilhadas por situação, com o total em cima.
+      const nomeMes = t => { const m = String(t).match(/([a-zçã]+)[\s/-]*(?:de\s+)?(\d{4})/i); if (!m) return String(t); return `${m[1].slice(0, 3).toLowerCase()}/${m[2].slice(2)}`; };
+      const meses = ordenarPeriodosMensais(agruparContagem(rows, r => r._mes));
+      const porMes = STATUS.map(st => meses.map(([mes]) => rows.filter(r => r._mes === mes && st.key(r)).length));
+      const maxMes = Math.max(1, ...meses.map((_, i) => porMes.reduce((t, d) => t + d[i], 0)));
+      criarGraficoSubstituicoes("sub-grafico-mensal", {
+        type: "line", semRotulosPadrao: true,
+        data: { labels: meses.map(([m]) => nomeMes(m)), datasets: STATUS.map((st, k) => ({
+          label: st.label, data: porMes[k], borderColor: st.cor, borderWidth: 3, tension: .35, cubicInterpolationMode: "monotone",
+          backgroundColor: ctx => { const a = ctx.chart.chartArea; if (!a) return st.cor + "14"; const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom); g.addColorStop(0, st.cor + "26"); g.addColorStop(1, st.cor + "00"); return g; },
+          fill: "start", pointRadius: 5, pointHoverRadius: 7, pointBackgroundColor: "#ffffff", pointBorderColor: st.cor, pointBorderWidth: 2.5,
+          // Número em cada ponto (zeros não aparecem; os que encavalam somem sozinhos e aparecem ao passar o mouse).
+          datalabels: { display: ctx => (Number(ctx.dataset.data[ctx.dataIndex]) || 0) > 0 ? "auto" : false, align: "top", anchor: "end", offset: 6,
+            color: st.cor, font: { ...fonte, weight: "800", size: 11 }, backgroundColor: "#ffffff", borderColor: st.cor + "66", borderWidth: 1, borderRadius: 7,
+            padding: { top: 2, bottom: 2, left: 6, right: 6 }, formatter: v => num(v) } })) },
+        options: { responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+          interaction: { mode: "index", intersect: false }, layout: { padding: { top: 30, left: 14, right: 22 } },
+          plugins: { legend: { ...legenda, labels: { ...legenda.labels, pointStyle: "circle" } }, tooltip: { ...dica, callbacks: {
+            label: c => ` ${c.dataset.label}: ${num(c.raw)}`,
+            footer: items => `Total do mês: ${num(items.reduce((t, i) => t + (Number(i.raw) || 0), 0))}` } } },
+          scales: { x: { grid: { display: false }, border: { display: false }, ticks: { color: "#5b6b80", font: { ...fonte, size: 12, weight: "700" } } },
+            y: { ...semEixo, beginAtZero: true, grace: "14%" } } }
+      });
+
+      // 2) Por subsede: barras deitadas e empilhadas por situação, total no fim.
+      const subsedes = agruparContagem(rows, r => r.subsede).slice(0, 12);
+      const porSub = STATUS.map(st => subsedes.map(([sub]) => rows.filter(r => String(r.subsede || "Não informado").trim() === sub && st.key(r)).length));
+      criarGraficoSubstituicoes("sub-grafico-subsede", {
+        type: "bar", semRotulosPadrao: true, plugins: [totalNaBarra(true)],
+        data: { labels: subsedes.map(i => i[0]), datasets: STATUS.map((st, k) => ({
+          label: st.label, data: porSub[k], backgroundColor: st.cor, borderColor: "#ffffff", borderWidth: { right: 2 }, borderRadius: 4, borderSkipped: false,
+          maxBarThickness: 22, categoryPercentage: .78, datalabels: rotuloDentro(Math.max(25, subsedes[0]?.[1] * .06 || 25)) })) },
+        options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+          interaction: { mode: "index", intersect: false, axis: "y" }, layout: { padding: { right: 46 } },
+          plugins: { legend: legenda, tooltip: { ...dica, callbacks: {
+            label: c => ` ${c.dataset.label}: ${num(c.raw)}`,
+            footer: items => { const t = items.reduce((s2, i) => s2 + (Number(i.raw) || 0), 0); const f = items.filter(i => i.datasetIndex < 2).reduce((s2, i) => s2 + (Number(i.raw) || 0), 0); return `Total: ${num(t)} · fechadas: ${pct(f, t)}`; } } } },
+          scales: { x: { ...semEixo, stacked: true, beginAtZero: true },
+            y: { stacked: true, grid: { display: false }, border: { display: false }, ticks: { color: "#34445a", font: { ...fonte, size: 12, weight: "700" } } } } }
+      });
+
+      // 3) Motivos: barras deitadas com quantidade e % do total.
+      const motivos = agruparContagem(rows, r => r.motivo || "Não informado").slice(0, 10);
+      const totalReg = rows.length;
+      criarGraficoSubstituicoes("sub-grafico-motivos", {
+        type: "bar", semRotulosPadrao: true,
+        data: { labels: motivos.map(i => i[0]), datasets: [{ label: "Registros", data: motivos.map(i => i[1]),
+          backgroundColor: motivos.map(([m], k) => /n[aã]o informado/i.test(m) ? COR.cinza : `rgba(23, 54, 93, ${Math.max(.45, 1 - k * .06)})`),
+          borderRadius: 6, borderSkipped: false, maxBarThickness: 22, categoryPercentage: .78,
+          datalabels: { display: true, anchor: "end", align: "end", offset: 6, color: COR.navy, font: { ...fonte, weight: "800", size: 11 },
+            formatter: v => `${num(v)}  ·  ${pct(v, totalReg)}` } }] },
+        options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, layout: { padding: { right: 96 } },
+          plugins: { legend: { display: false }, tooltip: { ...dica, callbacks: { label: c => ` ${num(c.raw)} registros (${pct(c.raw, totalReg)} do total)` } } },
+          scales: { x: { ...semEixo, beginAtZero: true }, y: { grid: { display: false }, border: { display: false }, ticks: { color: "#34445a", font: { ...fonte, size: 12, weight: "600" } } } } }
+      });
+
+      // 4) Situação: rosca com o total no meio e o % em cada fatia.
+      const valores = STATUS.map(st => rows.filter(st.key).length), total = valores.reduce((t, v) => t + v, 0);
+      const fechadas = valores[0] + valores[1];
+      const centro = { id: "centroRosca", afterDraw(chart) {
+        const m = chart.getDatasetMeta(0).data[0]; if (!m) return;
+        const { ctx } = chart; ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillStyle = COR.navy; ctx.font = "800 26px Manrope, Arial, sans-serif"; ctx.fillText(num(total), m.x, m.y - 10);
+        ctx.fillStyle = "#6b7a8f"; ctx.font = "600 11.5px Manrope, Arial, sans-serif"; ctx.fillText("registros", m.x, m.y + 12);
+        ctx.fillStyle = COR.certa; ctx.font = "700 11px Manrope, Arial, sans-serif"; ctx.fillText(`${pct(fechadas, total)} fechadas`, m.x, m.y + 30);
+        ctx.restore();
+      } };
+      criarGraficoSubstituicoes("sub-grafico-situacao", {
+        type: "doughnut", semRotulosPadrao: true, plugins: [centro],
+        data: { labels: STATUS.map(st => st.label), datasets: [{ data: valores, backgroundColor: STATUS.map(st => st.cor), borderColor: "#ffffff", borderWidth: 3, hoverOffset: 8,
+          datalabels: { display: ctx => total > 0 && ctx.dataset.data[ctx.dataIndex] / total >= .04, color: "#ffffff", font: { ...fonte, weight: "800", size: 11.5 }, textAlign: "center",
+            formatter: v => [num(v), pct(v, total)] } }] },
+        options: { responsive: true, maintainAspectRatio: false, cutout: "58%", animation: { duration: 300 }, layout: { padding: 8 },
+          plugins: {
+            legend: { ...legenda, labels: { ...legenda.labels, pointStyle: "circle",
+              generateLabels: chart => chart.data.labels.map((l, k) => ({ text: `${l} — ${num(valores[k])} (${pct(valores[k], total)})`, fillStyle: STATUS[k].cor, strokeStyle: STATUS[k].cor,
+                pointStyle: "circle", hidden: !chart.getDataVisibility(k), index: k, fontColor: "#34445a" })) } },
+            tooltip: { ...dica, callbacks: { label: c => ` ${c.label}: ${num(c.raw)} (${pct(c.raw, total)})` } } } }
       });
     }
 
@@ -11622,6 +11661,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const escSel = $r("cc-resumo-escala");
       if (escSel) {
         escSel.closest("label").hidden = comRotulo;
+        const rot = $r("cc-resumo-rotulos")?.closest("label"); if (rot) rot.hidden = comRotulo;
         const opPart = escSel.querySelector('option[value="part"]'); if (opPart) opPart.hidden = i === "tkm";
         if (i === "tkm" && escSel.value === "part") escSel.value = "cresc";
       }
@@ -11662,12 +11702,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           return vals.map(v => v == null || !(v0 > 0) ? null : (v / v0 - 1) * 100);
         };
         const fmtEsc = v => v == null ? "" : esc === "valor" ? fmt(v) : `${esc === "cresc" && v > 0 ? "+" : ""}${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+        const rotulos = $r("cc-resumo-rotulos")?.checked !== false;
         const serieDe = x => esc === "part" ? x.parts.map(p => p == null ? null : p * 100) : transf(x.vals);
         const ds = top.map((x, n) => ({
           label: x.nome, data: serieDe(x), borderColor: cores[n], backgroundColor: cores[n], borderWidth: 2.6,
           tension: .35, cubicInterpolationMode: "monotone", spanGaps: true,
-          pointRadius: ctx => ctx.dataIndex === ultimoIdx(ctx.dataset.data) ? 5 : 0, pointHoverRadius: 6,
-          pointBackgroundColor: "#fff", pointBorderColor: cores[n], pointBorderWidth: 2.5, datalabels: { display: false }
+          pointRadius: ctx => ctx.dataIndex === ultimoIdx(ctx.dataset.data) ? 5 : (rotulos ? 3 : 0), pointHoverRadius: 6,
+          pointBackgroundColor: "#fff", pointBorderColor: cores[n], pointBorderWidth: 2.2,
+          // Rótulo de dados em cada mês (o último já aparece na etiqueta do fim da linha). "auto" esconde os que encavalam.
+          datalabels: rotulos ? { display: ctx => ctx.dataIndex !== ultimoIdx(ctx.dataset.data) && ctx.dataset.data[ctx.dataIndex] != null ? "auto" : false,
+            align: "top", anchor: "end", offset: 3, color: cores[n], font: { weight: "700", size: 9.5 },
+            backgroundColor: "#ffffffd9", borderRadius: 4, padding: { top: 1, bottom: 1, left: 3, right: 3 },
+            formatter: v => fmtEsc(v) } : { display: false }
         }));
         if (esc === "cresc" && i !== "tkm") ds.push({
           label: sub ? `Total ${sub}` : "Total GERAR", data: transf(totalLinha.vals), borderColor: "#9aa7b8", backgroundColor: "#9aa7b8",
@@ -11705,13 +11751,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         cfg = { type: "line", data: { labels: meses.map(mesTxt), datasets: ds }, plugins: [nomesFim, linhaZero],
           options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
             plugins: {
-              legend: { display: false },
+              // Legenda embaixo: clique num nome para esconder/mostrar a linha dele.
+              legend: { position: "bottom", labels: { usePointStyle: true, padding: 18, color: "#34445a", font: { size: 12, weight: "600" },
+                generateLabels: chart => chart.data.datasets.map((d, k) => ({
+                  text: d.borderDash ? `${d.label} (referência)` : `${d.label}${top[k]?.subsedes ? ` · ${top[k].subsedes}` : ""}`,
+                  fillStyle: d.borderDash ? "#ffffff" : d.borderColor, strokeStyle: d.borderColor, lineWidth: 2, lineDash: d.borderDash || [],
+                  pointStyle: d.borderDash ? "line" : "circle", hidden: !chart.isDatasetVisible(k), datasetIndex: k, fontColor: chart.isDatasetVisible(k) ? "#34445a" : "#a3afbd" })) } },
               tooltip: { backgroundColor: "#17365d", padding: 10, cornerRadius: 8, titleFont: { weight: "700" }, itemSort: (p, q) => q.raw - p.raw,
                 callbacks: { label: ctx => {
                   const x = top.find(t => t.nome === ctx.dataset.label), real = x ? x.vals[ctx.dataIndex] : totalLinha.vals[ctx.dataIndex];
                   return ` ${ctx.dataset.label}: ${fmtEsc(ctx.raw)}${esc !== "valor" && real != null ? ` (${fmt(real)})` : ""}`; } } }
             },
-            layout: { padding: { top: 16, right: 150, left: 12, bottom: 0 } },
+            layout: { padding: { top: 22, right: 150, left: 12, bottom: 0 } },
             scales: { x: eixoX, y: { ...semEixo, grace: "12%" } } } };
       }
       window.__ccResumoGrafico?.destroy?.();
@@ -11733,7 +11784,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   function ligar() {
     if (window.__ccResumoLigado || !$r("cc-resumo")) return;
     window.__ccResumoLigado = true;
-    ["cc-resumo-indicador", "cc-resumo-ordem", "cc-resumo-consultor", "cc-resumo-escala"].forEach(id => $r(id)?.addEventListener("change", renderizar));
+    ["cc-resumo-indicador", "cc-resumo-ordem", "cc-resumo-consultor", "cc-resumo-escala", "cc-resumo-rotulos"].forEach(id => $r(id)?.addEventListener("change", renderizar));
     $r("cc-resumo-subsede")?.addEventListener("change", () => { preencherConsultores(); renderizar(); });
     $r("cc-resumo-exportar")?.addEventListener("click", exportar);
     const tentar = () => { if (location.hash === "#carteira-consultores-section" || !$r("carteira-consultores-section")?.hidden) carregar().catch(() => {}); };
@@ -11744,4 +11795,3 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   window.ccResumoRecarregar = () => { linhas = null; carregar().catch(() => {}); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
 })();
-
