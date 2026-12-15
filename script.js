@@ -10623,6 +10623,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const vals = alvo() ? valoresPreencher(alvo()) : null;
         const b = base(serie(alvo()));
         if (el("pj-flag")) el("pj-flag").textContent = `Definição ${nomeQuadrimestre(ciclo())}`;
+        if (el("pj-polos-flag")) el("pj-polos-flag").textContent = `Definição ${nomeQuadrimestre(ciclo())}`;
         if (!vals || !b) { el("pj-preencher-previa").innerHTML = "Sem resultado anterior para usar como base."; return; }
         const linha = `${rotuloMes(b.mes)}: ${fmt(b.valor)} → ` + mesesCiclo().map((m, i) => `${rotuloMes(m)} ${fmt(vals[i])}${mesesEscolhidos.principal[i] ? "" : " (mantém)"}`).join(" · ");
         // Conversão: % → quantos a mais; quantidade → quantos % a mais.
