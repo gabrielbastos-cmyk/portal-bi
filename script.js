@@ -1,4 +1,4 @@
-"use strict";
+    "use strict";
 
     let sb = window.sb; // Atualizado novamente nos carregamentos para evitar falha se Supabase iniciar depois do script.
     const $ = id => document.getElementById(id);
@@ -3053,24 +3053,29 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       // 4) Situação: rosca com o total no meio e o % em cada fatia.
       const valores = STATUS.map(st => rows.filter(st.key).length), total = valores.reduce((t, v) => t + v, 0);
       const fechadas = valores[0] + valores[1];
+      // Texto do meio proporcional ao tamanho do furo (não estoura quando o gráfico fica pequeno).
       const centro = { id: "centroRosca", afterDraw(chart) {
         const m = chart.getDatasetMeta(0).data[0]; if (!m) return;
-        const { ctx } = chart; ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillStyle = COR.navy; ctx.font = "800 26px Manrope, Arial, sans-serif"; ctx.fillText(num(total), m.x, m.y - 10);
-        ctx.fillStyle = "#6b7a8f"; ctx.font = "600 11.5px Manrope, Arial, sans-serif"; ctx.fillText("registros", m.x, m.y + 12);
-        ctx.fillStyle = COR.certa; ctx.font = "700 11px Manrope, Arial, sans-serif"; ctx.fillText(`${pct(fechadas, total)} fechadas`, m.x, m.y + 30);
+        const r = m.innerRadius || 50, { ctx } = chart;
+        ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillStyle = COR.navy; ctx.font = `800 ${Math.round(r * .36)}px Manrope, Arial, sans-serif`; ctx.fillText(num(total), m.x, m.y - r * .16);
+        ctx.fillStyle = "#6b7a8f"; ctx.font = `600 ${Math.max(10, Math.round(r * .15))}px Manrope, Arial, sans-serif`; ctx.fillText("registros", m.x, m.y + r * .14);
+        ctx.fillStyle = COR.certa; ctx.font = `800 ${Math.max(10, Math.round(r * .15))}px Manrope, Arial, sans-serif`; ctx.fillText(`${pct(fechadas, total)} fechadas`, m.x, m.y + r * .38);
         ctx.restore();
       } };
+      const largo = ($("sub-grafico-situacao")?.parentElement?.clientWidth || 600) >= 520;
       criarGraficoSubstituicoes("sub-grafico-situacao", {
         type: "doughnut", semRotulosPadrao: true, plugins: [centro],
-        data: { labels: STATUS.map(st => st.label), datasets: [{ data: valores, backgroundColor: STATUS.map(st => st.cor), borderColor: "#ffffff", borderWidth: 3, hoverOffset: 8,
-          datalabels: { display: ctx => total > 0 && ctx.dataset.data[ctx.dataIndex] / total >= .04, color: "#ffffff", font: { ...fonte, weight: "800", size: 11.5 }, textAlign: "center",
-            formatter: v => [num(v), pct(v, total)] } }] },
-        options: { responsive: true, maintainAspectRatio: false, cutout: "58%", animation: { duration: 300 }, layout: { padding: 8 },
+        data: { labels: STATUS.map(st => st.label), datasets: [{ data: valores, backgroundColor: STATUS.map(st => st.cor), borderColor: "#ffffff", borderWidth: 4, borderRadius: 6, spacing: 2, hoverOffset: 10,
+          // Na fatia só o %, e só se couber; o número fica na legenda ao lado.
+          datalabels: { display: ctx => total > 0 && ctx.dataset.data[ctx.dataIndex] / total >= .08, color: "#ffffff", font: { ...fonte, weight: "800", size: 12 },
+            formatter: v => pct(v, total) } }] },
+        options: { responsive: true, maintainAspectRatio: false, cutout: "64%", radius: "92%", animation: { duration: 300 }, layout: { padding: 6 },
           plugins: {
-            legend: { ...legenda, labels: { ...legenda.labels, pointStyle: "circle",
-              generateLabels: chart => chart.data.labels.map((l, k) => ({ text: `${l} — ${num(valores[k])} (${pct(valores[k], total)})`, fillStyle: STATUS[k].cor, strokeStyle: STATUS[k].cor,
-                pointStyle: "circle", hidden: !chart.getDataVisibility(k), index: k, fontColor: "#34445a" })) } },
+            legend: { position: largo ? "right" : "bottom", align: "center",
+              labels: { usePointStyle: true, pointStyle: "circle", boxWidth: 10, boxHeight: 10, padding: largo ? 18 : 12, color: "#34445a", font: { ...fonte, size: 13, weight: "700" },
+                generateLabels: chart => chart.data.labels.map((l, k) => ({ text: `${l}   ${num(valores[k])} · ${pct(valores[k], total)}`, fillStyle: STATUS[k].cor, strokeStyle: STATUS[k].cor,
+                  pointStyle: "circle", hidden: !chart.getDataVisibility(k), index: k, fontColor: chart.getDataVisibility(k) ? "#34445a" : "#a3afbd" })) } },
             tooltip: { ...dica, callbacks: { label: c => ` ${c.label}: ${num(c.raw)} (${pct(c.raw, total)})` } } } }
       });
     }
@@ -11795,3 +11800,4 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   window.ccResumoRecarregar = () => { linhas = null; carregar().catch(() => {}); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
 })();
+
