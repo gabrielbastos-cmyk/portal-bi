@@ -1,4 +1,4 @@
-    <!DOCTYPE html>
+<!DOCTYPE html>
     <html lang="pt-BR">
     <head>
       <meta charset="UTF-8">
@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261215-grafico4">
+      <link rel="stylesheet" href="./style.css?v=20261215-subst1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261215-grafico4" defer></script>
+      <script src="./script.js?v=20261215-subst1" defer></script>
 
       <style>
 
@@ -1310,6 +1310,7 @@
                   <label>Subsede<select id="cc-resumo-subsede"><option value="">Todas (global)</option></select></label>
                   <label>No gráfico<select id="cc-resumo-consultor"><option value="">Os 5 primeiros da lista</option></select></label>
                   <label>Ver o gráfico como<select id="cc-resumo-escala"><option value="cresc">Crescimento desde jan (%)</option><option value="part">% do total</option><option value="valor">Número</option></select></label>
+                  <label class="cc-resumo-check"><input type="checkbox" id="cc-resumo-rotulos" checked> Rótulos de dados</label>
                   <label>Ordenar por<select id="cc-resumo-ordem"><option value="ultimo">Resultado do último mês</option><option value="ano">Crescimento no ano</option><option value="mes">Crescimento no último mês</option></select></label>
                   <button type="button" class="cc-botao-excel" id="cc-resumo-exportar">⤓ Exportar Excel</button>
                 </div>
