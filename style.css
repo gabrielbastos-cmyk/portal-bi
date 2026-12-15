@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 
     :root {
       --navy: #17365d;
@@ -3682,3 +3682,4 @@ tr.ac-nunca td { color: #b42318; }
 .pj-bola.ok { background: #1f9d6b; } .pj-bola.quase { background: #e29a2d; } .pj-bola.abaixo { background: #d6574f; }
 td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .cc-resumo-check { display: flex !important; align-items: center; gap: 6px !important; padding-bottom: 12px; white-space: nowrap; font-weight: 700; } .cc-resumo-check input { width: auto; margin: 0; } .cc-resumo-controles [hidden] { display: none !important; }
+.sub-chart-container.sub-chart-doughnut { max-width: none; height: 300px; }
