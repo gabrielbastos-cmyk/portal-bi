@@ -11617,38 +11617,103 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         return g;
       };
       const etiqueta = (cor, fundo = "#ffffff") => ({ backgroundColor: fundo, borderColor: cor + "55", borderWidth: 1, borderRadius: 7, padding: { top: 3, bottom: 3, left: 6, right: 6 } });
-      const ds = top.map((x, n) => ({
-        label: x.nome, data: x.vals, borderColor: cores[n], borderWidth: comRotulo ? 3 : 2.2,
-        backgroundColor: comRotulo ? gradiente(cores[n]) : cores[n], fill: comRotulo ? "start" : false,
-        tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, yAxisID: "y",
-        pointRadius: comRotulo ? 4.5 : 2.5, pointHoverRadius: 7, pointBackgroundColor: "#fff", pointBorderColor: cores[n], pointBorderWidth: 2.5,
-        datalabels: comRotulo
-          ? { display: ctx => ctx.dataset.data[ctx.dataIndex] != null, align: "top", anchor: "end", offset: 6, color: cores[n], textAlign: "center",
-              font: ctx => ({ weight: "700", size: 11 }), ...etiqueta(cores[n]),
-              formatter: (v, ctx) => i === "tkm" || x.parts[ctx.dataIndex] == null ? fmt(v) : [fmt(v), pctTxt(x.parts[ctx.dataIndex])] }
-          : { display: ctx => ctx.dataIndex === ultimoIdx(ctx.dataset.data), align: "right", anchor: "center", offset: 6, color: cores[n], font: { weight: "700", size: 10.5 }, ...etiqueta(cores[n]), formatter: v => fmt(v) }
-      }));
-      if (i !== "tkm") ds.unshift({
-        label: totalLinha.nome, data: totalLinha.vals, borderColor: "#a3b1c2", borderWidth: 2, borderDash: [6, 5], backgroundColor: "#a3b1c2",
-        pointRadius: comRotulo ? 2.5 : 0, pointBackgroundColor: "#a3b1c2", tension: .35, cubicInterpolationMode: "monotone", yAxisID: "y2",
-        datalabels: comRotulo ? { display: true, align: "bottom", offset: 5, color: "#7b8797", font: { size: 9.5, weight: "600" }, formatter: v => fmt(v) } : { display: false }
-      });
-      const yC = i === "tkm" || !comRotulo ? {} : faixa(top[0]?.vals || [], true), yT = faixa(totalLinha.vals, false);
       const semEixo = { display: false, grid: { display: false } };
-      const cfg = { type: "line", data: { labels: meses.map(mesTxt), datasets: ds },
-        options: { responsive: true, maintainAspectRatio: false, animation: false,
-          interaction: { mode: "index", intersect: false },
-          plugins: {
-            legend: { position: "bottom", labels: { usePointStyle: true, pointStyle: "circle", boxWidth: 8, boxHeight: 8, padding: 18, color: "#4a5b70", font: { size: 12, weight: "600" } } },
-            tooltip: { backgroundColor: "#17365d", padding: 10, cornerRadius: 8, titleFont: { weight: "700" },
-              callbacks: { label: ctx => { const x = top.find(t => t.nome === ctx.dataset.label); const p = x?.parts?.[ctx.dataIndex]; return ` ${ctx.dataset.label}: ${fmt(ctx.raw)}${p != null && i !== "tkm" ? ` (${pctTxt(p)})` : ""}`; } } }
-          },
-          layout: { padding: { top: comRotulo ? 34 : 10, right: comRotulo ? 18 : 70, left: 18, bottom: 0 } },
-          scales: {
-            x: { grid: { display: false }, border: { display: false }, ticks: { color: "#6b7a8f", font: { size: 11.5, weight: "600" } } },
-            y: { ...semEixo, ...(comRotulo ? yC : { grace: "10%" }) },
-            ...(i !== "tkm" ? { y2: { ...semEixo, position: "right", ...(comRotulo ? yT : { grace: "10%" }) } } : {})
-          } } };
+      const eixoX = { grid: { display: false }, border: { display: false }, ticks: { color: "#6b7a8f", font: { size: 11.5, weight: "600" } } };
+      const escSel = $r("cc-resumo-escala");
+      if (escSel) {
+        escSel.closest("label").hidden = comRotulo;
+        const opPart = escSel.querySelector('option[value="part"]'); if (opPart) opPart.hidden = i === "tkm";
+        if (i === "tkm" && escSel.value === "part") escSel.value = "cresc";
+      }
+      let cfg;
+      if (comRotulo) {
+        const ds = top.map((x, n) => ({
+          label: x.nome, data: x.vals, borderColor: cores[n], borderWidth: 3,
+          backgroundColor: gradiente(cores[n]), fill: "start",
+          tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, yAxisID: "y",
+          pointRadius: 4.5, pointHoverRadius: 7, pointBackgroundColor: "#fff", pointBorderColor: cores[n], pointBorderWidth: 2.5,
+          datalabels: { display: ctx => ctx.dataset.data[ctx.dataIndex] != null, align: "top", anchor: "end", offset: 6, color: cores[n], textAlign: "center",
+            font: { weight: "700", size: 11 }, ...etiqueta(cores[n]),
+            formatter: (v, ctx) => i === "tkm" || x.parts[ctx.dataIndex] == null ? fmt(v) : [fmt(v), pctTxt(x.parts[ctx.dataIndex])] }
+        }));
+        if (i !== "tkm") ds.unshift({
+          label: totalLinha.nome, data: totalLinha.vals, borderColor: "#a3b1c2", borderWidth: 2, borderDash: [6, 5], backgroundColor: "#a3b1c2",
+          pointRadius: 2.5, pointBackgroundColor: "#a3b1c2", tension: .35, cubicInterpolationMode: "monotone", yAxisID: "y2",
+          datalabels: { display: true, align: "bottom", offset: 5, color: "#7b8797", font: { size: 9.5, weight: "600" }, formatter: v => fmt(v) }
+        });
+        cfg = { type: "line", data: { labels: meses.map(mesTxt), datasets: ds },
+          options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
+            plugins: {
+              legend: { position: "bottom", labels: { usePointStyle: true, pointStyle: "circle", boxWidth: 8, boxHeight: 8, padding: 18, color: "#4a5b70", font: { size: 12, weight: "600" } } },
+              tooltip: { backgroundColor: "#17365d", padding: 10, cornerRadius: 8, titleFont: { weight: "700" },
+                callbacks: { label: ctx => { const x = top.find(t => t.nome === ctx.dataset.label); const p = x?.parts?.[ctx.dataIndex]; return ` ${ctx.dataset.label}: ${fmt(ctx.raw)}${p != null && i !== "tkm" ? ` (${pctTxt(p)})` : ""}`; } } }
+            },
+            layout: { padding: { top: 34, right: 18, left: 18, bottom: 0 } },
+            scales: { x: eixoX, y: { ...semEixo, ...(i === "tkm" ? { grace: "15%" } : faixa(top[0]?.vals || [], true)) },
+              ...(i !== "tkm" ? { y2: { ...semEixo, position: "right", ...faixa(totalLinha.vals, false) } } : {}) } } };
+      } else {
+        // Vários consultores: todos na MESMA escala, para comparar de verdade.
+        //  cresc = quanto cada um cresceu desde o 1º mês (todos partem do 0%); part = % do total; valor = número.
+        const esc = escSel?.value || "cresc";
+        const transf = vals => {
+          if (esc === "valor") return vals.slice();
+          if (esc === "part") return null;
+          const v0 = vals.find(v => v > 0);
+          return vals.map(v => v == null || !(v0 > 0) ? null : (v / v0 - 1) * 100);
+        };
+        const fmtEsc = v => v == null ? "" : esc === "valor" ? fmt(v) : `${esc === "cresc" && v > 0 ? "+" : ""}${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+        const serieDe = x => esc === "part" ? x.parts.map(p => p == null ? null : p * 100) : transf(x.vals);
+        const ds = top.map((x, n) => ({
+          label: x.nome, data: serieDe(x), borderColor: cores[n], backgroundColor: cores[n], borderWidth: 2.6,
+          tension: .35, cubicInterpolationMode: "monotone", spanGaps: true,
+          pointRadius: ctx => ctx.dataIndex === ultimoIdx(ctx.dataset.data) ? 5 : 0, pointHoverRadius: 6,
+          pointBackgroundColor: "#fff", pointBorderColor: cores[n], pointBorderWidth: 2.5, datalabels: { display: false }
+        }));
+        if (esc === "cresc" && i !== "tkm") ds.push({
+          label: sub ? `Total ${sub}` : "Total GERAR", data: transf(totalLinha.vals), borderColor: "#9aa7b8", backgroundColor: "#9aa7b8",
+          borderWidth: 2, borderDash: [6, 5], tension: .35, cubicInterpolationMode: "monotone", spanGaps: true,
+          pointRadius: ctx => ctx.dataIndex === ultimoIdx(ctx.dataset.data) ? 4 : 0, pointBackgroundColor: "#9aa7b8", datalabels: { display: false }
+        });
+        // Nome + valor no fim de cada linha, afastando um do outro para não encavalar.
+        const nomesFim = { id: "nomesFim", afterDatasetsDraw(chart) {
+          const { ctx, chartArea: a } = chart;
+          const itensFim = chart.data.datasets.map((d, k) => {
+            const j = ultimoIdx(d.data), pt = chart.getDatasetMeta(k).data[j];
+            return j < 0 || !pt || chart.getDatasetMeta(k).hidden ? null : { y: pt.y, x: pt.x, cor: d.borderColor, txt: `${d.label.split(" ")[0]} ${fmtEsc(d.data[j])}`, total: !!d.borderDash };
+          }).filter(Boolean).sort((p, q) => p.y - q.y);
+          for (let k = 1; k < itensFim.length; k++) if (itensFim[k].y - itensFim[k - 1].y < 19) itensFim[k].y = itensFim[k - 1].y + 19;
+          const excesso = itensFim.length ? itensFim.at(-1).y - (a.bottom - 6) : 0;
+          if (excesso > 0) itensFim.forEach(t => { t.y -= excesso; });
+          ctx.save(); ctx.textBaseline = "middle";
+          itensFim.forEach(t => {
+            ctx.font = `${t.total ? "600" : "800"} 11px Manrope, Arial, sans-serif`;
+            const w = ctx.measureText(t.txt).width + 12, x0 = t.x + 10;
+            ctx.fillStyle = "#ffffff"; ctx.strokeStyle = t.cor + "77"; ctx.lineWidth = 1;
+            ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, t.y - 10, w, 20, 7); else ctx.rect(x0, t.y - 10, w, 20); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = t.total ? "#6b7a8f" : t.cor; ctx.fillText(t.txt, x0 + 6, t.y + .5);
+          });
+          ctx.restore();
+        } };
+        // Linha do 0% (ponto de partida) no modo crescimento.
+        const linhaZero = { id: "linhaZero", beforeDatasetsDraw(chart) {
+          if (esc !== "cresc") return;
+          const { ctx, chartArea: a, scales: { y } } = chart, y0 = y.getPixelForValue(0);
+          if (y0 < a.top || y0 > a.bottom) return;
+          ctx.save(); ctx.strokeStyle = "#cfd8e3"; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(a.left, y0); ctx.lineTo(a.right, y0); ctx.stroke();
+          ctx.setLineDash([]); ctx.fillStyle = "#8a97a8"; ctx.font = "600 10px Manrope, Arial, sans-serif"; ctx.fillText(`${mesTxt(meses[0])} = 0%`, a.left + 4, y0 + 13); ctx.restore();
+        } };
+        cfg = { type: "line", data: { labels: meses.map(mesTxt), datasets: ds }, plugins: [nomesFim, linhaZero],
+          options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
+            plugins: {
+              legend: { display: false },
+              tooltip: { backgroundColor: "#17365d", padding: 10, cornerRadius: 8, titleFont: { weight: "700" }, itemSort: (p, q) => q.raw - p.raw,
+                callbacks: { label: ctx => {
+                  const x = top.find(t => t.nome === ctx.dataset.label), real = x ? x.vals[ctx.dataIndex] : totalLinha.vals[ctx.dataIndex];
+                  return ` ${ctx.dataset.label}: ${fmtEsc(ctx.raw)}${esc !== "valor" && real != null ? ` (${fmt(real)})` : ""}`; } } }
+            },
+            layout: { padding: { top: 16, right: 150, left: 12, bottom: 0 } },
+            scales: { x: eixoX, y: { ...semEixo, grace: "12%" } } } };
+      }
       window.__ccResumoGrafico?.destroy?.();
       window.__ccResumoGrafico = new Chart($r("cc-resumo-canvas"), cfg);
     }
@@ -11668,7 +11733,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   function ligar() {
     if (window.__ccResumoLigado || !$r("cc-resumo")) return;
     window.__ccResumoLigado = true;
-    ["cc-resumo-indicador", "cc-resumo-ordem", "cc-resumo-consultor"].forEach(id => $r(id)?.addEventListener("change", renderizar));
+    ["cc-resumo-indicador", "cc-resumo-ordem", "cc-resumo-consultor", "cc-resumo-escala"].forEach(id => $r(id)?.addEventListener("change", renderizar));
     $r("cc-resumo-subsede")?.addEventListener("change", () => { preencherConsultores(); renderizar(); });
     $r("cc-resumo-exportar")?.addEventListener("click", exportar);
     const tentar = () => { if (location.hash === "#carteira-consultores-section" || !$r("carteira-consultores-section")?.hidden) carregar().catch(() => {}); };
