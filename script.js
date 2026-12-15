@@ -10498,21 +10498,38 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       }
 
       // ---------- dados
+      // Soma de uma subsede inteira (matriz + polos). Nos meses em que os polos ainda não existiam na base
+      // (ex.: jan a abr/26), a linha da matriz já era a subsede completa: usa ela.
+      function somaSubsede(sub, ind, col) {
+        const fonte = info(ind).fonte, ks = locaisDe(sub, ind), mapa = new Map(), matriz = new Map();
+        historico.forEach(r => {
+          if (r.fonte !== fonte) return;
+          if (ks.includes(r.unidade)) mapa.set(r.mes, (mapa.get(r.mes) || 0) + (Number(r[col]) || 0));
+          else if (r.unidade === sub) matriz.set(r.mes, (matriz.get(r.mes) || 0) + (Number(r[col]) || 0));
+        });
+        matriz.forEach((v, m) => { if (!mapa.has(m)) mapa.set(m, v); });
+        return mapa;
+      }
+      function somaChave(un, ind, col) {
+        if (ehTotal(un)) return somaSubsede(subsedeDe(un), ind, col);
+        if (ehGrupo(un)) {
+          const mapa = new Map();
+          unidadesDoGrupo(un.slice(GRUPO.length), ind).forEach(u => somaSubsede(u, ind, col).forEach((v, m) => mapa.set(m, (mapa.get(m) || 0) + v)));
+          return mapa;
+        }
+        const fonte = info(ind).fonte, mapa = new Map();
+        historico.filter(r => r.fonte === fonte && r.unidade === un).forEach(r => mapa.set(r.mes, (mapa.get(r.mes) || 0) + (Number(r[col]) || 0)));
+        return mapa;
+      }
       function serie(un, ind = indicador) {
         if (info(ind).ticket) { const m = mapaRazao(serie(un, info(ind).fat), serie(un, info(ind).jov)); m.ticket = { un, ind }; return m; }
-        const { fonte, campo } = info(ind);
-        const mapa = new Map();
-        const ks = chavesDe(un, ind);
-        historico.filter(r => r.fonte === fonte && ks.includes(r.unidade)).forEach(r => mapa.set(r.mes, (mapa.get(r.mes) || 0) + (Number(r[campo]) || 0)));
-        return mapa;
+        return somaChave(un, ind, info(ind).campo);
       }
       function metaOficial(un, ind = indicador) {
         if (info(ind).ticket) return mapaRazao(metaOficial(un, info(ind).fat), metaOficial(un, info(ind).jov));
-        const { fonte, campo } = info(ind);
-        const c = campo === "jovens" ? "meta_jovens" : "meta_faturamento";
-        const mapa = new Map();
-        const ks = chavesDe(un, ind);
-        historico.filter(r => r.fonte === fonte && ks.includes(r.unidade)).forEach(r => mapa.set(r.mes, (mapa.get(r.mes) || 0) + (Number(r[c]) || 0)));
+        const c = info(ind).campo === "jovens" ? "meta_jovens" : "meta_faturamento";
+        const mapa = somaChave(un, ind, c);
+        mapa.forEach((v, m) => { if (!(v > 0)) mapa.delete(m); });
         return mapa;
       }
       function valorMeta(mes, un, ind, origem) {
@@ -10887,22 +10904,47 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           color: cor, font: { weight: "700", size: 10 }, formatter: v => curto(v),
           backgroundColor: "rgba(255,255,255,.85)", borderRadius: 4, padding: { top: 1, bottom: 1, left: 3, right: 3 }
         });
+        // Realizado: ponto verde quando bateu a meta oficial do mês, vermelho quando ficou abaixo.
+        const real = hist.map(m => mapa.get(m) ?? null).concat(meses.map(() => null));
+        const metaH = hist.map(m => oficial.get(m) || null).concat(meses.map(() => null));
+        const corPonto = real.map((v, i) => v == null || metaH[i] == null ? "#14304f" : v >= metaH[i] ? "#1f9d6b" : v >= metaH[i] * .95 ? "#e29a2d" : "#d6574f");
+        const gradiente = ctx => { const a = ctx.chart.chartArea; if (!a) return "#14304f14"; const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom); g.addColorStop(0, "#14304f2e"); g.addColorStop(1, "#14304f00"); return g; };
+        // Faixa clarinha nos meses planejados + linha "hoje".
+        const faixaFutura = { id: "faixaFutura", beforeDatasetsDraw(chart) {
+          const { ctx, chartArea: a, scales: { x } } = chart; if (!a || !x) return;
+          const x0 = (x.getPixelForValue(nHist - 1) + x.getPixelForValue(nHist)) / 2;
+          ctx.save(); ctx.fillStyle = "#f3f7fc"; ctx.fillRect(x0, a.top, a.right - x0, a.bottom - a.top);
+          ctx.strokeStyle = "#c5d3e4"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(x0, a.top); ctx.lineTo(x0, a.bottom); ctx.stroke();
+          ctx.setLineDash([]); ctx.fillStyle = "#6b7a8f"; ctx.font = "700 10.5px Manrope, Arial, sans-serif"; ctx.textAlign = "left";
+          ctx.fillText("META DO QUADRIMESTRE", x0 + 8, a.top + 12); ctx.textAlign = "right"; ctx.fillText("REALIZADO × META OFICIAL", x0 - 8, a.top + 12);
+          ctx.restore();
+        } };
+        const pill = cor => ({ backgroundColor: "#ffffff", borderColor: cor + "66", borderWidth: 1, borderRadius: 6, padding: { top: 2, bottom: 2, left: 5, right: 5 } });
         grafico?.destroy?.();
         grafico = new Chart(el("pj-grafico"), {
           type: "line",
+          plugins: [faixaFutura],
           data: { labels, datasets: [
-            { label: "Realizado", data: hist.map(m => mapa.get(m) ?? null).concat(meses.map(() => null)), borderColor: "#14304f", backgroundColor: "#14304f18", fill: true, tension: .25, pointRadius: 3, spanGaps: true, datalabels: rotulo("#14304f", "top", false) },
-            { label: "Meta oficial", data: hist.map(m => oficial.get(m) || null).concat(meses.map(() => null)), borderColor: "#9aa6b6", borderDash: [4, 4], pointRadius: 0, tension: .25, spanGaps: true, datalabels: { display: false } },
-            { label: "Projeção do portal", data: ponte(proj), borderColor: "#7b899c", borderDash: [2, 4], pointRadius: 3, tension: .25, spanGaps: true, datalabels: rotulo("#5b6b80", "bottom", true) },
-            { label: "Coordenador", data: futuro("coordenador"), borderColor: "#245b91", pointRadius: 4, tension: .25, spanGaps: true, datalabels: rotulo("#245b91", "top", true), origem: "coordenador" },
-            { label: "Superintendência", data: futuro("superintendencia"), borderColor: "#d97706", pointRadius: 4, tension: .25, spanGaps: true, datalabels: rotulo("#b45309", "top", true), origem: "superintendencia" },
-            { label: "Presidência (final)", data: futuro("final"), borderColor: "#16835b", borderWidth: 3, pointRadius: 5, tension: .25, spanGaps: true, datalabels: rotulo("#16835b", "top", true), origem: "final" }
+            { label: "Realizado", data: real, borderColor: "#14304f", borderWidth: 3, backgroundColor: gradiente, fill: "start", tension: .35, cubicInterpolationMode: "monotone",
+              pointRadius: 4.5, pointHoverRadius: 7, pointBackgroundColor: corPonto, pointBorderColor: "#fff", pointBorderWidth: 2, spanGaps: true,
+              datalabels: { ...rotulo("#14304f", "top", false), ...pill("#14304f"), font: { weight: "800", size: 10.5 } } },
+            { label: "Meta oficial", data: metaH, borderColor: "#c2413b", borderWidth: 2, borderDash: [6, 4], pointRadius: 3, pointStyle: "rectRot", pointBackgroundColor: "#c2413b",
+              tension: .35, cubicInterpolationMode: "monotone", spanGaps: true,
+              datalabels: { display: ctx => ctx.dataset.data[ctx.dataIndex] != null ? "auto" : false, align: "bottom", anchor: "start", offset: 6, clamp: true, color: "#c2413b", font: { weight: "700", size: 9.5 }, formatter: v => curto(v) } },
+            { label: "Projeção do portal", data: ponte(proj), borderColor: "#8a97a8", borderWidth: 2, borderDash: [2, 4], pointRadius: 3, pointBackgroundColor: "#8a97a8", tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, datalabels: rotulo("#5b6b80", "bottom", true) },
+            { label: "Coordenador", data: futuro("coordenador"), borderColor: "#245b91", borderWidth: 2.5, pointRadius: 4, pointBackgroundColor: "#fff", pointBorderWidth: 2, tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, datalabels: { ...rotulo("#245b91", "top", true), ...pill("#245b91") }, origem: "coordenador" },
+            { label: "Superintendência", data: futuro("superintendencia"), borderColor: "#d97706", borderWidth: 2.5, pointRadius: 4, pointBackgroundColor: "#fff", pointBorderWidth: 2, tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, datalabels: { ...rotulo("#b45309", "top", true), ...pill("#d97706") }, origem: "superintendencia" },
+            { label: "Presidência (final)", data: futuro("final"), borderColor: "#16835b", borderWidth: 3.5, pointRadius: 5, pointBackgroundColor: "#fff", pointBorderWidth: 2.5, tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, datalabels: { ...rotulo("#16835b", "top", true), ...pill("#16835b") }, origem: "final" }
           ].filter(x => !x.origem || visiveis().includes(x.origem)) },
           options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
-            layout: { padding: { top: 22, right: 18 } },
-            plugins: { legend: { position: "bottom" },
-              tooltip: { callbacks: { label: ctx => ctx.raw == null ? null : `${ctx.dataset.label}: ${fmt(ctx.raw)}` } } },
-            scales: { y: { beginAtZero: false, grace: "12%", ticks: { callback: v => fmt(v) } }, x: { ticks: { maxRotation: 0, autoSkip: false } } } }
+            layout: { padding: { top: 30, right: 22, left: 10 } },
+            plugins: {
+              legend: { position: "bottom", labels: { usePointStyle: true, pointStyle: "circle", boxWidth: 8, boxHeight: 8, padding: 16, color: "#34445a", font: { size: 12, weight: "600" } } },
+              tooltip: { backgroundColor: "#102744", padding: 12, cornerRadius: 8,
+                callbacks: { label: ctx => ctx.raw == null ? null : ` ${ctx.dataset.label}: ${fmt(ctx.raw)}`,
+                  afterBody: items => { const i = items[0]?.dataIndex; const r = real[i], mt = metaH[i]; return r != null && mt ? `${r >= mt ? "✓ Bateu" : "✗ Abaixo da"} meta: ${Math.round(r / mt * 1000) / 10}%` : ""; } } } },
+            scales: { y: { display: false, beginAtZero: false, grace: "16%" },
+              x: { grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkip: false, color: "#5b6b80", font: { weight: "700", size: 11 } } } } }
         });
       }
 
