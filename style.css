@@ -3895,3 +3895,8 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .rc-barra.ferias { background: linear-gradient(90deg, #f0b860, #e29a2d); }
 .rc-barra.voltou { background: #b9c4d2; }
 .rc-banco { position: absolute; top: 4px; height: 22px; border-radius: 6px 0 0 6px; background: repeating-linear-gradient(45deg, #9b6bd6 0 4px, #c9b2ec 4px 8px); z-index: 2; text-decoration: none; }
+
+.tp-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.tp-link.cf { background: #fff1dc; color: #a8620a; }
+.tp-link.cf:hover { background: #e29a2d; color: #fff; }
+@media (min-width: 1400px) { .tp > .tp-filtros:not(.rc-filtros) { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
