@@ -1456,11 +1456,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         kpi("Empresas com jovens", empresasAtivas.toLocaleString("pt-BR"), "com jovem ativo no mês");
       // gráficos
       const ult = c.meses.slice(-12);
-      pcGrafico("pc-grafico-ativos", { type: "line", data: { labels: ult.map(pcRotuloMes), datasets: [{ label: "Jovens ativos", data: ult.map(m => c.ativosPorMes.get(m)?.size || 0), borderColor: "#17365d", backgroundColor: "rgba(23,54,93,.12)", fill: true, tension: .3, pointRadius: 3 }] } });
-      pcGrafico("pc-grafico-mov", { type: "bar", data: { labels: ult.map(pcRotuloMes), datasets: [
-        { label: "Contratações", data: ult.map(m => c.entradas.get(m) || 0), backgroundColor: "#1fa855" },
-        { label: "Encerramentos", data: ult.map(m => c.saidas.get(m) || 0), backgroundColor: "#e08a1e" }] } });
-      pcGrafico("pc-grafico-fat", { type: "bar", dinheiro: true, data: { labels: ult.map(pcRotuloMes), datasets: [{ label: "Faturamento", data: ult.map(m => Math.round(c.fatPorMes.get(m) || 0)), backgroundColor: "#2f80c8" }] } });
+      const corGrupo = (currentProfile?.role === "admin" ? pcListaParceiros[Number($("pc-parceiro")?.value)]?.cor_primaria : parceiroAtual?.cor_primaria) || "#17365d";
+      pcDesenharGraficos(ult, c, corGrupo, mes);
       // por empresa
       const porEmp = new Map();
       linhas.forEach(r => { const k = String(r.cnpj || "").replace(/\D/g, ""); if (!porEmp.has(k)) porEmp.set(k, { nome: r.empresa, cnpj: k, id: r.identificador, linhas: [] }); porEmp.get(k).linhas.push(r); });
@@ -1509,17 +1506,82 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         || '<tr><td colspan="7">Nenhum jovem em contrato neste mês.</td></tr>';
       return atuais;
     }
+    // Gráficos de "Meus jovens" no visual novo: sem números na lateral, valores em cada ponto/barra,
+    // cor principal = cor do parceiro, mês escolhido em destaque e o saldo (entradas − saídas) de cada mês.
+    function pcDesenharGraficos(meses, c, cor, mesSel) {
+      if (typeof Chart === "undefined") return;
+      const fonte = "Manrope, 'Segoe UI', Arial, sans-serif", TINTA = "#17365d", VERDE = "#1f9d6b", LARANJA = "#e29a2d";
+      const hex = (h, a) => { const m = String(h).replace("#", ""); const v = m.length === 3 ? m.split("").map(x => x + x).join("") : m; const n = parseInt(v, 16); return Number.isFinite(n) ? `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})` : `rgba(23,54,93,${a})`; };
+      const rot = meses.map(pcRotuloMes), iSel = Math.max(0, meses.indexOf(mesSel));
+      const dica = { backgroundColor: "#102744", padding: 10, cornerRadius: 8, titleFont: { family: fonte, weight: "800" }, bodyFont: { family: fonte } };
+      const eixoX = { grid: { display: false }, border: { display: false }, ticks: { color: "#5b6b80", font: ctx => ({ family: fonte, size: 11.5, weight: ctx.index === iSel ? "900" : "700" }) } };
+      const novo = (id, cfg) => { const cv = $(id); if (!cv) return; pcGraficos[id]?.destroy?.(); pcGraficos[id] = new Chart(cv, cfg); };
+      const curto = v => v >= 1e6 ? `R$ ${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : v >= 1000 ? `R$ ${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : pcMoeda(v);
+      const varPct = (a, b) => b > 0 ? (a / b - 1) * 100 : null;
+      const gradV = (ctx, c1, c2) => { const a = ctx.chart.chartArea; if (!a) return c2; const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom); g.addColorStop(0, c1); g.addColorStop(1, c2); return g; };
+
+      // 1) Jovens ativos: área com a cor do parceiro, valores em cada mês, mês escolhido maior
+      const ativos = meses.map(m => c.ativosPorMes.get(m)?.size || 0);
+      const minA = Math.min(...ativos), maxA = Math.max(...ativos);
+      novo("pc-grafico-ativos", { type: "line",
+        data: { labels: rot, datasets: [{ label: "Jovens ativos", data: ativos, borderColor: cor, borderWidth: 3, tension: .38, fill: true,
+          backgroundColor: ctx => gradV(ctx, hex(cor, .30), hex(cor, .02)),
+          pointRadius: ativos.map((_, i) => i === iSel ? 7 : 4), pointHoverRadius: 8, pointBackgroundColor: ativos.map((_, i) => i === iSel ? cor : "#fff"), pointBorderColor: cor, pointBorderWidth: 2.5 }] },
+        options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 28, left: 14, right: 18 } },
+          plugins: { legend: { display: false },
+            datalabels: { display: true, align: "top", anchor: "end", offset: 6, clamp: true, color: TINTA,
+              font: ctx => ({ family: fonte, weight: "800", size: ctx.dataIndex === iSel ? 13.5 : 11.5 }),
+              formatter: (v, ctx) => { const ant = ativos[ctx.dataIndex - 1]; return ctx.dataIndex === iSel && ant != null ? [v.toLocaleString("pt-BR"), `${v - ant >= 0 ? "+" : ""}${v - ant}`] : v.toLocaleString("pt-BR"); } },
+            tooltip: { ...dica, callbacks: { label: x => ` ${x.raw.toLocaleString("pt-BR")} jovens ativos`, afterLabel: x => { const ant = ativos[x.dataIndex - 1]; return ant != null ? ` ${x.raw - ant >= 0 ? "+" : ""}${x.raw - ant} vs. mês anterior` : ""; } } } },
+          scales: { y: { display: false, suggestedMin: Math.max(0, minA - (maxA - minA || maxA * .2) * 1.2), suggestedMax: maxA + (maxA - minA || maxA * .1) * .5 }, x: eixoX } } });
+
+      // 2) Contratações × encerramentos + saldo do mês em cima
+      const ent = meses.map(m => c.entradas.get(m) || 0), sai = meses.map(m => c.saidas.get(m) || 0);
+      const saldo = {
+        id: "pcSaldo",
+        afterDatasetsDraw(chart) {
+          const { ctx } = chart, m0 = chart.getDatasetMeta(0), m1 = chart.getDatasetMeta(1), a = chart.chartArea;
+          ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `800 11px ${fonte}`;
+          meses.forEach((_, i) => {
+            const b0 = m0.data[i], b1 = m1.data[i]; if (!b0 || !b1) return;
+            const d = ent[i] - sai[i], x = (b0.x + b1.x) / 2, y = a.top - 14, txt = `saldo ${d > 0 ? "+" : ""}${d}`;
+            const w = ctx.measureText(txt).width + 14;
+            ctx.fillStyle = d > 0 ? "#e3f5ec" : d < 0 ? "#fbe7e5" : "#eef2f8";
+            ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 10, w, 20, 10); else ctx.rect(x - w / 2, y - 10, w, 20); ctx.fill();
+            ctx.fillStyle = d > 0 ? "#16835b" : d < 0 ? "#b42318" : "#6b7a8f"; ctx.fillText(txt, x, y + .5);
+          });
+          ctx.restore();
+        }
+      };
+      novo("pc-grafico-mov", { type: "bar",
+        data: { labels: rot, datasets: [
+          { label: "Contratações", data: ent, backgroundColor: ctx => gradV(ctx, "#38c08a", VERDE), borderRadius: 8, borderSkipped: false, maxBarThickness: 46, categoryPercentage: .7, barPercentage: .9 },
+          { label: "Encerramentos", data: sai, backgroundColor: ctx => gradV(ctx, "#f0b860", LARANJA), borderRadius: 8, borderSkipped: false, maxBarThickness: 46, categoryPercentage: .7, barPercentage: .9 }] },
+        plugins: [saldo],
+        options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 34 } },
+          plugins: { legend: { position: "bottom", labels: { usePointStyle: true, pointStyle: "rectRounded", boxWidth: 12, padding: 16, color: TINTA, font: { family: fonte, weight: "700", size: 12 } } },
+            datalabels: { display: ctx => ctx.dataset.data[ctx.dataIndex] > 0, anchor: "end", align: "end", offset: 2, color: ctx => ctx.datasetIndex ? "#b86e0b" : "#16835b", font: { family: fonte, weight: "800", size: 12 } },
+            tooltip: { ...dica, callbacks: { afterBody: it => { const i = it[0].dataIndex, d = ent[i] - sai[i]; return `Saldo do mês: ${d > 0 ? "+" : ""}${d}`; } } } },
+          scales: { y: { display: false, beginAtZero: true, grace: "14%" }, x: eixoX } } });
+
+      // 3) Faturamento: barras na cor do parceiro, mês escolhido mais forte, valor + variação
+      const fat = meses.map(m => Math.round(c.fatPorMes.get(m) || 0));
+      novo("pc-grafico-fat", { type: "bar",
+        data: { labels: rot, datasets: [{ label: "Faturamento", data: fat, borderRadius: 10, borderSkipped: false, maxBarThickness: 110,
+          backgroundColor: ctx => ctx.dataIndex === iSel ? gradV(ctx, hex(cor, .95), hex(cor, .75)) : gradV(ctx, hex(cor, .45), hex(cor, .18)) }] },
+        options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 40 } },
+          plugins: { legend: { display: false },
+            datalabels: { display: true, anchor: "end", align: "end", offset: 4, textAlign: "center",
+              color: ctx => ctx.dataIndex === iSel ? TINTA : "#3d4b5e",
+              font: ctx => ({ family: fonte, weight: "800", size: ctx.dataIndex === iSel ? 13.5 : 12 }),
+              formatter: (v, ctx) => { const p = varPct(v, fat[ctx.dataIndex - 1]); return p == null ? curto(v) : [curto(v), `${p >= 0 ? "▲" : "▼"} ${Math.abs(p).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`]; } },
+            tooltip: { ...dica, callbacks: { label: x => ` ${pcMoeda(x.raw)}`, afterLabel: x => { const p = varPct(x.raw, fat[x.dataIndex - 1]); return p == null ? "" : ` ${p >= 0 ? "+" : ""}${p.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% vs. mês anterior`; } } } },
+          scales: { y: { display: false, beginAtZero: true, grace: "18%" }, x: eixoX } } });
+    }
     function pcGrafico(id, cfg) {
       const canvas = $(id);
       if (!canvas || typeof Chart === "undefined") return;
       pcGraficos[id]?.destroy?.();
-      const dinheiro = cfg.dinheiro; delete cfg.dinheiro;
-      const curto = v => v >= 1000 ? `R$ ${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : pcMoeda(v);
-      cfg.options = { responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { display: cfg.type === "bar" && cfg.data.datasets.length > 1, position: "bottom" },
-          tooltip: dinheiro ? { callbacks: { label: ctx => pcMoeda(ctx.parsed.y) } } : {},
-          datalabels: { display: true, anchor: "end", align: "top", color: "#3d4b5e", font: { size: 10, weight: "bold" }, formatter: v => (v ? (dinheiro ? curto(v) : v) : "") } },
-        scales: { y: { beginAtZero: true, ticks: dinheiro ? { callback: v => curto(v) } : { precision: 0 } } } };
       pcGraficos[id] = new Chart(canvas, cfg);
     }
     function pcExportar() {
