@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-termos2">
+      <link rel="stylesheet" href="./style.css?v=20261216-termos3">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-termos2" defer></script>
+      <script src="./script.js?v=20261216-termos3" defer></script>
 
       <style>
 
@@ -1874,11 +1874,13 @@
               <label>Administrativa<select id="tp-adm"></select></label>
               <label>Projeto<select id="tp-projeto"><option value="">AG + GE</option><option value="AG">AG · Aprendiz</option><option value="GE">GE · Estágio</option></select></label>
               <label>Origem<select id="tp-origem"><option value="">Todas</option><option>Prospecção</option><option>Receptivo</option><option>Aditivo</option><option>Outros</option><option>Não informado</option></select></label>
+              <label>Nova ou expansão<select id="tp-parceria"><option value="">Todas</option><option>Nova parceria</option><option>Expansão</option><option>Não informado</option></select></label>
+              <label>Separar os gráficos por<select id="tp-separar"><option value="origem">Prospecção × receptivo</option><option value="parceria">Nova parceria × expansão</option></select></label>
             </div>
             <div class="tp-kpis" id="tp-kpis"></div>
             <div class="tp-grid">
-              <article class="tp-painel tp-largo"><h3>Termos por mês e origem</h3><p class="tp-nota">Mês do envio do termo · em cima de cada barra, o total e quantos foram assinados.</p><div class="tp-graf"><canvas id="tp-g-mes"></canvas></div></article>
-              <article class="tp-painel"><h3>Termos por angariador</h3><p class="tp-nota">Prospecção × receptivo de cada consultor · ao lado, o total e o % de prospecção.</p><div class="tp-graf" id="tp-g-ang-caixa"><canvas id="tp-g-ang"></canvas></div></article>
+              <article class="tp-painel tp-largo"><h3 id="tp-g-mes-titulo">Termos por mês e origem</h3><p class="tp-nota">Mês do envio do termo · em cima de cada barra, o total e quantos foram assinados.</p><div class="tp-graf"><canvas id="tp-g-mes"></canvas></div></article>
+              <article class="tp-painel"><h3>Termos por angariador</h3><p class="tp-nota" id="tp-g-ang-nota">Prospecção × receptivo de cada consultor · ao lado, o total e o % de prospecção.</p><div class="tp-graf" id="tp-g-ang-caixa"><canvas id="tp-g-ang"></canvas></div></article>
               <article class="tp-painel"><h3>Crescimento por consultor</h3>
                 <p class="tp-nota">Termos assinados somados mês a mês. <select id="tp-cresc-modo"><option value="acum">Acumulado no ano</option><option value="mes">Só o mês</option></select></p>
                 <div class="tp-graf"><canvas id="tp-g-cresc"></canvas></div></article>
@@ -1893,6 +1895,10 @@
                 <div class="tp-chips" id="tp-cart-filtro"><button type="button" data-f="" class="ativo">Todos</button><button type="button" data-f="com">Com jovens</button><button type="button" data-f="sem">Ainda sem jovens</button></div>
                 <div class="tp-tabela" id="tp-carteira"></div></article>
             </div>
+            <div class="tp-grid"><article class="tp-painel tp-largo"><h3>Termos no Contraktor</h3>
+              <p class="tp-nota">Link de cada termo (coluna "Link" da planilha) · segue os filtros de cima.</p>
+              <input type="search" id="tp-link-busca" class="tp-busca" placeholder="Buscar empresa, CNPJ, angariador ou ID…">
+              <div class="tp-tabela" id="tp-links"></div></article></div>
             <h3 class="tp-sub">Assistentes comerciais</h3>
             <div class="tp-kpis" id="tp-ass-kpis"></div>
             <div class="tp-grid">
