@@ -1,4 +1,4 @@
-    "use strict";
+"use strict";
 
     let sb = window.sb; // Atualizado novamente nos carregamentos para evitar falha se Supabase iniciar depois do script.
     const $ = id => document.getElementById(id);
@@ -12751,7 +12751,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   const RES = { "Ganho": "#1f9d6b", "Negociação": "#e29a2d", "Perdido": "#d6574f", "Sem cor": "#c3cbd6" };
   const nomeBonito = s => String(s || "").toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(Da|De|Do|Das|Dos|E)\b/g, x => x.toLowerCase());
 
-  let rec = [], fer = [], cart = new Map(), cartMes = null, iniciado = false, carregado = false;
+  let rec = [], fer = [], cart = new Map(), cartMes = null, iniciado = false, carregado = false, erroCart = "";
   const graficos = {};
   const sbc = () => window.sb || (typeof sb !== "undefined" ? sb : null);
 
@@ -12781,7 +12781,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       if (a.error) throw a.error; if (b.error) throw b.error;
       rec = (a.data || []).map(r => ({ ...r, consultor: nomeBonito(r.consultor), mes: (r.data || "").slice(0, 7) }));
       fer = (b.data || []).map(prepararFerias);
-      const c = await sbc().rpc("receptivos_carteira").then(r => r.data || [], () => []);
+      const rc = await sbc().rpc("receptivos_carteira").then(r => r, e => ({ error: e }));
+      const c = rc.data || []; erroCart = rc.error ? (rc.error.message || String(rc.error)) : "";
+      if (erroCart) console.warn("Receptivos x Carteira:", erroCart);
       cart = new Map(c.map(x => [x.receptivo_id, x])); cartMes = c[0]?.ultimo_periodo || null;
       carregado = true;
       $r("rc-msg").textContent = rec.length || fer.length ? "" : "Ainda não chegou nada. Confira se o Apps Script da planilha de Receptivos já rodou (enviarReceptivos).";
@@ -12874,7 +12876,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   const chip = r => `<span class="tp-tag ${({ "Ganho": "verde", "Negociação": "laranja", "Perdido": "vermelho" })[r] || "cinza"}">${esc(r)}</span>`;
 
   function lista(L) {
-    $r("rc-lista-nota").textContent = `Aprendiz: procurado na Carteira${cartMes ? ` de ${mesRot(String(cartMes).slice(0, 7))}` : ""} pelo CNPJ (quando está escrito) ou pelo nome da empresa. Estágio: só o resultado.`;
+    $r("rc-lista-nota").textContent = erroCart ? `⚠ Não consegui cruzar com a Carteira: ${erroCart}` : `Aprendiz: procurado na Carteira${cartMes ? ` de ${mesRot(String(cartMes).slice(0, 7))}` : ""} pelo CNPJ (quando está escrito) ou pelo nome da empresa. Estágio: só o resultado.`;
     const q = norm($r("rc-busca")?.value || "");
     const rows = L.filter(r => !q || norm(`${r.empresa} ${r.consultor} ${r.texto}`).includes(q)).sort((a, b) => (b.data || "").localeCompare(a.data || ""));
     $r("rc-lista").innerHTML = tabela([{ t: "Data" }, { t: "Consultor" }, { t: "Projeto" }, { t: "Empresa" }, { t: "CNPJ" }, { t: "Resultado" }, { t: "Jovens na Carteira", n: 1 }],
