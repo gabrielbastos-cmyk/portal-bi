@@ -1,4 +1,4 @@
-    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 
     :root {
       --navy: #17365d;
@@ -3836,7 +3836,7 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .tp-acoes button:hover { background: #17365d; color: #fff; }
 .tp-msg:empty { display: none; }
 .tp-msg { padding: 10px 14px; border-radius: 10px; background: #fff7e6; color: #8a5a00; font-weight: 700; }
-.tp-filtros { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.tp-filtros { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
 .tp-filtros label { display: grid; gap: 5px; font-size: 12px; font-weight: 800; color: #5b6b80; }
 .tp-filtros select, .tp-nota select { padding: 9px 10px; border: 1px solid #d6deea; border-radius: 10px; background: #fff; font: inherit; font-size: 13px; color: #17365d; }
 .tp-nota select { padding: 3px 8px; font-size: 12px; margin-left: 6px; }
@@ -3874,3 +3874,8 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .tp-nota select { width: auto !important; display: inline-block; min-height: 0; }
 .tp-kpis { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 @media (min-width: 1300px) { .tp > .tp-kpis#tp-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+.tp-busca { width: 100%; max-width: 420px; margin-bottom: 10px; padding: 9px 12px; border: 1px solid #d6deea; border-radius: 10px; font: inherit; font-size: 13px; }
+.tp-link { display: inline-block; padding: 3px 10px; border-radius: 8px; background: #e8f0fe; color: #245b91; font-weight: 800; font-size: 12px; text-decoration: none; white-space: nowrap; }
+.tp-link:hover { background: #245b91; color: #fff; }
+@media (max-width: 1400px) { .tp-filtros { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
