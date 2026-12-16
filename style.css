@@ -3900,3 +3900,9 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .tp-link.cf { background: #fff1dc; color: #a8620a; }
 .tp-link.cf:hover { background: #e29a2d; color: #fff; }
 @media (min-width: 1400px) { .tp > .tp-filtros:not(.rc-filtros) { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+
+.tp-vig { border-color: #f1d3a3; background: linear-gradient(180deg, #fffaf1, #fff 120px); }
+.tp-aviso { display: inline-block; margin: 0 0 8px; padding: 6px 12px; font-size: 12.5px; }
+.tp-aviso-caixa { margin: 0 0 10px; padding: 10px 14px; border: 1px solid #f3c7c1; border-radius: 12px; background: #fff6f4; color: #8a1f15; font-size: 12.5px; }
+.tp-aviso-caixa ul { margin: 6px 0; padding-left: 18px; } .tp-aviso-caixa li { margin: 3px 0; }
+.tp-aviso-caixa small { color: #8a5a50; }
