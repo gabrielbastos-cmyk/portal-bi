@@ -9979,61 +9979,79 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       ["cc-vend-criterio", "cc-vend-qtd"].forEach(id => el(id)?.addEventListener("change", renderizarRankVendedores));
       // Baixar o ranking: desenha a imagem num canvas próprio (sem bibliotecas) e baixa como PNG,
       // ou abre uma página pronta para "Salvar como PDF".
-      function imagemRankVendedores() {
+      // formato "slide": 1920×1080 (16:9), em 2 colunas quando passa de 12 vendedores — encaixa inteiro no slide do Canva/PowerPoint.
+      function imagemRankVendedores(formato = "vertical") {
         const R = ultimoRankVend;
         if (!R || !R.top.length) { alert("Não há dados no ranking para baixar."); return null; }
-        const W = 1200, PAD = 36, TOPO = 130, LINHA = 58, RODAPE = 60, esc = 2;
-        const H = TOPO + R.top.length * LINHA + RODAPE;
+        const slide = formato === "slide", n = R.top.length;
+        const cols = slide && n > 12 ? 2 : 1, porCol = Math.ceil(n / cols);
+        const W = slide ? 1920 : 1200, PAD = slide ? 48 : 36, TOPO = slide ? 92 : 130, RODAPE = slide ? 44 : 60, GAP = 36;
+        const H = slide ? 1080 : TOPO + n * 58 + RODAPE;
+        const LINHA = slide ? Math.min(cols === 1 ? 84 : 92, (H - TOPO - RODAPE) / porCol) : 58;
+        const k = LINHA / 58, esc = 2; // k = escala das letras conforme a altura da linha
         const cv = document.createElement("canvas"); cv.width = W * esc; cv.height = H * esc;
         const c = cv.getContext("2d"); c.scale(esc, esc);
-        const F = (peso, tam) => `${peso} ${tam}px Manrope, "Segoe UI", Arial, sans-serif`;
+        const F = (peso, tam) => `${peso} ${Math.round(tam * (slide ? Math.min(1.35, Math.max(1, k)) : 1) * 10) / 10}px Manrope, "Segoe UI", Arial, sans-serif`;
         const ret = (x, y, w, h, r) => { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); };
         const corte = (t, max) => { t = String(t); if (c.measureText(t).width <= max) return t; while (t.length > 1 && c.measureText(t + "…").width > max) t = t.slice(0, -1); return t + "…"; };
         c.fillStyle = "#ffffff"; c.fillRect(0, 0, W, H);
-        c.fillStyle = "#17365d"; c.fillRect(PAD, 34, 5, 30);
-        c.font = F(800, 26); c.textBaseline = "middle"; c.fillText("Ranking de vendedores", PAD + 16, 50);
-        c.font = F(500, 14); c.fillStyle = "#6b7a8f"; c.fillText(corte(R.ref, W - PAD * 2), PAD, 88);
-        const ouro = ["#d89b16", "#8f9cab", "#b56b3a"], claro = ["#f3d27a", "#d5dce4", "#e9b996"];
-        const xNome = PAD + 64, xBarra = 400, wBarra = 470, xNum = 1000, xDif = W - PAD, maior = R.top[0].v || 1;
+        c.textBaseline = "middle";
+        if (slide) {
+          c.font = F(700, 17); c.fillStyle = "#5b6b80"; c.fillText(corte(R.ref, W - PAD * 2), PAD, 46);
+        } else {
+          c.fillStyle = "#17365d"; c.fillRect(PAD, 34, 5, 30);
+          c.font = F(800, 26); c.fillText("Ranking de vendedores", PAD + 16, 50);
+          c.font = F(500, 14); c.fillStyle = "#6b7a8f"; c.fillText(corte(R.ref, W - PAD * 2), PAD, 88);
+        }
+        const ouro = ["#d89b16", "#8f9cab", "#b56b3a"], claro = ["#f3d27a", "#d5dce4", "#e9b996"], maior = R.top[0].v || 1;
+        const colW = (W - PAD * 2 - GAP * (cols - 1)) / cols;
+        const e = slide ? Math.min(1.35, Math.max(1, k)) : 1;
         R.top.forEach((x, i) => {
-          const y = TOPO + i * LINHA, cy = y + LINHA / 2 - 4;
-          ret(PAD, y, W - PAD * 2, LINHA - 8, 12);
-          c.fillStyle = i < 3 ? "#fffaf0" : "#ffffff"; c.fill(); c.strokeStyle = i < 3 ? "#f1e2c2" : "#e6ebf2"; c.lineWidth = 1; c.stroke();
+          const col = Math.floor(i / porCol), lin = i % porCol;
+          const x0 = PAD + col * (colW + GAP), y = TOPO + lin * LINHA, h = LINHA - 8 * e, cy = y + h / 2;
+          // colunas internas proporcionais à largura do cartão
+          const xPos = x0 + 32 * e, xNome = x0 + 64 * e, wNome = colW * (cols === 2 ? .30 : .27);
+          const xNum = x0 + colW - 118 * e - (cols === 2 ? 4 : 30), xBarra = xNome + wNome + 10, wBarra = Math.max(60, xNum - 110 * e - xBarra);
+          ret(x0, y, colW, h, 12); c.fillStyle = i < 3 ? "#fffaf0" : "#ffffff"; c.fill();
+          c.strokeStyle = i < 3 ? "#f1e2c2" : "#e6ebf2"; c.lineWidth = 1; c.stroke();
           c.textAlign = "center";
-          if (i < 3) { c.beginPath(); c.arc(PAD + 32, cy, 16, 0, Math.PI * 2); c.fillStyle = ouro[i]; c.fill(); c.fillStyle = "#fff"; c.font = F(900, 13); }
+          if (i < 3) { c.beginPath(); c.arc(xPos, cy, 16 * e, 0, Math.PI * 2); c.fillStyle = ouro[i]; c.fill(); c.fillStyle = "#fff"; c.font = F(900, 13); }
           else { c.fillStyle = "#17365d"; c.font = F(800, 16); }
-          c.fillText(`${i + 1}º`, PAD + 32, cy + 1);
+          c.fillText(`${i + 1}º`, xPos, cy + 1);
           c.textAlign = "left";
           const subs = [...x.subs.entries()].sort((a, b) => b[1] - a[1]);
-          c.fillStyle = "#17365d"; c.font = F(800, 15); c.fillText(corte(x.nome, xBarra - xNome - 20), xNome, cy - 9);
+          c.fillStyle = "#17365d"; c.font = F(800, 15); c.fillText(corte(x.nome, wNome), xNome, cy - 9 * e);
           c.fillStyle = "#6b7a8f"; c.font = F(500, 12);
-          c.fillText(corte((subs[0]?.[0] || "") + (subs.length > 1 ? `  +${subs.length - 1} subsede${subs.length > 2 ? "s" : ""}` : ""), xBarra - xNome - 20), xNome, cy + 10);
-          ret(xBarra, cy - 7, wBarra, 14, 7); c.fillStyle = "#eef2f8"; c.fill();
+          c.fillText(corte((subs[0]?.[0] || "") + (subs.length > 1 ? `  +${subs.length - 1} subsede${subs.length > 2 ? "s" : ""}` : ""), wNome), xNome, cy + 10 * e);
+          const hb = 14 * e;
+          ret(xBarra, cy - hb / 2, wBarra, hb, hb / 2); c.fillStyle = "#eef2f8"; c.fill();
           const g = c.createLinearGradient(xBarra, 0, xBarra + wBarra, 0);
           g.addColorStop(0, i < 3 ? claro[i] : "#7fa6dc"); g.addColorStop(1, i < 3 ? ouro[i] : "#245b91");
-          ret(xBarra, cy - 7, Math.max(8, x.v / maior * wBarra), 14, 7); c.fillStyle = g; c.fill();
-          c.textAlign = "right"; c.fillStyle = "#17365d"; c.font = F(900, 18); c.fillText(R.fmtV(x.v), xNum, cy - 8);
-          c.fillStyle = "#8a97a8"; c.font = F(500, 11.5); c.fillText(`${R.pct(x.v)} do total`, xNum, cy + 11);
+          ret(xBarra, cy - hb / 2, Math.max(hb, x.v / maior * wBarra), hb, hb / 2); c.fillStyle = g; c.fill();
+          c.textAlign = "right"; c.fillStyle = "#17365d"; c.font = F(900, 18); c.fillText(R.fmtV(x.v), xNum, cy - 8 * e);
+          c.fillStyle = "#8a97a8"; c.font = F(500, 11.5); c.fillText(`${R.pct(x.v)} do total`, xNum, cy + 11 * e);
           const d = x.antes == null ? null : x.v - x.antes;
           const txt = d == null ? "novo" : d === 0 ? "=" : `${d > 0 ? "▲" : "▼"} ${R.fmtV(Math.abs(d))}`;
           const [fundo, cor] = d == null ? ["#e8f0fe", "#245b91"] : d === 0 ? ["#eef2f8", "#6b7a8f"] : d > 0 ? ["#e3f5ec", "#16835b"] : ["#fbe7e5", "#b42318"];
-          c.font = F(800, 12); const wc = c.measureText(txt).width + 20;
-          ret(xDif - 14 - wc, cy - 12, wc, 24, 12); c.fillStyle = fundo; c.fill();
-          c.fillStyle = cor; c.textAlign = "center"; c.fillText(txt, xDif - 14 - wc / 2, cy + 1);
+          c.font = F(800, 12); const wc = c.measureText(txt).width + 20 * e, hc = 24 * e, xDir = x0 + colW - 12 * e;
+          ret(xDir - wc, cy - hc / 2, wc, hc, hc / 2); c.fillStyle = fundo; c.fill();
+          c.fillStyle = cor; c.textAlign = "center"; c.fillText(txt, xDir - wc / 2, cy + 1);
           c.textAlign = "left";
         });
         c.fillStyle = "#8a97a8"; c.font = F(500, 12);
-        c.fillText(`À direita: diferença para o mês anterior · Portal BI GERAR · gerado em ${new Date().toLocaleString("pt-BR")}`, PAD, H - 30);
+        c.fillText(`À direita: diferença para o mês anterior · Portal BI GERAR · gerado em ${new Date().toLocaleString("pt-BR")}`, PAD, H - RODAPE / 2 - 4);
         return cv;
       }
       function nomeArquivoRank() {
         const R = ultimoRankVend; return `Ranking de vendedores - ${R.nomeCrit} - ${(R.ref.split(" · ")[0] || "").replace(/[^\p{L}\d ]/gu, "")}`.trim();
       }
-      el("cc-vend-png")?.addEventListener("click", () => {
-        const cv = imagemRankVendedores(); if (!cv) return;
-        const a = document.createElement("a"); a.download = nomeArquivoRank() + ".png"; a.href = cv.toDataURL("image/png");
+      const baixarPng = formato => {
+        const cv = imagemRankVendedores(formato); if (!cv) return;
+        const a = document.createElement("a"); a.download = nomeArquivoRank() + (formato === "slide" ? " - slide" : "") + ".png"; a.href = cv.toDataURL("image/png");
         document.body.appendChild(a); a.click(); a.remove();
-      });
+      };
+      el("cc-vend-png")?.addEventListener("click", () => baixarPng("vertical"));
+      el("cc-vend-slide")?.addEventListener("click", () => baixarPng("slide"));
       el("cc-vend-pdf")?.addEventListener("click", () => {
         const cv = imagemRankVendedores(); if (!cv) return;
         const w = window.open("", "_blank");
