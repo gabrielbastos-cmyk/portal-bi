@@ -12484,8 +12484,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     if (!pode) return;
     if (!iniciado) {
       iniciado = true;
-      ["tp-mes", "tp-angariador", "tp-adm", "tp-projeto", "tp-origem", "tp-cresc-modo", "tp-conv-por", "tp-parceria", "tp-separar"].forEach(id => $t(id)?.addEventListener("change", renderizar));
+      ["tp-subsede", "tp-mes", "tp-angariador", "tp-adm", "tp-projeto", "tp-origem", "tp-cresc-modo", "tp-conv-por", "tp-parceria", "tp-separar"].forEach(id => $t(id)?.addEventListener("change", renderizar));
       $t("tp-exportar")?.addEventListener("click", exportar);
+      $t("tp-pdf")?.addEventListener("click", relatorioPdf);
       $t("tp-link-busca")?.addEventListener("input", () => tabelaLinks(filtrados()));
       $t("tp-cart-filtro")?.addEventListener("click", e => { const b = e.target.closest("button[data-f]"); if (!b) return; filtroCart.v = b.dataset.f; [...$t("tp-cart-filtro").children].forEach(x => x.classList.toggle("ativo", x === b)); renderizar(); });
     }
@@ -12497,7 +12498,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     $t("tp-msg").textContent = "Carregando termos…";
     try {
       const [t, p, a] = await Promise.all([
-        lerTodas("termos_parceria", "id,aba,id_empresa,nova,origem,angariador,adm,empresa,cnpj,cnpj_num,data_envio,status,data_sistema,tipo,fisico_digital,convenio_parceria,link"),
+        lerTodas("termos_parceria", "id,subsede,aba,id_empresa,nova,origem,angariador,adm,empresa,cnpj,cnpj_num,data_envio,status,data_sistema,tipo,fisico_digital,convenio_parceria,link,adesao_link"),
         lerTodas("termos_assist_prospeccao", "data,assistente,consultora,subsede,empresa,cnpj,resultado,motivo"),
         lerTodas("termos_assist_atividades", "data,assistente,consultora,atividade,descricao,quantidade")
       ]);
@@ -12505,15 +12506,17 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const status = statusDe(r.status), mes = (r.data_envio || "").slice(0, 7) || mesDaAba(r.aba);
         const espera = r.data_envio && r.data_sistema ? Math.max(0, dias(r.data_envio, r.data_sistema)) : null;
         const emAnalise = status === "Em análise" && r.data_envio ? Math.max(0, dias(r.data_envio, hoje.toISOString().slice(0, 10))) : null;
-        return { ...r, angariador: nomeBonito(r.angariador) || "Não informado", adm: nomeBonito(r.adm) || "Não informado", origemCat: origemDe(r.origem), statusCat: status, tipoCat: tipoDe(r.tipo), mes, espera, emAnalise, nova: norm(r.nova).startsWith("s"),
+        return { ...r, angariador: nomeBonito(r.angariador) || "Não informado", adm: nomeBonito(r.adm) || "Não informado", subsede: String(r.subsede || "Curitiba").trim(), origemCat: origemDe(r.origem), statusCat: status, tipoCat: tipoDe(r.tipo), mes, espera, emAnalise, nova: norm(r.nova).startsWith("s"),
           parceriaCat: norm(r.nova).startsWith("s") ? "Nova parceria" : norm(r.nova).startsWith("n") ? "Expansão" : "Não informado" };
       });
       prosp = p.map(r => ({ ...r, assistente: nomeBonito(r.assistente), mes: (r.data || "").slice(0, 7) }));
       ativ = a.map(r => ({ ...r, assistente: nomeBonito(r.assistente), atividade: String(r.atividade || "Outras").replace(/^[^\p{L}\d]+/u, "").trim() || "Outras", mes: (r.data || "").slice(0, 7) }));
       const c = await sbc.rpc("termos_carteira").then(r => r.data || [], () => []);
       cart = new Map(c.map(x => [x.cnpj_num, x])); carteiraMes = c[0]?.ultimo_periodo || null;
+      const pl = await sbc.from("termos_planilhas").select("subsede,ultima_sync,termos").order("subsede").then(r => r.data || [], () => []);
       const at = await sbc.rpc("termos_atualizacao").then(r => r.data, () => null);
-      if (at?.ultima_sync) $t("tp-atualizado").textContent = `Planilha de Termos de Parceria · atualizado em ${new Date(at.ultima_sync).toLocaleString("pt-BR")} (${int(at.linhas)} termos).`;
+      if (pl.length) $t("tp-atualizado").textContent = `Planilhas: ${pl.map(p => `${p.subsede} (${int(p.termos)} termos · ${p.ultima_sync ? new Date(p.ultima_sync).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—"})`).join(" · ")}`;
+      else if (at?.ultima_sync) $t("tp-atualizado").textContent = `Planilha de Termos de Parceria · atualizado em ${new Date(at.ultima_sync).toLocaleString("pt-BR")} (${int(at.linhas)} termos).`;
       carregado = true;
       $t("tp-msg").textContent = termos.length ? "" : "Ainda não chegou nenhum termo. Confira se o Apps Script da planilha já rodou (enviarTermos).";
       preencherFiltros(); renderizar();
@@ -12525,14 +12528,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   function preencherFiltros() {
     const opc = (id, valores, todos) => { const s = $t(id), atual = s.value; s.replaceChildren(new Option(todos, ""), ...valores.map(v => new Option(v.rot || v, v.val ?? v))); if ([...s.options].some(o => o.value === atual)) s.value = atual; };
     const meses = [...new Set(termos.map(r => r.mes).filter(Boolean))].sort().reverse();
+    opc("tp-subsede", [...new Set(termos.map(r => r.subsede))].sort((a, b) => a.localeCompare(b, "pt-BR")), "Todas as subsedes");
     opc("tp-mes", meses.map(m => ({ val: m, rot: mesRot(m) })), "Todos os meses");
     opc("tp-angariador", [...new Set(termos.map(r => r.angariador))].sort((a, b) => a.localeCompare(b, "pt-BR")), "Todos");
     opc("tp-adm", [...new Set(termos.map(r => r.adm))].sort((a, b) => a.localeCompare(b, "pt-BR")), "Todas");
   }
 
   function filtrados(ignorarMes = false) {
-    const mes = $t("tp-mes").value, ang = $t("tp-angariador").value, adm = $t("tp-adm").value, proj = $t("tp-projeto").value, org = $t("tp-origem").value, par = $t("tp-parceria").value;
-    return termos.filter(r => (ignorarMes || !mes || r.mes === mes) && (!ang || r.angariador === ang) && (!adm || r.adm === adm) && (!proj || r.tipoCat === proj) && (!org || r.origemCat === org) && (!par || r.parceriaCat === par));
+    const mes = $t("tp-mes").value, ang = $t("tp-angariador").value, adm = $t("tp-adm").value, proj = $t("tp-projeto").value, org = $t("tp-origem").value, par = $t("tp-parceria").value, sub = $t("tp-subsede").value;
+    return termos.filter(r => (!sub || r.subsede === sub) && (ignorarMes || !mes || r.mes === mes) && (!ang || r.angariador === ang) && (!adm || r.adm === adm) && (!proj || r.tipoCat === proj) && (!org || r.origemCat === org) && (!par || r.parceriaCat === par));
   }
 
   const media = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
@@ -12558,7 +12562,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     const esp = ass.map(r => r.espera).filter(v => v != null);
     const ag = agCarteira(L), comJ = ag.filter(r => r.ativos > 0);
     $t("tp-kpis").innerHTML =
-      kpi("Termos enviados", int(L.length), `${int(ass.length)} assinados · ${int(anal.length)} em análise · ${int(canc.length)} cancelados`) +
+      kpi("Termos enviados", int(L.length), `${int(ass.length)} assinados · ${int(anal.length)} em análise · ${int(canc.length)} cancelados · ${int(L.filter(r => temAdesao(r)).length)} com adesão ao Cartão Futuro`) +
       kpi("Nova parceria × expansão", `${int(L.filter(r => r.parceriaCat === "Nova parceria").length)} <em>×</em> ${int(L.filter(r => r.parceriaCat === "Expansão").length)}`, `${pctTxt(L.filter(r => r.parceriaCat === "Nova parceria").length, L.length)} são parceria nova${L.some(r => r.parceriaCat === "Não informado") ? ` · ${int(L.filter(r => r.parceriaCat === "Não informado").length)} sem informar` : ""}`) +
       kpi("Prospecção × receptivo", `${int(pro)} <em>×</em> ${int(rec)}`, `${pctTxt(pro, pro + rec)} vieram de prospecção · ${int(L.length - pro - rec)} aditivos/outros/sem origem`) +
       kpi("Tempo até entrar no sistema", diasTxt(media(esp)), `média dos assinados · metade sai em até ${diasTxt(mediana(esp))}`) +
@@ -12667,13 +12671,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   }
 
   const linkCtk = r => /^https?:\/\//i.test(r.link || "") ? `<a class="tp-link" href="${esc(r.link)}" target="_blank" rel="noopener">Abrir ↗</a>` : (r.link ? `<span class="tp-vazio" title="${esc(r.link)}">sem link</span>` : "—");
+  const temAdesao = r => !!String(r.adesao_link || "").trim();
+  const linkAdesao = r => /^https?:\/\//i.test(r.adesao_link || "") ? `<a class="tp-link cf" href="${esc(r.adesao_link)}" target="_blank" rel="noopener" title="Termo de adesão ao Cartão Futuro · ${esc(r.status || "")}">Adesão ↗</a>` : (r.adesao_link ? `<span class="tp-vazio" title="${esc(r.adesao_link)}">ver obs.</span>` : "—");
 
   function tabelaLinks(L) {
     const q = norm($t("tp-link-busca")?.value || ""), qn = q.replace(/\D/g, "");
     const lista = L.filter(r => !q || norm(`${r.empresa} ${r.angariador} ${r.id_empresa || ""} ${r.cnpj || ""}`).includes(q) || (qn.length >= 4 && (r.cnpj_num || "").includes(qn)))
       .sort((a, b) => (b.data_envio || "").localeCompare(a.data_envio || ""));
-    $t("tp-links").innerHTML = tabela([{ t: "ID" }, { t: "Empresa" }, { t: "CNPJ" }, { t: "Angariador" }, { t: "Projeto" }, { t: "Nova ou expansão" }, { t: "Status" }, { t: "Enviado em" }, { t: "Contraktor" }],
-      lista.slice(0, 300).map(r => [esc(r.id_empresa || ""), esc(r.empresa), esc(r.cnpj || ""), esc(r.angariador), r.tipoCat || "—", r.parceriaCat, `<span class="tp-tag ${r.statusCat === "Assinado" ? "verde" : r.statusCat === "Cancelado" ? "vermelho" : r.statusCat === "Em análise" ? "laranja" : "cinza"}">${esc(r.status || "sem status")}</span>`, dataBR(r.data_envio), linkCtk(r)]),
+    $t("tp-links").innerHTML = tabela([{ t: "ID" }, { t: "Subsede" }, { t: "Empresa" }, { t: "CNPJ" }, { t: "Angariador" }, { t: "Projeto" }, { t: "Nova ou expansão" }, { t: "Status" }, { t: "Enviado em" }, { t: "Termo" }, { t: "Adesão Cartão Futuro" }],
+      lista.slice(0, 300).map(r => [esc(r.id_empresa || ""), esc(r.subsede), esc(r.empresa), esc(r.cnpj || ""), esc(r.angariador), r.tipoCat || "—", r.parceriaCat, `<span class="tp-tag ${r.statusCat === "Assinado" ? "verde" : r.statusCat === "Cancelado" ? "vermelho" : r.statusCat === "Em análise" ? "laranja" : "cinza"}">${esc(r.status || "sem status")}</span>`, dataBR(r.data_envio), linkCtk(r), linkAdesao(r)]),
       q ? "Nenhum termo encontrado com essa busca." : undefined) + (lista.length > 300 ? `<p class="tp-vazio">Mostrando os 300 mais recentes de ${int(lista.length)} · use a busca para achar os outros.</p>` : "");
   }
 
@@ -12712,12 +12718,63 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       [...P].sort((a, b) => (b.data || "").localeCompare(a.data || "")).map(r => [dataBR(r.data), esc(r.assistente), esc(r.consultora), esc(r.empresa), esc(r.cnpj || ""), `<span class="tp-tag ${norm(r.resultado).includes("fechad") ? "verde" : "cinza"}">${esc(r.resultado || "—")}</span>`, esc(r.motivo || "")]));
   }
 
+  // Relatório PDF com os filtros escolhidos (subsede, consultor, mês...): abre uma página pronta e a janela de impressão
+  function relatorioPdf() {
+    if (!carregado) return;
+    const L = filtrados(), ag = agCarteira(L), anal = L.filter(r => r.statusCat === "Em análise").sort((a, b) => (b.emAnalise || 0) - (a.emAnalise || 0));
+    const filtros = [["Subsede", "tp-subsede"], ["Mês", "tp-mes"], ["Angariador", "tp-angariador"], ["Administrativa", "tp-adm"], ["Projeto", "tp-projeto"], ["Origem", "tp-origem"], ["Nova ou expansão", "tp-parceria"]]
+      .map(([n, id]) => { const s = $t(id); return s && s.value ? `${n}: ${s.options[s.selectedIndex].text}` : null; }).filter(Boolean);
+    const titulo = $t("tp-angariador").value ? `Termos de Parceria — ${$t("tp-angariador").value}` : $t("tp-subsede").value ? `Termos de Parceria — ${$t("tp-subsede").value}` : "Termos de Parceria — todas as subsedes";
+    const img = id => { const c = $t(id); try { return c && c.width ? `<img src="${c.toDataURL("image/png")}">` : ""; } catch { return ""; } };
+    const ass = L.filter(r => r.statusCat === "Assinado"), esp = ass.map(r => r.espera).filter(v => v != null);
+    const pro = L.filter(r => r.origemCat === "Prospecção").length, rec = L.filter(r => r.origemCat === "Receptivo").length;
+    const nova = L.filter(r => r.parceriaCat === "Nova parceria").length, exp = L.filter(r => r.parceriaCat === "Expansão").length;
+    const comJ = ag.filter(r => r.ativos > 0);
+    const k = (rot, val, sub) => `<div class="k"><span>${rot}</span><b>${val}</b><small>${sub}</small></div>`;
+    const tab = (cabs, linhas) => linhas.length ? `<table><thead><tr>${cabs.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map(v => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table>` : `<p class="v">Nada neste filtro.</p>`;
+    const angs = [...new Set(L.map(r => r.angariador))].map(a => { const R = L.filter(r => r.angariador === a); return { a, n: R.length, ass: R.filter(r => r.statusCat === "Assinado").length, p: R.filter(r => r.origemCat === "Prospecção").length, nv: R.filter(r => r.parceriaCat === "Nova parceria").length, ag: agCarteira(R).filter(r => r.ativos > 0).length }; }).sort((x, y) => y.n - x.n);
+    const lk = (u, t) => /^https?:\/\//i.test(u || "") ? `<a href="${esc(u)}">${t}</a>` : (u ? esc(u) : "—");
+    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>
+      @page{size:A4;margin:12mm} body{font-family:Manrope,"Segoe UI",Arial,sans-serif;color:#17365d;margin:0;font-size:11px}
+      h1{font-size:20px;margin:0} h2{font-size:14px;margin:18px 0 6px;border-left:4px solid #245b91;padding-left:8px;page-break-after:avoid}
+      .sub{color:#6b7a8f;margin:4px 0 12px} .ks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+      .k{border:1px solid #e1e7ef;border-radius:10px;padding:8px 10px} .k span{display:block;font-size:10px;font-weight:700;color:#5b6b80}.k b{font-size:19px}.k small{display:block;color:#6b7a8f}
+      img{width:100%;max-height:300px;object-fit:contain;page-break-inside:avoid} .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+      table{width:100%;border-collapse:collapse;margin-top:4px;page-break-inside:auto} th{background:#f2f5fa;text-align:left;font-size:9.5px;text-transform:uppercase;padding:5px}
+      td{border-top:1px solid #eef2f8;padding:4px 5px;vertical-align:top} tr{page-break-inside:avoid} a{color:#245b91} .v{color:#6b7a8f}
+      .dica{background:#e8f0fe;padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:12px} @media print{.dica{display:none}}
+    </style></head><body>
+      <p class="dica">Na janela de impressão, escolha <b>Salvar como PDF</b> em “Destino”.</p>
+      <h1>${esc(titulo)}</h1>
+      <p class="sub">${filtros.length ? esc(filtros.join(" · ")) : "Sem filtros"} · gerado em ${new Date().toLocaleString("pt-BR")} · Portal BI GERAR</p>
+      <div class="ks">
+        ${k("Termos enviados", int(L.length), `${int(ass.length)} assinados · ${int(L.filter(r => r.statusCat === "Em análise").length)} em análise · ${int(L.filter(r => r.statusCat === "Cancelado").length)} cancelados`)}
+        ${k("Nova parceria × expansão", `${int(nova)} × ${int(exp)}`, `${pctTxt(nova, L.length)} parceria nova`)}
+        ${k("Prospecção × receptivo", `${int(pro)} × ${int(rec)}`, `${pctTxt(pro, pro + rec)} prospecção`)}
+        ${k("Tempo até o sistema", diasTxt(media(esp)), `metade em até ${diasTxt(mediana(esp))}`)}
+        ${k("Adesão ao Cartão Futuro", int(L.filter(r => temAdesao(r)).length), "termos com adesão (mesmo status do termo)")}
+        ${k("AG com jovem ativo", `${int(comJ.length)} de ${int(ag.length)}`, `${pctTxt(comJ.length, ag.length)} · ${int(comJ.reduce((t, r) => t + r.ativos, 0))} jovens`)}
+      </div>
+      <h2>Termos por mês</h2>${img("tp-g-mes")}
+      <div class="g2"><div><h2>Por angariador</h2>${img("tp-g-ang")}</div><div><h2>Crescimento por consultor</h2>${img("tp-g-cresc")}</div></div>
+      <h2>Empresas AG fechadas × jovens ativos</h2>${img("tp-g-conv")}
+      <h2>Resumo por angariador</h2>${tab(["Angariador", "Termos", "Assinados", "Prospecção", "Nova parceria", "AG com jovem"], angs.map(x => [esc(x.a), int(x.n), int(x.ass), `${int(x.p)} (${pctTxt(x.p, x.n)})`, `${int(x.nv)} (${pctTxt(x.nv, x.n)})`, int(x.ag)]))}
+      <h2>Termos em análise</h2>${tab(["Empresa", "Angariador", "Projeto", "Status", "Enviado", "Dias", "Termo", "Adesão"], anal.map(r => [esc(r.empresa), esc(r.angariador), r.tipoCat || "—", esc(r.status || ""), dataBR(r.data_envio), int(r.emAnalise), lk(r.link, "abrir"), lk(r.adesao_link, "abrir")]))}
+      <h2>Termos AG × jovens na Carteira</h2>${tab(["Empresa", "CNPJ", "Angariador", "Termo enviado", "Jovens ativos", "Contratados em 2026"], [...ag].sort((a, b) => b.ativos - a.ativos).map(r => [esc(r.empresa), esc(r.cnpj || ""), esc(r.angariador), dataBR(r.data_envio), r.ativos ? int(r.ativos) : "sem jovem", int(r.contratados)]))}
+      <h2>Todos os termos</h2>${tab(["Enviado", "Empresa", "Angariador", "Projeto", "Origem", "Nova/expansão", "Status", "Termo", "Adesão"], [...L].sort((a, b) => (b.data_envio || "").localeCompare(a.data_envio || "")).map(r => [dataBR(r.data_envio), esc(r.empresa), esc(r.angariador), r.tipoCat || "—", r.origemCat, r.parceriaCat, esc(r.status || ""), lk(r.link, "abrir"), lk(r.adesao_link, "abrir")]))}
+    </body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { alert("O navegador bloqueou a janela. Libere os pop-ups do portal e tente de novo."); return; }
+    w.document.write(html); w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 500);
+  }
+
   function exportar() {
     if (!carregado || typeof window.baixarExcel !== "function") return;
     const L = filtrados(), ag = agCarteira(L);
     window.baixarExcel(`termos-de-parceria${$t("tp-mes").value ? "-" + $t("tp-mes").value : ""}.xlsx`, [
-      { nome: "Termos", titulo: "Termos de Parceria", colunas: [{ titulo: "Mês" }, { titulo: "ID empresa" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Angariador" }, { titulo: "Administrativa" }, { titulo: "Projeto" }, { titulo: "Origem" }, { titulo: "Nova ou expansão" }, { titulo: "Status" }, { titulo: "Enviado em" }, { titulo: "No sistema em" }, { titulo: "Dias até o sistema", tipo: "inteiro" }, { titulo: "Dias em análise", tipo: "inteiro" }, { titulo: "Link Contraktor" }],
-        linhas: L.map(r => [mesRot(r.mes), r.id_empresa || "", r.empresa, r.cnpj, r.angariador, r.adm, r.tipoCat, r.origemCat, r.parceriaCat, r.status, dataBR(r.data_envio), dataBR(r.data_sistema), r.espera ?? "", r.emAnalise ?? "", r.link || ""]) },
+      { nome: "Termos", titulo: "Termos de Parceria", colunas: [{ titulo: "Mês" }, { titulo: "ID empresa" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Angariador" }, { titulo: "Administrativa" }, { titulo: "Projeto" }, { titulo: "Origem" }, { titulo: "Nova ou expansão" }, { titulo: "Status" }, { titulo: "Enviado em" }, { titulo: "No sistema em" }, { titulo: "Dias até o sistema", tipo: "inteiro" }, { titulo: "Dias em análise", tipo: "inteiro" }, { titulo: "Link Contraktor" }, { titulo: "Adesão Cartão Futuro" }, { titulo: "Subsede" }],
+        linhas: L.map(r => [mesRot(r.mes), r.id_empresa || "", r.empresa, r.cnpj, r.angariador, r.adm, r.tipoCat, r.origemCat, r.parceriaCat, r.status, dataBR(r.data_envio), dataBR(r.data_sistema), r.espera ?? "", r.emAnalise ?? "", r.link || "", r.adesao_link || "", r.subsede]) },
       { nome: "AG x Carteira", titulo: "Termos AG assinados × jovens na carteira", colunas: [{ titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Angariador" }, { titulo: "Termo enviado" }, { titulo: "Jovens ativos", tipo: "inteiro" }, { titulo: "Contratados em 2026", tipo: "inteiro" }, { titulo: "1º jovem em 2026" }],
         linhas: ag.map(r => [r.empresa, r.cnpj, r.angariador, dataBR(r.data_envio), r.ativos, r.contratados, dataBR(r.primeiro)]) },
       { nome: "Assistentes", titulo: "Prospecção das assistentes", colunas: [{ titulo: "Data" }, { titulo: "Assistente" }, { titulo: "Consultora" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Resultado" }, { titulo: "Motivo" }],
