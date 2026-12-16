@@ -8669,6 +8669,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const dinheiro = ind === "f", sigla = pre === "ag" ? "AG" : "GE";
       const fmt = v => v == null ? "—" : dinheiro ? (v >= 1e6 ? `R$ ${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : `R$ ${(v / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil`) : Math.round(v).toLocaleString("pt-BR");
       const pctTxt = p => p == null ? "—" : `${p >= 0 ? "+" : ""}${p.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+      // diferença em quantidade (ou em reais): "+272 jovens", "−5 estagiários", "+R$ 12,3 mil"
+      const unidade = pre === "ag" ? "jovens" : "estagiários";
+      const difTxt = d => d == null ? "" : `${d >= 0 ? "+" : "−"}${dinheiro ? fmt(Math.abs(d)) : `${Math.round(Math.abs(d)).toLocaleString("pt-BR")} ${Math.round(Math.abs(d)) === 1 ? unidade.replace(/s$/, "") : unidade}`}`;
       const primeiro = arr => arr.find(v => v != null && v > 0), ultimo = arr => [...arr].reverse().find(v => v != null);
       const varMes = arr => arr.map((v, i) => { const ant = arr[i - 1]; return v != null && ant ? (v / ant - 1) * 100 : null; });
       const acum = arr => { const a = primeiro(arr); return arr.map(v => v == null || !a ? null : Math.round((v / a - 1) * 1000) / 10); };
@@ -8681,9 +8684,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const nomeSel = cada || !sub ? "todas as subsedes" : sub;
       $(`${pre}-cresc-resumo`).innerHTML = meses.length ? [
         chip(`${sigla} · ${rot.at(-1) || ""}`, fmt(z), nomeSel, "", "", pre === "ag" ? "#245b91" : "#2bb3a3"),
-        chip("Crescimento no período", pctTxt(cP), `${rot[total.indexOf(a0)] || ""}: ${fmt(a0)} → ${rot.at(-1)}: ${fmt(z)}`, "", "total", "#e29a2d"),
-        chip("Melhor mês", iMax >= 0 ? rot[iMax] : "—", iMax >= 0 ? `${pctTxt(vm[iMax])} vs. mês anterior` : "", "", "", "#1f9d6b"),
-        chip("Pior mês", iMin >= 0 ? rot[iMin] : "—", iMin >= 0 ? `${pctTxt(vm[iMin])} vs. mês anterior` : "", "", "", "#d6574f")
+        chip("Crescimento no período", `${pctTxt(cP)} <em>${a0 && z != null ? difTxt(z - a0) : ""}</em>`, `${rot[total.indexOf(a0)] || ""}: ${fmt(a0)} → ${rot.at(-1)}: ${fmt(z)}`, "", "total", "#e29a2d"),
+        chip("Melhor mês", iMax >= 0 ? rot[iMax] : "—", iMax >= 0 ? `${pctTxt(vm[iMax])} · ${difTxt(total[iMax] - total[iMax - 1])} vs. mês anterior` : "", "", "", "#1f9d6b"),
+        chip("Pior mês", iMin >= 0 ? rot[iMin] : "—", iMin >= 0 ? `${pctTxt(vm[iMin])} · ${difTxt(total[iMin] - total[iMin - 1])} vs. mês anterior` : "", "", "", "#d6574f")
       ].join("") : "";
       const aviso = [];
       if (pre === "ag" && normalize(tipo) === "polos") aviso.push("Escolha Tipo de unidade = Matriz para ver o crescimento da subsede inteira.");
@@ -8706,20 +8709,26 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         type: "line",
         data: { labels: rot, datasets },
         options: { responsive: true, maintainAspectRatio: false, interaction: { mode: cada ? "nearest" : "index", intersect: false },
-          layout: { padding: { top: 34, right: cada ? 90 : 22, left: 12 } },
+          layout: { padding: { top: cada ? 34 : 56, right: cada ? 150 : 22, left: 12 } },
           plugins: {
             legend: { display: cada, position: "bottom", labels: { usePointStyle: true, pointStyle: "circle", boxWidth: 8, padding: 12, color: "#17365d", font: { family: fonte, weight: "700", size: 11.5 } } },
             datalabels: cada
               ? { display: ctx => ctx.dataIndex === ctx.dataset.data.length - 1 ? "auto" : false, align: "right", anchor: "center", offset: 6, clamp: false, color: ctx => ctx.dataset.borderColor, font: { family: fonte, weight: "800", size: 10.5 },
-                  formatter: (v, ctx) => v == null ? "" : `${ctx.dataset.label.split(" ")[0]} ${modo === "acum" ? pctTxt(v) : fmt(v)}` }
+                  formatter: (v, ctx) => { if (v == null) return ""; const q = ctx.dataset._v[ctx.dataIndex], a = primeiro(ctx.dataset._v); return `${ctx.dataset.label.split(" ")[0]} ${fmt(q)}${a ? ` (${pctTxt((q / a - 1) * 100)})` : ""}`; } }
               : { display: true, align: "top", anchor: "end", offset: 5, clamp: true, textAlign: "center",
                   color: ctx => { const p = vm[ctx.dataIndex]; return modo === "acum" ? "#17365d" : p == null ? "#17365d" : p >= 0 ? "#16835b" : "#b42318"; },
                   font: { family: fonte, weight: "800", size: 11 },
-                  formatter: (v, ctx) => { if (v == null) return ""; if (modo === "acum") return pctTxt(v); const p = vm[ctx.dataIndex]; return p == null ? fmt(v) : [fmt(v), `${p >= 0 ? "▲" : "▼"} ${Math.abs(p).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`]; } },
+                  formatter: (v, ctx) => {
+                    if (v == null) return "";
+                    const i = ctx.dataIndex, q = total[i];
+                    if (modo === "acum") { const a = primeiro(total); return a ? [fmt(q), pctTxt(v), difTxt(q - a)] : fmt(q); }
+                    const p = vm[i], ant = total[i - 1];
+                    return p == null ? fmt(v) : [fmt(v), `${p >= 0 ? "▲" : "▼"} ${Math.abs(p).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`, difTxt(v - ant)];
+                  } },
             tooltip: { backgroundColor: "#102744", padding: 10, cornerRadius: 8, titleFont: { family: fonte, weight: "800" }, bodyFont: { family: fonte },
               callbacks: { label: x => { const v = x.dataset._v[x.dataIndex], ant = x.dataset._v[x.dataIndex - 1];
-                return ` ${x.dataset.label}: ${fmt(v)}${v != null && ant ? ` (${pctTxt((v / ant - 1) * 100)} vs. mês anterior)` : ""}${modo === "acum" && x.raw != null ? ` · ${pctTxt(x.raw)} desde o 1º mês` : ""}`; } } } },
-          scales: { y: { display: false, grace: "14%", beginAtZero: false },
+                return ` ${x.dataset.label}: ${fmt(v)}${v != null && ant ? ` (${pctTxt((v / ant - 1) * 100)} · ${difTxt(v - ant)} vs. mês anterior)` : ""}${modo === "acum" && x.raw != null ? ` · ${pctTxt(x.raw)} desde o 1º mês` : ""}`; } } } },
+          scales: { y: { display: false, grace: "24%", beginAtZero: false },
             x: { grid: { display: false }, border: { display: false }, ticks: { color: "#5b6b80", font: { family: fonte, weight: "700", size: 11.5 } } } } }
       });
     }
