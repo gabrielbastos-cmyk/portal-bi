@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-vagas1">
+      <link rel="stylesheet" href="./style.css?v=20261216-pc1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-vagas1" defer></script>
+      <script src="./script.js?v=20261216-pc1" defer></script>
 
       <style>
 
@@ -1762,8 +1762,8 @@
             <div class="pc-kpis" id="pc-kpis"></div>
             <div class="pc-graficos">
               <article class="pc-painel"><h3>Jovens ativos mês a mês</h3><div class="pc-grafico"><canvas id="pc-grafico-ativos"></canvas></div></article>
-              <article class="pc-painel"><h3>Contratações e encerramentos por mês</h3><div class="pc-grafico"><canvas id="pc-grafico-mov"></canvas></div></article>
-              <article class="pc-painel pc-painel-largo"><h3>Faturamento mês a mês</h3><div class="pc-grafico"><canvas id="pc-grafico-fat"></canvas></div></article>
+              <article class="pc-painel"><h3>Contratações e encerramentos por mês</h3><p class="pc-grafico-nota">Em cima de cada mês: o saldo (contratações − encerramentos).</p><div class="pc-grafico"><canvas id="pc-grafico-mov"></canvas></div></article>
+              <article class="pc-painel pc-painel-largo"><h3>Faturamento mês a mês</h3><p class="pc-grafico-nota">Barra mais forte = mês escolhido · embaixo do valor, a variação para o mês anterior.</p><div class="pc-grafico"><canvas id="pc-grafico-fat"></canvas></div></article>
             </div>
             <article class="pc-painel pc-vencendo" id="pc-vencendo">
               <div class="pc-painel-topo"><h3>Contratos vencendo <small>a partir de hoje</small></h3>
