@@ -9925,21 +9925,22 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       // Ranking de vendedores: barras deitadas com os consultores que mais contrataram (ou com mais jovens/faturamento) no mês.
       let graficoVendedores = null;
       function renderizarRankVendedores() {
-        const canvas = el("cc-vend-canvas");
-        if (!canvas || !window.Chart) return;
+        const caixa = el("cc-vend-grafico") || el("cc-vend-canvas")?.parentElement;
+        if (!caixa) return;
         const criterio = el("cc-vend-criterio")?.value || "contratacoes", qtd = Number(el("cc-vend-qtd")?.value) || 15;
         const subF = el("cc-filtro-subsede")?.value || "";
         const base = dados.filter(r => !subF || chaveSubsede(r.subsede) === chaveSubsede(subF));
         const meses = [...new Set(base.map(r => periodoKey(r.periodo_referencia)).filter(Boolean))].sort();
         const periodo = periodoSelecionado() || meses.at(-1) || "", anterior = meses[meses.indexOf(periodo) - 1];
+        const limpar = n => String(n || "").trim().replace(/[.\s]+$/, "");
         const medir = mes => {
           const g = new Map();
           base.forEach(r => {
             if (periodoKey(r.periodo_referencia) !== mes) return;
-            const nome = txt(r.consultor) || "Sem consultor", k = normalize(nome);
-            if (!g.has(k)) g.set(k, { nome, subs: new Set(), contratacoes: 0, ativos: 0, faturamento: 0 });
-            const x = g.get(k);
-            x.subs.add(txt(r.subsede) || "Sem subsede");
+            const nome = limpar(txt(r.consultor)) || "Sem consultor", k = normalize(nome);
+            if (!g.has(k)) g.set(k, { nome, subs: new Map(), contratacoes: 0, ativos: 0, faturamento: 0 });
+            const x = g.get(k), sub = txt(r.subsede) || "Sem subsede";
+            x.subs.set(sub, (x.subs.get(sub) || 0) + 1);
             if (ativo(r)) x.ativos++;
             x.faturamento += valor(r.contribuicao_mensal);
             if (periodoKey(r.data_inicio) === mes) x.contratacoes++;
@@ -9949,37 +9950,29 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const atual = medir(periodo), antes = anterior ? medir(anterior) : new Map();
         const itens = [...atual.entries()].map(([k, x]) => ({ ...x, k, v: x[criterio], antes: antes.get(k)?.[criterio] ?? null }))
           .filter(x => x.v > 0).sort((a, b) => b.v - a.v || a.nome.localeCompare(b.nome, "pt-BR"));
-        const top = itens.slice(0, qtd), total = itens.reduce((t, x) => t + x.v, 0);
+        const top = itens.slice(0, qtd), total = itens.reduce((t, x) => t + x.v, 0), maior = top[0]?.v || 1;
         const moedaC = v => v >= 1e6 ? `R$ ${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : `R$ ${(v / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil`;
         const fmtV = v => criterio === "faturamento" ? moedaC(v) : inteiro(v);
         const nomeCrit = { contratacoes: "contratações", ativos: "jovens ativos", faturamento: "faturamento" }[criterio];
         el("cc-vend-referencia").textContent = periodo
           ? `${periodoLabel(periodo)} · ${nomeCrit} por consultor · ${subF || "todas as subsedes"} · ${itens.length} consultor(es), total ${fmtV(total)}`
           : "Sem período disponível.";
-        const caixa = canvas.parentElement;
-        caixa.style.height = `${Math.max(220, top.length * 34 + 30)}px`;
-        const cor = i => i === 0 ? "#d89b16" : i === 1 ? "#8f9cab" : i === 2 ? "#b56b3a" : "#245b91";
-        const gradiente = (ctx, i) => { const a = ctx.chart.chartArea; if (!a) return cor(i); const g = ctx.chart.ctx.createLinearGradient(a.left, 0, a.right, 0); g.addColorStop(0, cor(i) + "aa"); g.addColorStop(1, cor(i)); return g; };
-        graficoVendedores?.destroy?.();
-        graficoVendedores = new Chart(canvas, {
-          type: "bar",
-          data: { labels: top.map((x, i) => [`${i + 1}º  ${x.nome}`, [...x.subs].join(", ")]),
-            datasets: [{ label: nomeCrit, data: top.map(x => x.v), backgroundColor: ctx => gradiente(ctx, ctx.dataIndex),
-              borderRadius: 8, borderSkipped: false, maxBarThickness: 24, categoryPercentage: .8,
-              datalabels: { display: true, anchor: "end", align: "end", offset: 6, clamp: true, textAlign: "left",
-                color: ctx => cor(ctx.dataIndex) === "#245b91" ? "#17365d" : cor(ctx.dataIndex), font: { weight: "800", size: 11.5 },
-                formatter: (v, ctx) => { const x = top[ctx.dataIndex], d = x.antes == null ? null : v - x.antes;
-                  const share = total > 0 ? ` · ${(v / total * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "";
-                  return `${fmtV(v)}${share}${d == null ? "  (novo)" : d === 0 ? "  (=)" : `  (${d > 0 ? "▲" : "▼"} ${fmtV(Math.abs(d))})`}`; } } }] },
-          options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
-            layout: { padding: { right: 170, top: 4 } },
-            plugins: { legend: { display: false },
-              tooltip: { backgroundColor: "#102744", padding: 12, cornerRadius: 8,
-                callbacks: { title: it => top[it[0].dataIndex].nome, label: c => { const x = top[c.dataIndex]; return [` ${nomeCrit}: ${fmtV(x.v)}`, x.antes == null ? " sem dados no mês anterior" : ` mês anterior: ${fmtV(x.antes)}`, ` jovens ativos: ${inteiro(x.ativos)} · contratações: ${inteiro(x.contratacoes)}`]; } } } },
-            scales: { x: { display: false, beginAtZero: true, grid: { display: false } },
-              y: { grid: { display: false }, border: { display: false },
-                ticks: { color: "#17365d", font: ctx => ({ size: ctx.index < 3 ? 12.5 : 12, weight: ctx.index < 3 ? "800" : "600" }), padding: 8 } } } }
-        });
+        const esc = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+        const pct = v => total > 0 ? `${(v / total * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "";
+        caixa.innerHTML = top.length ? `<ol class="cc-vend-lista">${top.map((x, i) => {
+          const subs = [...x.subs.entries()].sort((a, b) => b[1] - a[1]), principal = subs[0]?.[0] || "";
+          const d = x.antes == null ? null : x.v - x.antes;
+          const mov = d == null ? `<span class="cc-vend-mov novo">novo</span>` : d === 0 ? `<span class="cc-vend-mov igual">= mês anterior</span>`
+            : `<span class="cc-vend-mov ${d > 0 ? "sobe" : "cai"}">${d > 0 ? "▲" : "▼"} ${fmtV(Math.abs(d))}</span>`;
+          const pos = i < 3 ? `<span class="rank-ating-medalha m${i + 1}">${i + 1}º</span>` : `<span class="cc-vend-pos">${i + 1}º</span>`;
+          return `<li class="cc-vend-item ${i < 3 ? `topo m${i + 1}` : ""}" title="${esc(`${x.nome}\nJovens ativos: ${inteiro(x.ativos)} · Contratações: ${inteiro(x.contratacoes)}\nMês anterior: ${x.antes == null ? "sem dados" : fmtV(x.antes)}\nSubsedes: ${subs.map(s => s[0]).join(", ")}`)}">
+            <div class="cc-vend-esq">${pos}</div>
+            <div class="cc-vend-nome"><strong>${esc(x.nome)}</strong>
+              <small>${esc(principal)}${subs.length > 1 ? ` <span class="cc-vend-mais">+${subs.length - 1} subsede${subs.length > 2 ? "s" : ""}</span>` : ""}</small></div>
+            <div class="cc-vend-trilho"><i style="width:${Math.max(2, x.v / maior * 100)}%"></i></div>
+            <div class="cc-vend-num"><strong>${fmtV(x.v)}</strong><small>${pct(x.v)} do total</small></div>
+            <div class="cc-vend-dif">${mov}</div>
+          </li>`; }).join("")}</ol>` : `<p class="muted">Sem dados para o período e filtros escolhidos.</p>`;
       }
       ["cc-vend-criterio", "cc-vend-qtd"].forEach(id => el(id)?.addEventListener("change", renderizarRankVendedores));
 
