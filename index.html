@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-termos1">
+      <link rel="stylesheet" href="./style.css?v=20261216-termos2">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-termos1" defer></script>
+      <script src="./script.js?v=20261216-termos2" defer></script>
 
       <style>
 
@@ -1884,6 +1884,10 @@
                 <div class="tp-graf"><canvas id="tp-g-cresc"></canvas></div></article>
               <article class="tp-painel tp-largo"><h3>Administrativas</h3><p class="tp-nota">Termos que cada administrativa cuidou e quantos dias, em média, levou do envio até entrar no sistema.</p><div class="tp-tabela" id="tp-adm-tabela"></div></article>
               <article class="tp-painel tp-largo"><h3>Termos em análise agora</h3><p class="tp-nota">Aguardando assinatura, análise jurídica e outros ainda não assinados · dias contados desde o envio até hoje.</p><div class="tp-tabela" id="tp-analise"></div></article>
+              <article class="tp-painel tp-largo"><h3>Empresas AG fechadas × jovens ativos</h3>
+                <p class="tp-nota">Termos de Aprendiz assinados (um por CNPJ): verde = a empresa já tem jovem ativo na Carteira, cinza = ainda sem jovem. Em cima: quantas viraram jovem e quantos jovens ativos elas têm.
+                  <select id="tp-conv-por"><option value="mes">Por mês do termo</option><option value="ang">Por angariador</option></select></p>
+                <div class="tp-graf" id="tp-g-conv-caixa"><canvas id="tp-g-conv"></canvas></div></article>
               <article class="tp-painel tp-largo"><h3>Termos AG × jovens na Carteira</h3>
                 <p class="tp-nota" id="tp-cart-nota">Termos de Aprendiz assinados, cruzados pelo CNPJ com a Carteira dos Consultores.</p>
                 <div class="tp-chips" id="tp-cart-filtro"><button type="button" data-f="" class="ativo">Todos</button><button type="button" data-f="com">Com jovens</button><button type="button" data-f="sem">Ainda sem jovens</button></div>
