@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-placar5">
+      <link rel="stylesheet" href="./style.css?v=20261216-vagas1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-placar5" defer></script>
+      <script src="./script.js?v=20261216-vagas1" defer></script>
 
       <style>
 
@@ -1027,9 +1027,9 @@
         <article class="vagas-kpi"><span>Subsedes identificadas</span><strong id="vagas-totalUnidades">0</strong></article>
       </section>
       <section class="vagas-charts" aria-label="Gráficos das vagas">
-        <article class="vagas-panel"><h3>Vagas por status</h3><div class="vagas-chart-area"><canvas id="vagas-graficoStatus" role="img" aria-label="Distribuição de vagas por status"></canvas></div></article>
-        <article class="vagas-panel"><h3>Vagas por subsede</h3><div class="vagas-chart-area"><canvas id="vagas-graficoSubsede" role="img" aria-label="Quantidade de vagas por subsede"></canvas></div></article>
-        <article class="vagas-panel vagas-panel-wide"><h3>Evolução mensal das solicitações</h3><p class="vagas-subtitle">Quantidade de vagas solicitadas ao longo do tempo.</p><div class="vagas-chart-area vagas-chart-tall"><canvas id="vagas-graficoMensal" role="img" aria-label="Evolução mensal das vagas solicitadas"></canvas></div></article>
+        <article class="vagas-panel"><h3>Vagas por status</h3><p class="vagas-subtitle">Verde = fechada · vermelho = cancelada · laranja = aberta/pendente · clique para filtrar.</p><div class="vagas-chart-area"><canvas id="vagas-graficoStatus" role="img" aria-label="Distribuição de vagas por status"></canvas></div></article>
+        <article class="vagas-panel"><h3>Vagas por subsede</h3><p class="vagas-subtitle">Da maior para a menor · clique numa barra para filtrar.</p><div class="vagas-chart-area"><canvas id="vagas-graficoSubsede" role="img" aria-label="Quantidade de vagas por subsede"></canvas></div></article>
+        <article class="vagas-panel vagas-panel-wide"><h3>Evolução mensal das solicitações</h3><p class="vagas-subtitle">Quantidade de vagas solicitadas por mês · verde = mês com mais pedidos · vermelho = mês com menos · tracejado = média.</p><div class="vagas-chart-area vagas-chart-tall"><canvas id="vagas-graficoMensal" role="img" aria-label="Evolução mensal das vagas solicitadas"></canvas></div></article>
         <article class="vagas-panel"><h3>Vagas por faixa etária</h3><p class="vagas-subtitle">Menores: 14 a 18 anos · Maiores: 18 a 24 anos.</p><div class="vagas-chart-area vagas-chart-idade"><canvas id="vagas-graficoIdade" role="img" aria-label="Quantidade de vagas por faixa etária de 14 a 24 anos"></canvas></div><p class="vagas-subtitle" id="vagas-idade-aviso" aria-live="polite"></p></article>
         <article class="vagas-panel"><h3>Vagas solicitadas por curso</h3><p class="vagas-subtitle">Top 5 por página · total de vagas solicitadas no período selecionado.</p><div class="vagas-chart-area vagas-chart-cursos"><canvas id="vagas-graficoCursosAbertas" role="img" aria-label="Ranking paginado dos cursos com mais vagas solicitadas no período"></canvas></div></article>
       </section>
