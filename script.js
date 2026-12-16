@@ -12455,6 +12455,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   const dias = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 864e5);
   const nomeBonito = s => { const t = String(s || "").trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; };
 
+  let vigencias = [];
   let termos = [], prosp = [], ativ = [], cart = new Map(), carteiraMes = null, iniciado = false, carregado = false;
   const graficos = {}, filtroCart = { v: "" };
 
@@ -12484,7 +12485,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     if (!pode) return;
     if (!iniciado) {
       iniciado = true;
-      ["tp-subsede", "tp-mes", "tp-angariador", "tp-adm", "tp-projeto", "tp-origem", "tp-cresc-modo", "tp-conv-por", "tp-parceria", "tp-separar"].forEach(id => $t(id)?.addEventListener("change", renderizar));
+      ["tp-subsede", "tp-mes", "tp-angariador", "tp-adm", "tp-projeto", "tp-origem", "tp-cresc-modo", "tp-conv-por", "tp-parceria", "tp-separar", "tp-ades-por"].forEach(id => $t(id)?.addEventListener("change", renderizar));
       $t("tp-exportar")?.addEventListener("click", exportar);
       $t("tp-pdf")?.addEventListener("click", relatorioPdf);
       $t("tp-link-busca")?.addEventListener("input", () => tabelaLinks(filtrados()));
@@ -12498,7 +12499,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     $t("tp-msg").textContent = "Carregando termos…";
     try {
       const [t, p, a] = await Promise.all([
-        lerTodas("termos_parceria", "id,subsede,aba,id_empresa,nova,origem,angariador,adm,empresa,cnpj,cnpj_num,data_envio,status,data_sistema,tipo,fisico_digital,convenio_parceria,link,adesao_link"),
+        lerTodas("termos_parceria", "id,subsede,aba,id_empresa,nova,origem,angariador,adm,empresa,cnpj,cnpj_num,data_envio,status,data_sistema,tipo,fisico_digital,convenio_parceria,link,adesao_link,obs"),
         lerTodas("termos_assist_prospeccao", "data,assistente,consultora,subsede,empresa,cnpj,resultado,motivo"),
         lerTodas("termos_assist_atividades", "data,assistente,consultora,atividade,descricao,quantidade")
       ]);
@@ -12513,6 +12514,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       ativ = a.map(r => ({ ...r, assistente: nomeBonito(r.assistente), atividade: String(r.atividade || "Outras").replace(/^[^\p{L}\d]+/u, "").trim() || "Outras", mes: (r.data || "").slice(0, 7) }));
       const c = await sbc.rpc("termos_carteira").then(r => r.data || [], () => []);
       cart = new Map(c.map(x => [x.cnpj_num, x])); carteiraMes = c[0]?.ultimo_periodo || null;
+      vigencias = await lerTodas("termos_vigencia", "subsede,id_empresa,angariador,empresa,cnpj,cnpj_num,obs,vencimento,vencimento_texto").catch(() => []);
+      vigencias = vigencias.map(v => ({ ...v, angariador: nomeBonito(v.angariador) || "Não informado", subsede: String(v.subsede || "Curitiba").trim() }));
       const pl = await sbc.from("termos_planilhas").select("subsede,ultima_sync,termos").order("subsede").then(r => r.data || [], () => []);
       const at = await sbc.rpc("termos_atualizacao").then(r => r.data, () => null);
       if (pl.length) $t("tp-atualizado").textContent = `Planilhas: ${pl.map(p => `${p.subsede} (${int(p.termos)} termos · ${p.ultima_sync ? new Date(p.ultima_sync).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—"})`).join(" · ")}`;
@@ -12568,7 +12571,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       kpi("Tempo até entrar no sistema", diasTxt(media(esp)), `média dos assinados · metade sai em até ${diasTxt(mediana(esp))}`) +
       kpi("Em análise agora", int(anal.length), anal.length ? `média de ${diasTxt(media(anal.map(r => r.emAnalise).filter(v => v != null)))} esperando · o mais antigo há ${diasTxt(Math.max(...anal.map(r => r.emAnalise || 0)))}` : "nenhum termo parado", anal.some(r => r.emAnalise > 30) ? "alerta" : "") +
       kpi("Termos AG com jovens", `${int(comJ.length)} <em>de ${int(ag.length)}</em>`, `${pctTxt(comJ.length, ag.length)} das empresas AG assinadas têm jovem ativo · ${int(comJ.reduce((t, r) => t + r.ativos, 0))} jovens`, "destaque");
-    graficoMes(); graficoAngariador(L); graficoCrescimento(); graficoConversao(); tabelaAdm(L); tabelaAnalise(anal); tabelaCarteira(ag); tabelaLinks(L); assistentes();
+    painelVigencia(); graficoMes(); graficoAngariador(L); graficoCrescimento(); graficoAdesao(); graficoConversao(); tabelaAdm(L); tabelaAnalise(anal); tabelaCarteira(ag); tabelaLinks(L); assistentes();
   }
 
   function novo(id, cfg) { const cv = $t(id); if (!cv || typeof Chart === "undefined") return; graficos[id]?.destroy?.(); graficos[id] = new Chart(cv, cfg); }
@@ -12625,6 +12628,52 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               const mais = modo === "acum" && angs.length <= 2 && ant != null && v - ant > 0 ? ` (+${int(v - ant)})` : "";
               return fim ? `${c.dataset.label} ${int(v)}${mais}` : `${int(v)}${mais}`; } },
           tooltip: { ...dica, callbacks: { label: x => ` ${x.dataset.label}: ${int(x.raw)} ${modo === "acum" ? "no ano" : "no mês"}` } } } } });
+  }
+
+  // VIGÊNCIA: empresas da aba de vigência ordenadas pelo vencimento + termos que falam em vigência e não estão na aba
+  function painelVigencia() {
+    const sub = $t("tp-subsede").value, ang = $t("tp-angariador").value;
+    const V = vigencias.filter(v => (!sub || v.subsede === sub) && (!ang || v.angariador === ang));
+    const hojeIso = hoje.toISOString().slice(0, 10);
+    const faltam = v => v.vencimento ? dias(hojeIso, v.vencimento) : null;
+    const lista = [...V].sort((a, b) => (a.vencimento || "9999").localeCompare(b.vencimento || "9999"));
+    const chipV = v => { const f = faltam(v); if (f == null) return `<span class="tp-tag cinza">sem data</span>`; if (f < 0) return `<span class="tp-tag vermelho">vencido há ${int(-f)} dias</span>`;
+      return `<span class="tp-tag ${f <= 90 ? "vermelho" : f <= 180 ? "laranja" : "verde"}">vence em ${f > 60 ? `${int(Math.round(f / 30.4))} meses` : `${int(f)} dias`}</span>`; };
+    $t("tp-vig").innerHTML = tabela([{ t: "Vencimento" }, { t: "Situação" }, { t: "Empresa" }, { t: "CNPJ" }, { t: "Angariador" }, { t: "Subsede" }, { t: "Vigência" }, { t: "Termo" }],
+      lista.map(v => { const t = termos.filter(r => r.cnpj_num && r.cnpj_num === v.cnpj_num).sort((a, b) => (b.data_envio || "").localeCompare(a.data_envio || ""))[0];
+        return [v.vencimento ? dataBR(v.vencimento) : esc(v.vencimento_texto || "—"), chipV(v), `<strong>${esc(v.empresa)}</strong>`, esc(v.cnpj || ""), esc(v.angariador), esc(v.subsede), esc(v.obs || ""), t ? linkCtk(t) : "—"]; }),
+      "Nenhuma empresa na aba de vigência com estes filtros.");
+    // termos cuja linha fala em vigência (OBS, link ou adesão) e o CNPJ não está na aba de vigência
+    const naAba = new Set(vigencias.map(v => v.cnpj_num).filter(Boolean));
+    const fora = termos.filter(r => (!sub || r.subsede === sub) && (!ang || r.angariador === ang) && /vig[eê]ncia/i.test(`${r.obs || ""} ${r.link || ""} ${r.adesao_link || ""}`) && !(r.cnpj_num && naAba.has(r.cnpj_num)));
+    const venc90 = V.filter(v => { const f = faltam(v); return f != null && f <= 90; }).length;
+    $t("tp-vig-alerta").innerHTML = (venc90 ? `<p class="tp-tag vermelho tp-aviso">⚠ ${int(venc90)} termo(s) vencido(s) ou vencendo em até 90 dias.</p>` : "") +
+      (fora.length ? `<div class="tp-aviso-caixa"><strong>⚠ ${int(fora.length)} termo(s) falam em vigência mas a empresa não está na aba "Empresas com Vigência no Termo":</strong>
+        <ul>${fora.map(r => `<li>${esc(r.empresa)} (${esc(r.cnpj || "sem CNPJ")}) · ${esc(r.angariador)} · ${esc(r.subsede)} · enviado ${dataBR(r.data_envio)} — <em>${esc(String(`${r.obs || ""} ${r.adesao_link || ""}`).match(/[^.;]*vig[eê]ncia[^.;]*/i)?.[0] || "vigência")}</em> ${linkCtk(r)}</li>`).join("")}</ul>
+        <small>Cadastre essas empresas na aba de vigência com a data de vencimento para entrarem no controle.</small></div>` : `<p class="tp-vazio">✔ Nenhum termo falando em vigência fora da aba de vigência.</p>`);
+  }
+
+  // ADESÃO AO CARTÃO FUTURO: termos com adesão por mês, angariador ou subsede (empilhado pelo status)
+  function graficoAdesao() {
+    const por = $t("tp-ades-por")?.value || "mes";
+    const base = por === "mes" ? filtrados(true) : filtrados();
+    const chave = r => por === "mes" ? r.mes : por === "ang" ? r.angariador : r.subsede;
+    let grupos = [...new Set(base.map(chave).filter(Boolean))];
+    grupos = por === "mes" ? grupos.sort() : grupos.sort((a, b) => base.filter(r => chave(r) === b && temAdesao(r)).length - base.filter(r => chave(r) === a && temAdesao(r)).length);
+    const tot = grupos.map(g => base.filter(r => chave(r) === g).length), ades = grupos.map(g => base.filter(r => chave(r) === g && temAdesao(r)).length);
+    const sts = [["Assinado", "#e29a2d"], ["Em análise", "#f3c98b"], ["Cancelado", "#d6574f"], ["Sem status", "#c3cbd6"]];
+    const sel = $t("tp-mes").value;
+    const caixa = $t("tp-g-ades-caixa"); if (caixa) caixa.style.height = "300px";
+    novo("tp-g-ades", { type: "bar",
+      data: { labels: grupos.map(g => por === "mes" ? mesRot(g) : g), datasets: sts.map(([st, cor]) => ({ label: st, data: grupos.map(g => base.filter(r => chave(r) === g && temAdesao(r) && r.statusCat === st).length),
+        backgroundColor: grupos.map(g => por === "mes" && sel && g !== sel ? cor + "55" : cor), borderRadius: 4, borderSkipped: false, maxBarThickness: 54 })) },
+      plugins: [{ id: "tpAdes", afterDatasetsDraw(ch) { const { ctx } = ch; ctx.save(); ctx.textAlign = "center";
+        grupos.forEach((g, i) => { let y = Infinity, x = null; ch.data.datasets.forEach((_, d) => { const el = ch.getDatasetMeta(d).data[i]; if (el && !ch.getDatasetMeta(d).hidden) { y = Math.min(y, el.y); x = el.x; } }); if (x == null) return;
+          ctx.fillStyle = TINTA; ctx.font = `900 12.5px ${fonte}`; ctx.fillText(int(ades[i]), x, y - 20); ctx.fillStyle = "#a8620a"; ctx.font = `800 10.5px ${fonte}`; ctx.fillText(`${pctTxt(ades[i], tot[i])} dos termos`, x, y - 7); }); ctx.restore(); } }],
+      options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 36 } },
+        scales: { x: { ...eixoX, stacked: true }, y: { stacked: true, display: false, grace: "14%" } },
+        plugins: { legend: legenda, datalabels: { display: c => c.dataset.data[c.dataIndex] >= 3, color: "#fff", font: { family: fonte, weight: "800", size: 10.5 } },
+          tooltip: { ...dica, mode: "index", callbacks: { footer: it => { const i = it[0].dataIndex; return `${int(ades[i])} de ${int(tot[i])} termos com adesão (${pctTxt(ades[i], tot[i])})`; } } } } } });
   }
 
   // Empresas AG fechadas (assinadas) que já têm jovem ativo × ainda sem jovem, por mês do termo ou por angariador.
@@ -12757,7 +12806,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       </div>
       <h2>Termos por mês</h2>${img("tp-g-mes")}
       <div class="g2"><div><h2>Por angariador</h2>${img("tp-g-ang")}</div><div><h2>Crescimento por consultor</h2>${img("tp-g-cresc")}</div></div>
+      <h2>Adesão ao Cartão Futuro</h2>${img("tp-g-ades")}
       <h2>Empresas AG fechadas × jovens ativos</h2>${img("tp-g-conv")}
+      <h2>Vigência dos termos</h2>${tab(["Vencimento", "Empresa", "CNPJ", "Angariador", "Vigência"], vigencias.filter(v => (!$t("tp-subsede").value || v.subsede === $t("tp-subsede").value) && (!$t("tp-angariador").value || v.angariador === $t("tp-angariador").value)).sort((a, b) => (a.vencimento || "9999").localeCompare(b.vencimento || "9999")).map(v => [v.vencimento ? dataBR(v.vencimento) : esc(v.vencimento_texto || "—"), esc(v.empresa), esc(v.cnpj || ""), esc(v.angariador), esc(v.obs || "")]))}
       <h2>Resumo por angariador</h2>${tab(["Angariador", "Termos", "Assinados", "Prospecção", "Nova parceria", "AG com jovem"], angs.map(x => [esc(x.a), int(x.n), int(x.ass), `${int(x.p)} (${pctTxt(x.p, x.n)})`, `${int(x.nv)} (${pctTxt(x.nv, x.n)})`, int(x.ag)]))}
       <h2>Termos em análise</h2>${tab(["Empresa", "Angariador", "Projeto", "Status", "Enviado", "Dias", "Termo", "Adesão"], anal.map(r => [esc(r.empresa), esc(r.angariador), r.tipoCat || "—", esc(r.status || ""), dataBR(r.data_envio), int(r.emAnalise), lk(r.link, "abrir"), lk(r.adesao_link, "abrir")]))}
       <h2>Termos AG × jovens na Carteira</h2>${tab(["Empresa", "CNPJ", "Angariador", "Termo enviado", "Jovens ativos", "Contratados em 2026"], [...ag].sort((a, b) => b.ativos - a.ativos).map(r => [esc(r.empresa), esc(r.cnpj || ""), esc(r.angariador), dataBR(r.data_envio), r.ativos ? int(r.ativos) : "sem jovem", int(r.contratados)]))}
@@ -12777,6 +12828,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         linhas: L.map(r => [mesRot(r.mes), r.id_empresa || "", r.empresa, r.cnpj, r.angariador, r.adm, r.tipoCat, r.origemCat, r.parceriaCat, r.status, dataBR(r.data_envio), dataBR(r.data_sistema), r.espera ?? "", r.emAnalise ?? "", r.link || "", r.adesao_link || "", r.subsede]) },
       { nome: "AG x Carteira", titulo: "Termos AG assinados × jovens na carteira", colunas: [{ titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Angariador" }, { titulo: "Termo enviado" }, { titulo: "Jovens ativos", tipo: "inteiro" }, { titulo: "Contratados em 2026", tipo: "inteiro" }, { titulo: "1º jovem em 2026" }],
         linhas: ag.map(r => [r.empresa, r.cnpj, r.angariador, dataBR(r.data_envio), r.ativos, r.contratados, dataBR(r.primeiro)]) },
+      { nome: "Vigência", titulo: "Empresas com vigência no termo", colunas: [{ titulo: "Vencimento" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Angariador" }, { titulo: "Subsede" }, { titulo: "Vigência" }],
+        linhas: [...vigencias].sort((a, b) => (a.vencimento || "9999").localeCompare(b.vencimento || "9999")).map(v => [v.vencimento ? dataBR(v.vencimento) : (v.vencimento_texto || ""), v.empresa, v.cnpj, v.angariador, v.subsede, v.obs || ""]) },
       { nome: "Assistentes", titulo: "Prospecção das assistentes", colunas: [{ titulo: "Data" }, { titulo: "Assistente" }, { titulo: "Consultora" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Resultado" }, { titulo: "Motivo" }],
         linhas: prosp.map(r => [dataBR(r.data), r.assistente, r.consultora, r.empresa, r.cnpj, r.resultado, r.motivo]) }
     ]);
