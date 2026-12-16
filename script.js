@@ -1,4 +1,4 @@
-"use strict";
+    "use strict";
 
     let sb = window.sb; // Atualizado novamente nos carregamentos para evitar falha se Supabase iniciar depois do script.
     const $ = id => document.getElementById(id);
@@ -555,6 +555,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         "projecao-section", "projecao-nav-link",
         "contatos-section", "contatos-nav-link",
         "termos-section", "termos-nav-link",
+        "receptivos-section", "receptivos-nav-link",
         "parceiro-section", "parceiro-nav-link"
       ].forEach(id => {
         if ($(id)) $(id).hidden = true;
@@ -811,6 +812,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       if (typeof window.configurarMeusResultados === "function") window.configurarMeusResultados();
       if (typeof window.configurarProjecao === "function") window.configurarProjecao();
       if (typeof window.configurarTermos === "function") window.configurarTermos();
+      if (typeof window.configurarReceptivos === "function") window.configurarReceptivos();
       if (typeof window.carregarAtividadesConsultores === "function") window.carregarAtividadesConsultores();
       if (typeof window.mostrarUltimaAtualizacao === "function") window.mostrarUltimaAtualizacao().catch(() => {});
     }
@@ -12724,4 +12726,204 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   }
 
   window.configurarTermos = () => configurar().catch(e => console.error("Termos:", e));
+})();
+
+/* =====================================================================
+   RECEPTIVOS + FÉRIAS — planilha "Receptivos e Indicações" (Apps Script)
+   Mesmo acesso da tela de Termos (admin ou termos_acessos).
+===================================================================== */
+(() => {
+  const $r = id => document.getElementById(id);
+  const norm = v => String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const int = v => Math.round(Number(v) || 0).toLocaleString("pt-BR");
+  const pctTxt = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%` : "—";
+  const CURTO = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const mesRot = m => m ? `${CURTO[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}` : "—";
+  const dt = s => new Date(s + "T12:00:00");
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const dataBR = s => s ? dt(s).toLocaleDateString("pt-BR") : "—";
+  const diaSem = s => s ? dt(s).toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") : "";
+  const dias = (a, b) => Math.round((dt(b) - dt(a)) / 864e5);
+  const somaDias = (s, n) => { const d = dt(s); d.setDate(d.getDate() + n); return iso(d); };
+  const hoje = iso(new Date());
+  const fonte = "Manrope, 'Segoe UI', Arial, sans-serif", TINTA = "#17365d";
+  const RES = { "Ganho": "#1f9d6b", "Negociação": "#e29a2d", "Perdido": "#d6574f", "Sem cor": "#c3cbd6" };
+  const nomeBonito = s => String(s || "").toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(Da|De|Do|Das|Dos|E)\b/g, x => x.toLowerCase());
+
+  let rec = [], fer = [], cart = new Map(), cartMes = null, iniciado = false, carregado = false;
+  const graficos = {};
+  const sbc = () => window.sb || (typeof sb !== "undefined" ? sb : null);
+
+  async function configurar() {
+    const sec = $r("receptivos-section"), nav = $r("receptivos-nav-link");
+    if (!sec || !nav || typeof currentUser === "undefined" || !currentUser) return;
+    let pode = typeof currentProfile !== "undefined" && currentProfile?.role === "admin";
+    if (!pode) pode = await sbc().rpc("portal_tem_termos").then(r => !!r.data, () => false);
+    sec.hidden = !pode; nav.hidden = !pode;
+    if (!pode) return;
+    if (!iniciado) {
+      iniciado = true;
+      ["rc-projeto", "rc-consultor", "rc-mes", "rc-resultado"].forEach(id => $r(id)?.addEventListener("change", renderizar));
+      $r("rc-busca")?.addEventListener("input", () => lista(filtrados()));
+      $r("rc-exportar")?.addEventListener("click", exportar);
+    }
+    if (!carregado) await carregar();
+  }
+
+  async function carregar() {
+    $r("rc-msg").textContent = "Carregando…";
+    try {
+      const [a, b] = await Promise.all([
+        sbc().from("receptivos").select("id,projeto,consultor,data,texto,empresa,cnpj,cnpj_num,resultado").order("data").range(0, 9999),
+        sbc().from("ferias_equipe").select("*").order("inicio").range(0, 1999)
+      ]);
+      if (a.error) throw a.error; if (b.error) throw b.error;
+      rec = (a.data || []).map(r => ({ ...r, consultor: nomeBonito(r.consultor), mes: (r.data || "").slice(0, 7) }));
+      fer = (b.data || []).map(prepararFerias);
+      const c = await sbc().rpc("receptivos_carteira").then(r => r.data || [], () => []);
+      cart = new Map(c.map(x => [x.receptivo_id, x])); cartMes = c[0]?.ultimo_periodo || null;
+      carregado = true;
+      $r("rc-msg").textContent = rec.length || fer.length ? "" : "Ainda não chegou nada. Confira se o Apps Script da planilha de Receptivos já rodou (enviarReceptivos).";
+      const opc = (id, vals, todos, rot = v => v) => { const s = $r(id), at = s.value; s.replaceChildren(new Option(todos, ""), ...vals.map(v => new Option(rot(v), v))); if ([...s.options].some(o => o.value === at)) s.value = at; };
+      opc("rc-consultor", [...new Set(rec.map(r => r.consultor))].sort((x, y) => x.localeCompare(y, "pt-BR")), "Todos");
+      opc("rc-mes", [...new Set(rec.map(r => r.mes).filter(Boolean))].sort().reverse(), "Todos os meses", mesRot);
+      renderizar();
+    } catch (e) {
+      $r("rc-msg").textContent = /does not exist|schema cache|Could not find/i.test(e.message || "") ? "Falta rodar o SQL receptivos.sql no Supabase." : "Não foi possível ler: " + (e.message || e);
+    }
+  }
+
+  // Férias: dias, retorno (próximo dia útil), banco de horas (número de dias ou data de saída antes)
+  function prepararFerias(f) {
+    const r = { ...f, nome: nomeBonito(f.colaborador) };
+    r.diasFerias = f.inicio && f.fim ? dias(f.inicio, f.fim) + 1 : null;
+    let ret = f.fim ? somaDias(f.fim, 1) : null;
+    while (ret && [0, 6].includes(dt(ret).getDay())) ret = somaDias(ret, 1);
+    r.retorno = ret;
+    const b = String(f.banco || ""), dBanco = b.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/);
+    r.bancoDias = null; r.saida = f.inicio;
+    if (dBanco && f.inicio) {
+      const ano = dBanco[3] ? (dBanco[3].length === 2 ? "20" + dBanco[3] : dBanco[3]) : f.inicio.slice(0, 4);
+      let s = `${ano}-${dBanco[2].padStart(2, "0")}-${dBanco[1].padStart(2, "0")}`;
+      if (s > f.inicio) s = `${Number(ano) - 1}${s.slice(4)}`;
+      r.saida = s; r.bancoDias = dias(s, f.inicio);
+    } else if (/^\d+([.,]\d+)?$/.test(b.trim())) {
+      r.bancoDias = Number(b.replace(",", ".")); r.saida = f.inicio ? somaDias(f.inicio, -Math.round(r.bancoDias)) : null;
+    } else {
+      const m = String(f.observacao || "").match(/(\d+)\s*dias?\s*(?:de\s*)?banco/i);
+      if (m && f.inicio) { r.bancoDias = Number(m[1]); r.saida = somaDias(f.inicio, -r.bancoDias); }
+    }
+    r.status = !f.fim ? "sem data" : hoje > f.fim ? "voltou" : (r.saida || f.inicio) <= hoje ? "ferias" : "proxima";
+    return r;
+  }
+
+  function filtrados() {
+    const p = $r("rc-projeto").value, c = $r("rc-consultor").value, m = $r("rc-mes").value, s = $r("rc-resultado").value;
+    return rec.filter(r => (!p || r.projeto === p) && (!c || r.consultor === c) && (!m || r.mes === m) && (!s || r.resultado === s));
+  }
+
+  const kpi = (rot, val, sub, cls = "") => `<article class="tp-kpi ${cls}"><span>${rot}</span><strong>${val}</strong><small>${sub}</small></article>`;
+  function novo(id, cfg) { const cv = $r(id); if (!cv || typeof Chart === "undefined") return; graficos[id]?.destroy?.(); graficos[id] = new Chart(cv, cfg); }
+  const dica = { backgroundColor: "#102744", padding: 10, cornerRadius: 8, titleFont: { family: fonte, weight: "800" }, bodyFont: { family: fonte } };
+  const legenda = { position: "bottom", labels: { usePointStyle: true, pointStyle: "rectRounded", boxWidth: 10, padding: 14, color: TINTA, font: { family: fonte, weight: "700", size: 11.5 } } };
+  const eixo = { grid: { display: false }, border: { display: false }, ticks: { color: TINTA, font: { family: fonte, weight: "700", size: 11.5 } } };
+
+  function renderizar() {
+    if (!carregado) return;
+    feriasPainel();
+    const L = filtrados(), n = k => L.filter(r => r.resultado === k).length;
+    const ag = L.filter(r => r.projeto === "AG" && r.resultado === "Ganho"), agJ = ag.filter(r => (cart.get(r.id)?.ativos || 0) > 0);
+    $r("rc-kpis").innerHTML =
+      kpi("Receptivos", int(L.length), `${int(L.filter(r => r.projeto === "AG").length)} Aprendiz · ${int(L.filter(r => r.projeto === "GE").length)} Estágio`) +
+      kpi("🟢 Fecharam parceria", int(n("Ganho")), `conversão de ${pctTxt(n("Ganho"), L.length)}`, "destaque") +
+      kpi("🟠 Em negociação", int(n("Negociação")), `${pctTxt(n("Negociação"), L.length)} dos receptivos`) +
+      kpi("🔴 Perdidos", int(n("Perdido")), `${pctTxt(n("Perdido"), L.length)} dos receptivos${n("Sem cor") ? ` · ${int(n("Sem cor"))} sem cor` : ""}`) +
+      kpi("AG fechados com jovem", `${int(agJ.length)} <em>de ${int(ag.length)}</em>`, `${pctTxt(agJ.length, ag.length)} dos receptivos AG ganhos já têm jovem ativo · ${int(agJ.reduce((t, r) => t + (cart.get(r.id)?.ativos || 0), 0))} jovens`);
+    porConsultor(L); porMes(); lista(L);
+  }
+
+  function porConsultor(L) {
+    const cons = [...new Set(L.map(r => r.consultor))].map(c => ({ c, n: L.filter(r => r.consultor === c).length })).sort((a, b) => b.n - a.n);
+    const caixa = $r("rc-g-cons-caixa"); if (caixa) caixa.style.height = `${Math.max(220, cons.length * 38 + 60)}px`;
+    novo("rc-g-cons", { type: "bar", data: { labels: cons.map(x => x.c), datasets: Object.keys(RES).map(k => ({ label: k, data: cons.map(x => L.filter(r => r.consultor === x.c && r.resultado === k).length), backgroundColor: RES[k], borderRadius: 4, borderSkipped: false, barThickness: 22 })) },
+      plugins: [{ id: "rcFim", afterDatasetsDraw(ch) { const { ctx } = ch; ctx.save(); ctx.textBaseline = "middle"; ctx.font = `800 11.5px ${fonte}`; ctx.fillStyle = TINTA;
+        cons.forEach((x, i) => { let xm = 0, y = 0; ch.data.datasets.forEach((_, d) => { const el = ch.getDatasetMeta(d).data[i]; if (el && !ch.getDatasetMeta(d).hidden) { xm = Math.max(xm, el.x); y = el.y; } });
+          ctx.fillText(`${int(x.n)}  ·  ${pctTxt(L.filter(r => r.consultor === x.c && r.resultado === "Ganho").length, x.n)} conv.`, xm + 8, y); }); ctx.restore(); } }],
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, layout: { padding: { right: 104 } }, scales: { x: { stacked: true, display: false }, y: { ...eixo, stacked: true } },
+        plugins: { legend: legenda, datalabels: { display: c => c.dataset.data[c.dataIndex] >= 3, color: "#fff", font: { family: fonte, weight: "800", size: 10.5 } }, tooltip: { ...dica, mode: "index" } } } });
+  }
+
+  function porMes() {
+    const p = $r("rc-projeto").value, c = $r("rc-consultor").value, s = $r("rc-resultado").value, sel = $r("rc-mes").value;
+    const L = rec.filter(r => (!p || r.projeto === p) && (!c || r.consultor === c) && (!s || r.resultado === s));
+    const meses = [...new Set(L.map(r => r.mes).filter(Boolean))].sort();
+    const tot = meses.map(m => L.filter(r => r.mes === m).length), gan = meses.map(m => L.filter(r => r.mes === m && r.resultado === "Ganho").length);
+    novo("rc-g-mes", { type: "bar", data: { labels: meses.map(mesRot), datasets: Object.keys(RES).map(k => ({ label: k, data: meses.map(m => L.filter(r => r.mes === m && r.resultado === k).length), backgroundColor: meses.map(m => !sel || sel === m ? RES[k] : RES[k] + "55"), borderRadius: 4, borderSkipped: false, maxBarThickness: 44 })) },
+      plugins: [{ id: "rcTopo", afterDatasetsDraw(ch) { const { ctx } = ch; ctx.save(); ctx.textAlign = "center";
+        meses.forEach((m, i) => { let y = Infinity, x = null; ch.data.datasets.forEach((_, d) => { const el = ch.getDatasetMeta(d).data[i]; if (el && !ch.getDatasetMeta(d).hidden) { y = Math.min(y, el.y); x = el.x; } }); if (x == null) return;
+          ctx.fillStyle = TINTA; ctx.font = `900 12.5px ${fonte}`; ctx.fillText(int(tot[i]), x, y - 20); ctx.fillStyle = "#16835b"; ctx.font = `800 10.5px ${fonte}`; ctx.fillText(pctTxt(gan[i], tot[i]), x, y - 7); }); ctx.restore(); } }],
+      options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 34 } }, scales: { x: { ...eixo, stacked: true, ticks: { ...eixo.ticks, color: "#5b6b80" } }, y: { stacked: true, display: false, grace: "12%" } },
+        plugins: { legend: legenda, datalabels: { display: c => c.dataset.data[c.dataIndex] >= 4, color: "#fff", font: { family: fonte, weight: "800", size: 10.5 } }, tooltip: { ...dica, mode: "index", callbacks: { footer: it => `Conversão: ${pctTxt(gan[it[0].dataIndex], tot[it[0].dataIndex])}` } } } } });
+  }
+
+  function tabela(cabs, linhas, vazio = "Nada para mostrar com estes filtros.") {
+    if (!linhas.length) return `<p class="tp-vazio">${vazio}</p>`;
+    return `<table><thead><tr>${cabs.map(c => `<th class="${c.n ? "n" : ""}">${c.t}</th>`).join("")}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map((v, i) => `<td class="${cabs[i].n ? "n" : ""}">${v}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  }
+  const chip = r => `<span class="tp-tag ${({ "Ganho": "verde", "Negociação": "laranja", "Perdido": "vermelho" })[r] || "cinza"}">${esc(r)}</span>`;
+
+  function lista(L) {
+    $r("rc-lista-nota").textContent = `Aprendiz: procurado na Carteira${cartMes ? ` de ${mesRot(String(cartMes).slice(0, 7))}` : ""} pelo CNPJ (quando está escrito) ou pelo nome da empresa. Estágio: só o resultado.`;
+    const q = norm($r("rc-busca")?.value || "");
+    const rows = L.filter(r => !q || norm(`${r.empresa} ${r.consultor} ${r.texto}`).includes(q)).sort((a, b) => (b.data || "").localeCompare(a.data || ""));
+    $r("rc-lista").innerHTML = tabela([{ t: "Data" }, { t: "Consultor" }, { t: "Projeto" }, { t: "Empresa" }, { t: "CNPJ" }, { t: "Resultado" }, { t: "Jovens na Carteira", n: 1 }],
+      rows.slice(0, 400).map(r => { const c = cart.get(r.id);
+        const cj = r.projeto !== "AG" ? `<span class="tp-vazio">—</span>` : c?.via ? `<span class="tp-tag ${c.ativos ? "verde" : "cinza"}" title="Achado pelo ${c.via === "cnpj" ? "CNPJ" : "nome"}: ${esc(c.empresa_carteira)}">${c.ativos ? int(c.ativos) + " jovens" : "sem jovem ativo"}</span>` : `<span class="tp-vazio" title="Não achei essa empresa na Carteira">não está na carteira</span>`;
+        return [dataBR(r.data), esc(r.consultor), r.projeto, esc(r.empresa || r.texto), esc(r.cnpj || ""), chip(r.resultado), cj]; }),
+      q ? "Nenhum receptivo com essa busca." : undefined) + (rows.length > 400 ? `<p class="tp-vazio">Mostrando os 400 mais recentes de ${int(rows.length)}.</p>` : "");
+  }
+
+  function feriasPainel() {
+    const F = fer.filter(f => f.inicio && f.fim);
+    const agora = F.filter(f => f.status === "ferias"), prox = F.filter(f => f.status === "proxima").sort((a, b) => (a.saida || a.inicio).localeCompare(b.saida || b.inicio));
+    $r("rc-ferias-kpis").innerHTML =
+      kpi("De férias agora", int(agora.length), agora.length ? agora.map(f => `${f.nome.split(" ")[0]} volta ${dataBR(f.retorno)}`).join(" · ") : "ninguém de férias hoje", agora.length ? "alerta" : "") +
+      kpi("Próximas férias", prox.length ? prox[0].nome.split(" ")[0] : "—", prox.length ? `sai ${dataBR(prox[0].saida || prox[0].inicio)} (em ${int(dias(hoje, prox[0].saida || prox[0].inicio))} dias) · ${int(prox.length)} programada(s)` : "nenhuma programada") +
+      kpi("Pessoas com férias marcadas", int(new Set(F.map(f => f.colaborador)).size), `${int(F.length)} período(s) na planilha`);
+    // linha do tempo: do 1º dia do mês passado até 4 meses à frente (ou até o fim da última férias)
+    const ini0 = (() => { const d = new Date(); d.setMonth(d.getMonth() - 1, 1); return iso(d); })();
+    let fim0 = (() => { const d = new Date(); d.setMonth(d.getMonth() + 4, 0); return iso(d); })();
+    F.forEach(f => { if (f.fim > fim0 && f.fim < somaDias(ini0, 400)) fim0 = f.fim; });
+    const total = dias(ini0, fim0) + 1, pos = s => Math.max(0, Math.min(100, dias(ini0, s) / total * 100));
+    const meses = []; for (let d = dt(ini0); iso(d) <= fim0; d.setMonth(d.getMonth() + 1, 1)) meses.push(iso(d));
+    const vis = F.filter(f => f.fim >= ini0 && (f.saida || f.inicio) <= fim0);
+    const pessoas = [...new Set(vis.map(f => f.nome))];
+    $r("rc-gantt").innerHTML = !vis.length ? `<p class="tp-vazio">Nenhuma férias entre ${mesRot(ini0.slice(0, 7))} e ${mesRot(fim0.slice(0, 7))}.</p>` :
+      `<div class="rc-g-cab"><span></span><div class="rc-g-trilho">${meses.map(m => `<i style="left:${pos(m)}%">${mesRot(m.slice(0, 7))}</i>`).join("")}</div></div>` +
+      pessoas.map(p => `<div class="rc-g-linha"><span>${esc(p)}</span><div class="rc-g-trilho">${meses.map(m => `<b style="left:${pos(m)}%"></b>`).join("")}<em class="rc-hoje" style="left:${pos(hoje)}%"></em>
+        ${vis.filter(f => f.nome === p).map(f => `${f.bancoDias && f.saida < f.inicio ? `<s class="rc-banco" style="left:${pos(f.saida)}%;width:${pos(f.inicio) - pos(f.saida)}%" title="Banco de horas: ${int(f.bancoDias)} dia(s)"></s>` : ""}<a class="rc-barra ${f.status}" style="left:${pos(f.inicio)}%;width:${Math.max(1, pos(somaDias(f.fim, 1)) - pos(f.inicio))}%" title="${esc(`${p}: ${dataBR(f.saida)} a ${dataBR(f.fim)} · volta ${dataBR(f.retorno)}${f.observacao ? " · " + f.observacao : ""}`)}">${int(f.diasFerias)}d</a>`).join("")}</div></div>`).join("");
+    const st = f => f.status === "ferias" ? `<span class="tp-tag laranja">de férias · volta em ${int(dias(hoje, f.retorno))} dia(s)</span>` : f.status === "proxima" ? `<span class="tp-tag verde">sai em ${int(dias(hoje, f.saida || f.inicio))} dia(s)</span>` : `<span class="tp-tag cinza">já voltou</span>`;
+    const ordem = { ferias: 0, proxima: 1, voltou: 2 };
+    $r("rc-ferias-tabela").innerHTML = tabela([{ t: "Colaborador" }, { t: "Sai" }, { t: "Férias" }, { t: "Volta" }, { t: "Dias de férias", n: 1 }, { t: "Banco de horas", n: 1 }, { t: "Situação" }, { t: "Observação" }],
+      [...F].sort((a, b) => ordem[a.status] - ordem[b.status] || (a.inicio || "").localeCompare(b.inicio || "")).map(f => [
+        `<strong>${esc(f.nome)}</strong>${f.periodo > 1 ? ` <small class="tp-vazio">${f.periodo}º período</small>` : ""}`,
+        `${dataBR(f.saida || f.inicio)} <small class="tp-vazio">${diaSem(f.saida || f.inicio)}</small>`,
+        `${dataBR(f.inicio)} a ${dataBR(f.fim)}`, `${dataBR(f.retorno)} <small class="tp-vazio">${diaSem(f.retorno)}</small>`,
+        int(f.diasFerias), f.bancoDias ? `${int(f.bancoDias)} dia(s)` : "—", st(f),
+        esc(f.observacao || "") + (f.datas_ajustadas ? ` <span class="tp-tag laranja" title="Na planilha o fim estava antes do início: considerei o fim no ano seguinte">conferir o ano na planilha</span>` : "")]),
+      "Nenhuma férias com data na planilha.");
+  }
+
+  function exportar() {
+    if (!carregado || typeof window.baixarExcel !== "function") return;
+    window.baixarExcel("receptivos-e-ferias.xlsx", [
+      { nome: "Receptivos", titulo: "Receptivos", colunas: [{ titulo: "Data" }, { titulo: "Consultor" }, { titulo: "Projeto" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Resultado" }, { titulo: "Jovens ativos (AG)", tipo: "inteiro" }, { titulo: "Texto na planilha" }],
+        linhas: filtrados().map(r => [dataBR(r.data), r.consultor, r.projeto, r.empresa, r.cnpj, r.resultado, r.projeto === "AG" ? (cart.get(r.id)?.ativos || 0) : "", r.texto]) },
+      { nome: "Férias", titulo: "Férias da equipe", colunas: [{ titulo: "Colaborador" }, { titulo: "Sai" }, { titulo: "Início" }, { titulo: "Fim" }, { titulo: "Volta" }, { titulo: "Dias de férias", tipo: "inteiro" }, { titulo: "Banco (dias)", tipo: "inteiro" }, { titulo: "Observação" }],
+        linhas: fer.map(f => [f.nome, dataBR(f.saida), dataBR(f.inicio), dataBR(f.fim), dataBR(f.retorno), f.diasFerias ?? "", f.bancoDias ?? "", f.observacao || ""]) }
+    ]);
+  }
+
+  window.configurarReceptivos = () => configurar().catch(e => console.error("Receptivos:", e));
 })();
