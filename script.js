@@ -9924,6 +9924,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       }
       // Ranking de vendedores: barras deitadas com os consultores que mais contrataram (ou com mais jovens/faturamento) no mês.
       let graficoVendedores = null;
+      let ultimoRankVend = null;
       function renderizarRankVendedores() {
         const caixa = el("cc-vend-grafico") || el("cc-vend-canvas")?.parentElement;
         if (!caixa) return;
@@ -9959,6 +9960,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           : "Sem período disponível.";
         const esc = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
         const pct = v => total > 0 ? `${(v / total * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "";
+        ultimoRankVend = { top, total, fmtV, pct, nomeCrit, ref: el("cc-vend-referencia").textContent, criterio };
         caixa.innerHTML = top.length ? `<ol class="cc-vend-lista">${top.map((x, i) => {
           const subs = [...x.subs.entries()].sort((a, b) => b[1] - a[1]), principal = subs[0]?.[0] || "";
           const d = x.antes == null ? null : x.v - x.antes;
@@ -9975,6 +9977,76 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           </li>`; }).join("")}</ol>` : `<p class="muted">Sem dados para o período e filtros escolhidos.</p>`;
       }
       ["cc-vend-criterio", "cc-vend-qtd"].forEach(id => el(id)?.addEventListener("change", renderizarRankVendedores));
+      // Baixar o ranking: desenha a imagem num canvas próprio (sem bibliotecas) e baixa como PNG,
+      // ou abre uma página pronta para "Salvar como PDF".
+      function imagemRankVendedores() {
+        const R = ultimoRankVend;
+        if (!R || !R.top.length) { alert("Não há dados no ranking para baixar."); return null; }
+        const W = 1200, PAD = 36, TOPO = 130, LINHA = 58, RODAPE = 60, esc = 2;
+        const H = TOPO + R.top.length * LINHA + RODAPE;
+        const cv = document.createElement("canvas"); cv.width = W * esc; cv.height = H * esc;
+        const c = cv.getContext("2d"); c.scale(esc, esc);
+        const F = (peso, tam) => `${peso} ${tam}px Manrope, "Segoe UI", Arial, sans-serif`;
+        const ret = (x, y, w, h, r) => { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); };
+        const corte = (t, max) => { t = String(t); if (c.measureText(t).width <= max) return t; while (t.length > 1 && c.measureText(t + "…").width > max) t = t.slice(0, -1); return t + "…"; };
+        c.fillStyle = "#ffffff"; c.fillRect(0, 0, W, H);
+        c.fillStyle = "#17365d"; c.fillRect(PAD, 34, 5, 30);
+        c.font = F(800, 26); c.textBaseline = "middle"; c.fillText("Ranking de vendedores", PAD + 16, 50);
+        c.font = F(500, 14); c.fillStyle = "#6b7a8f"; c.fillText(corte(R.ref, W - PAD * 2), PAD, 88);
+        const ouro = ["#d89b16", "#8f9cab", "#b56b3a"], claro = ["#f3d27a", "#d5dce4", "#e9b996"];
+        const xNome = PAD + 64, xBarra = 400, wBarra = 470, xNum = 1000, xDif = W - PAD, maior = R.top[0].v || 1;
+        R.top.forEach((x, i) => {
+          const y = TOPO + i * LINHA, cy = y + LINHA / 2 - 4;
+          ret(PAD, y, W - PAD * 2, LINHA - 8, 12);
+          c.fillStyle = i < 3 ? "#fffaf0" : "#ffffff"; c.fill(); c.strokeStyle = i < 3 ? "#f1e2c2" : "#e6ebf2"; c.lineWidth = 1; c.stroke();
+          c.textAlign = "center";
+          if (i < 3) { c.beginPath(); c.arc(PAD + 32, cy, 16, 0, Math.PI * 2); c.fillStyle = ouro[i]; c.fill(); c.fillStyle = "#fff"; c.font = F(900, 13); }
+          else { c.fillStyle = "#17365d"; c.font = F(800, 16); }
+          c.fillText(`${i + 1}º`, PAD + 32, cy + 1);
+          c.textAlign = "left";
+          const subs = [...x.subs.entries()].sort((a, b) => b[1] - a[1]);
+          c.fillStyle = "#17365d"; c.font = F(800, 15); c.fillText(corte(x.nome, xBarra - xNome - 20), xNome, cy - 9);
+          c.fillStyle = "#6b7a8f"; c.font = F(500, 12);
+          c.fillText(corte((subs[0]?.[0] || "") + (subs.length > 1 ? `  +${subs.length - 1} subsede${subs.length > 2 ? "s" : ""}` : ""), xBarra - xNome - 20), xNome, cy + 10);
+          ret(xBarra, cy - 7, wBarra, 14, 7); c.fillStyle = "#eef2f8"; c.fill();
+          const g = c.createLinearGradient(xBarra, 0, xBarra + wBarra, 0);
+          g.addColorStop(0, i < 3 ? claro[i] : "#7fa6dc"); g.addColorStop(1, i < 3 ? ouro[i] : "#245b91");
+          ret(xBarra, cy - 7, Math.max(8, x.v / maior * wBarra), 14, 7); c.fillStyle = g; c.fill();
+          c.textAlign = "right"; c.fillStyle = "#17365d"; c.font = F(900, 18); c.fillText(R.fmtV(x.v), xNum, cy - 8);
+          c.fillStyle = "#8a97a8"; c.font = F(500, 11.5); c.fillText(`${R.pct(x.v)} do total`, xNum, cy + 11);
+          const d = x.antes == null ? null : x.v - x.antes;
+          const txt = d == null ? "novo" : d === 0 ? "=" : `${d > 0 ? "▲" : "▼"} ${R.fmtV(Math.abs(d))}`;
+          const [fundo, cor] = d == null ? ["#e8f0fe", "#245b91"] : d === 0 ? ["#eef2f8", "#6b7a8f"] : d > 0 ? ["#e3f5ec", "#16835b"] : ["#fbe7e5", "#b42318"];
+          c.font = F(800, 12); const wc = c.measureText(txt).width + 20;
+          ret(xDif - 14 - wc, cy - 12, wc, 24, 12); c.fillStyle = fundo; c.fill();
+          c.fillStyle = cor; c.textAlign = "center"; c.fillText(txt, xDif - 14 - wc / 2, cy + 1);
+          c.textAlign = "left";
+        });
+        c.fillStyle = "#8a97a8"; c.font = F(500, 12);
+        c.fillText(`À direita: diferença para o mês anterior · Portal BI GERAR · gerado em ${new Date().toLocaleString("pt-BR")}`, PAD, H - 30);
+        return cv;
+      }
+      function nomeArquivoRank() {
+        const R = ultimoRankVend; return `Ranking de vendedores - ${R.nomeCrit} - ${(R.ref.split(" · ")[0] || "").replace(/[^\p{L}\d ]/gu, "")}`.trim();
+      }
+      el("cc-vend-png")?.addEventListener("click", () => {
+        const cv = imagemRankVendedores(); if (!cv) return;
+        const a = document.createElement("a"); a.download = nomeArquivoRank() + ".png"; a.href = cv.toDataURL("image/png");
+        document.body.appendChild(a); a.click(); a.remove();
+      });
+      el("cc-vend-pdf")?.addEventListener("click", () => {
+        const cv = imagemRankVendedores(); if (!cv) return;
+        const w = window.open("", "_blank");
+        if (!w) { alert("O navegador bloqueou a janela. Libere os pop-ups do portal e tente de novo."); return; }
+        w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${nomeArquivoRank()}</title>
+          <style>@page{size:A4 portrait;margin:10mm}html,body{margin:0;background:#fff}img{width:100%;display:block}
+          .dica{font:14px Arial,sans-serif;color:#17365d;background:#e8f0fe;padding:10px 14px;margin:0 0 10px;border-radius:8px}@media print{.dica{display:none}}</style></head>
+          <body><p class="dica">Na janela de impressão, escolha <b>Salvar como PDF</b> em “Destino”.</p><img src="${cv.toDataURL("image/png")}" alt="Ranking de vendedores"></body></html>`);
+        w.document.close();
+        const img = w.document.querySelector("img");
+        const imprimir = () => setTimeout(() => { w.focus(); w.print(); }, 200);
+        if (img.complete) imprimir(); else img.onload = imprimir;
+      });
 
       function renderizar() { const lista=filtros(); atualizarKpis(lista); renderizarMetas(lista); renderizarRanking(); renderizarRankVendedores(); atualizarGraficos(lista); graficoEvolucaoMeta(); if(el("cc-pagina"))el("cc-pagina").value="1"; atualizarTabela(lista); }
       function mensagem(texto,tipo="info"){const m=el("cc-mensagem");if(m){m.textContent=texto;m.dataset.tipo=tipo;}}
