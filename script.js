@@ -8524,6 +8524,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         u.cel[k] = { n: bf + bj, de: (g.pf != null) + (g.pj != null), pf: g.pf, pj: g.pj };
         por.set(g.nome, u);
       }));
+      // Só entra quem tem meta no mês escolhido (unidade encerrada, como Chapecó no Estágio, sai do placar).
+      const ativasNoMes = new Set(calc(mesAtual).map(g => g.nome));
+      [...por.keys()].forEach(k => { if (!ativasNoMes.has(k)) por.delete(k); });
       const total = u => u.fat + u.jov;
       const chave = u => ordem === "fat" ? u.fat : ordem === "jov" ? u.jov : total(u);
       const lista = [...por.values()].sort((a, b) => chave(b) - chave(a) || b.ambas - a.ambas || a.nome.localeCompare(b.nome, "pt-BR"));
@@ -9027,7 +9030,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const g = {};
         metasEstagioRegistros.forEach(r => {
           if (String(r.data).slice(0, 7) !== m || !estagioNoFiltro(r, unidade)) return;
-          const nome = String(r.unidade || "").trim() || "Sem identificação";
+          // Nome padronizado igual ao Aprendiz: Polos Curitiba entra em Curitiba, "Grande Floripa" vira "Grande Florianópolis",
+          // "Joinville+Itajaí" vira "Joinville e Itajaí".
+          const nome = regionalMeta(String(r.unidade || "").trim()) || "Sem identificação";
           const a = g[nome] || (g[nome] = { nome, estado: estadoDaSubsede(nome), f: 0, mf: 0, j: 0, mj: 0 });
           a.f += Number(r.faturado) || 0; a.mf += Number(r.meta_faturamento) || 0; a.j += Number(r.numero_jovens) || 0; a.mj += Number(r.meta_numero_jovens) || 0;
         });
