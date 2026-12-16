@@ -554,6 +554,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         "meus-resultados-section", "meus-resultados-nav-link",
         "projecao-section", "projecao-nav-link",
         "contatos-section", "contatos-nav-link",
+        "termos-section", "termos-nav-link",
         "parceiro-section", "parceiro-nav-link"
       ].forEach(id => {
         if ($(id)) $(id).hidden = true;
@@ -809,6 +810,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       configurarAcessoMetasEstagio();
       if (typeof window.configurarMeusResultados === "function") window.configurarMeusResultados();
       if (typeof window.configurarProjecao === "function") window.configurarProjecao();
+      if (typeof window.configurarTermos === "function") window.configurarTermos();
       if (typeof window.carregarAtividadesConsultores === "function") window.carregarAtividadesConsultores();
       if (typeof window.mostrarUltimaAtualizacao === "function") window.mostrarUltimaAtualizacao().catch(() => {});
     }
@@ -12424,3 +12426,244 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
 })();
 
+
+/* =====================================================================
+   TERMOS DE PARCERIA — planilha Google Sheets → tabela termos_parceria
+   (Apps Script "Termos de Parceria"). Só admin ou quem está em termos_acessos.
+===================================================================== */
+(() => {
+  const $t = id => document.getElementById(id);
+  const norm = v => String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const int = v => Math.round(Number(v) || 0).toLocaleString("pt-BR");
+  const pctTxt = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%` : "—";
+  const MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const CURTO = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const mesRot = m => m ? `${CURTO[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}` : "—";
+  const dataBR = d => d ? new Date(d + "T12:00:00").toLocaleDateString("pt-BR") : "—";
+  const fonte = "Manrope, 'Segoe UI', Arial, sans-serif", TINTA = "#17365d";
+  const COR_ORIGEM = { "Prospecção": "#245b91", "Receptivo": "#2bb3a3", "Aditivo": "#e29a2d", "Outros": "#9b6bd6", "Não informado": "#c3cbd6" };
+  const ORIGENS = Object.keys(COR_ORIGEM);
+  const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+  const dias = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 864e5);
+  const nomeBonito = s => { const t = String(s || "").trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; };
+
+  let termos = [], prosp = [], ativ = [], cart = new Map(), carteiraMes = null, iniciado = false, carregado = false;
+  const graficos = {}, filtroCart = { v: "" };
+
+  const origemDe = o => { const n = norm(o); if (!n) return "Não informado"; if (n.startsWith("prospec")) return "Prospecção"; if (n.startsWith("recept")) return "Receptivo"; if (n.includes("aditivo")) return "Aditivo"; return "Outros"; };
+  const statusDe = s => { const n = norm(s); if (!n) return "Sem status"; if (n.startsWith("assinado")) return "Assinado"; if (n.startsWith("cancel")) return "Cancelado"; return "Em análise"; };
+  const tipoDe = t => { const n = norm(t).toUpperCase(); return n.includes("AG") ? "AG" : n.includes("GE") ? "GE" : ""; };
+  const mesDaAba = a => { const n = norm(a), i = MESES.findIndex(m => n.startsWith(m)), ano = (n.match(/(\d{2,4})\s*$/) || [])[1]; return i < 0 ? "" : `${ano ? (ano.length === 2 ? "20" + ano : ano) : hoje.getFullYear()}-${String(i + 1).padStart(2, "0")}`; };
+
+  async function lerTodas(tabela, campos) {
+    const sbc = window.sb || (typeof sb !== "undefined" ? sb : null), out = [];
+    for (let i = 0; i < 20000; i += 1000) {
+      const { data, error } = await sbc.from(tabela).select(campos).range(i, i + 999);
+      if (error) throw error;
+      out.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
+    return out;
+  }
+
+  async function configurar() {
+    const sec = $t("termos-section"), nav = $t("termos-nav-link");
+    if (!sec || !nav || typeof currentUser === "undefined" || !currentUser) return;
+    const sbc = window.sb || (typeof sb !== "undefined" ? sb : null);
+    let pode = typeof currentProfile !== "undefined" && currentProfile?.role === "admin";
+    if (!pode) pode = await sbc.rpc("portal_tem_termos").then(r => !!r.data, () => false);
+    sec.hidden = !pode; nav.hidden = !pode;
+    if (!pode) return;
+    if (!iniciado) {
+      iniciado = true;
+      ["tp-mes", "tp-angariador", "tp-adm", "tp-projeto", "tp-origem", "tp-cresc-modo"].forEach(id => $t(id)?.addEventListener("change", renderizar));
+      $t("tp-exportar")?.addEventListener("click", exportar);
+      $t("tp-cart-filtro")?.addEventListener("click", e => { const b = e.target.closest("button[data-f]"); if (!b) return; filtroCart.v = b.dataset.f; [...$t("tp-cart-filtro").children].forEach(x => x.classList.toggle("ativo", x === b)); renderizar(); });
+    }
+    if (!carregado) await carregar();
+  }
+
+  async function carregar() {
+    const sbc = window.sb || (typeof sb !== "undefined" ? sb : null);
+    $t("tp-msg").textContent = "Carregando termos…";
+    try {
+      const [t, p, a] = await Promise.all([
+        lerTodas("termos_parceria", "id,aba,id_empresa,nova,origem,angariador,adm,empresa,cnpj,cnpj_num,data_envio,status,data_sistema,tipo,fisico_digital,convenio_parceria,link"),
+        lerTodas("termos_assist_prospeccao", "data,assistente,consultora,subsede,empresa,cnpj,resultado,motivo"),
+        lerTodas("termos_assist_atividades", "data,assistente,consultora,atividade,descricao,quantidade")
+      ]);
+      termos = t.map(r => {
+        const status = statusDe(r.status), mes = (r.data_envio || "").slice(0, 7) || mesDaAba(r.aba);
+        const espera = r.data_envio && r.data_sistema ? Math.max(0, dias(r.data_envio, r.data_sistema)) : null;
+        const emAnalise = status === "Em análise" && r.data_envio ? Math.max(0, dias(r.data_envio, hoje.toISOString().slice(0, 10))) : null;
+        return { ...r, angariador: nomeBonito(r.angariador) || "Não informado", adm: nomeBonito(r.adm) || "Não informado", origemCat: origemDe(r.origem), statusCat: status, tipoCat: tipoDe(r.tipo), mes, espera, emAnalise, nova: norm(r.nova).startsWith("s") };
+      });
+      prosp = p.map(r => ({ ...r, assistente: nomeBonito(r.assistente), mes: (r.data || "").slice(0, 7) }));
+      ativ = a.map(r => ({ ...r, assistente: nomeBonito(r.assistente), atividade: String(r.atividade || "Outras").replace(/^[^\p{L}\d]+/u, "").trim() || "Outras", mes: (r.data || "").slice(0, 7) }));
+      const c = await sbc.rpc("termos_carteira").then(r => r.data || [], () => []);
+      cart = new Map(c.map(x => [x.cnpj_num, x])); carteiraMes = c[0]?.ultimo_periodo || null;
+      const at = await sbc.rpc("termos_atualizacao").then(r => r.data, () => null);
+      if (at?.ultima_sync) $t("tp-atualizado").textContent = `Planilha de Termos de Parceria · atualizado em ${new Date(at.ultima_sync).toLocaleString("pt-BR")} (${int(at.linhas)} termos).`;
+      carregado = true;
+      $t("tp-msg").textContent = termos.length ? "" : "Ainda não chegou nenhum termo. Confira se o Apps Script da planilha já rodou (enviarTermos).";
+      preencherFiltros(); renderizar();
+    } catch (e) {
+      $t("tp-msg").textContent = /does not exist|schema cache|Could not find/i.test(e.message || "") ? "Falta rodar o SQL termos.sql no Supabase." : "Não foi possível ler os termos: " + (e.message || e);
+    }
+  }
+
+  function preencherFiltros() {
+    const opc = (id, valores, todos) => { const s = $t(id), atual = s.value; s.replaceChildren(new Option(todos, ""), ...valores.map(v => new Option(v.rot || v, v.val ?? v))); if ([...s.options].some(o => o.value === atual)) s.value = atual; };
+    const meses = [...new Set(termos.map(r => r.mes).filter(Boolean))].sort().reverse();
+    opc("tp-mes", meses.map(m => ({ val: m, rot: mesRot(m) })), "Todos os meses");
+    opc("tp-angariador", [...new Set(termos.map(r => r.angariador))].sort((a, b) => a.localeCompare(b, "pt-BR")), "Todos");
+    opc("tp-adm", [...new Set(termos.map(r => r.adm))].sort((a, b) => a.localeCompare(b, "pt-BR")), "Todas");
+  }
+
+  function filtrados(ignorarMes = false) {
+    const mes = $t("tp-mes").value, ang = $t("tp-angariador").value, adm = $t("tp-adm").value, proj = $t("tp-projeto").value, org = $t("tp-origem").value;
+    return termos.filter(r => (ignorarMes || !mes || r.mes === mes) && (!ang || r.angariador === ang) && (!adm || r.adm === adm) && (!proj || r.tipoCat === proj) && (!org || r.origemCat === org));
+  }
+
+  const media = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+  const mediana = arr => { if (!arr.length) return null; const s = [...arr].sort((a, b) => a - b), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const diasTxt = v => v == null ? "—" : `${Math.round(v).toLocaleString("pt-BR")} dia${Math.round(v) === 1 ? "" : "s"}`;
+
+  // AG assinados, um por CNPJ (o mais recente), com os jovens da carteira
+  function agCarteira(lista) {
+    const porCnpj = new Map();
+    lista.filter(r => r.tipoCat === "AG" && r.statusCat === "Assinado" && r.cnpj_num).forEach(r => {
+      const a = porCnpj.get(r.cnpj_num); if (!a || (r.data_envio || "") > (a.data_envio || "")) porCnpj.set(r.cnpj_num, r);
+    });
+    return [...porCnpj.values()].map(r => { const c = cart.get(r.cnpj_num) || {}; return { ...r, ativos: c.ativos || 0, contratados: c.contratados || 0, primeiro: c.primeiro_inicio || null, consCart: c.consultor || "" }; });
+  }
+
+  function kpi(rot, val, sub, cls = "") { return `<article class="tp-kpi ${cls}"><span>${rot}</span><strong>${val}</strong><small>${sub}</small></article>`; }
+
+  function renderizar() {
+    if (!carregado) return;
+    const L = filtrados();
+    const ass = L.filter(r => r.statusCat === "Assinado"), canc = L.filter(r => r.statusCat === "Cancelado"), anal = L.filter(r => r.statusCat === "Em análise");
+    const pro = L.filter(r => r.origemCat === "Prospecção").length, rec = L.filter(r => r.origemCat === "Receptivo").length;
+    const esp = ass.map(r => r.espera).filter(v => v != null);
+    const ag = agCarteira(L), comJ = ag.filter(r => r.ativos > 0);
+    $t("tp-kpis").innerHTML =
+      kpi("Termos enviados", int(L.length), `${int(ass.length)} assinados · ${int(anal.length)} em análise · ${int(canc.length)} cancelados`) +
+      kpi("Empresas novas", int(L.filter(r => r.nova).length), `${pctTxt(L.filter(r => r.nova).length, L.length)} dos termos são de empresa nova`) +
+      kpi("Prospecção × receptivo", `${int(pro)} <em>×</em> ${int(rec)}`, `${pctTxt(pro, pro + rec)} vieram de prospecção · ${int(L.length - pro - rec)} aditivos/outros/sem origem`) +
+      kpi("Tempo até entrar no sistema", diasTxt(media(esp)), `média dos assinados · metade sai em até ${diasTxt(mediana(esp))}`) +
+      kpi("Em análise agora", int(anal.length), anal.length ? `média de ${diasTxt(media(anal.map(r => r.emAnalise).filter(v => v != null)))} esperando · o mais antigo há ${diasTxt(Math.max(...anal.map(r => r.emAnalise || 0)))}` : "nenhum termo parado", anal.some(r => r.emAnalise > 30) ? "alerta" : "") +
+      kpi("Termos AG com jovens", `${int(comJ.length)} <em>de ${int(ag.length)}</em>`, `${pctTxt(comJ.length, ag.length)} das empresas AG assinadas têm jovem ativo · ${int(comJ.reduce((t, r) => t + r.ativos, 0))} jovens`, "destaque");
+    graficoMes(); graficoAngariador(L); graficoCrescimento(); tabelaAdm(L); tabelaAnalise(anal); tabelaCarteira(ag); assistentes();
+  }
+
+  function novo(id, cfg) { const cv = $t(id); if (!cv || typeof Chart === "undefined") return; graficos[id]?.destroy?.(); graficos[id] = new Chart(cv, cfg); }
+  const dica = { backgroundColor: "#102744", padding: 10, cornerRadius: 8, titleFont: { family: fonte, weight: "800" }, bodyFont: { family: fonte } };
+  const legenda = { position: "bottom", labels: { usePointStyle: true, pointStyle: "rectRounded", boxWidth: 10, padding: 14, color: TINTA, font: { family: fonte, weight: "700", size: 11.5 } } };
+  const eixoX = { grid: { display: false }, border: { display: false }, ticks: { color: "#5b6b80", font: { family: fonte, weight: "700", size: 11.5 } } };
+
+  function graficoMes() {
+    const L = filtrados(true), meses = [...new Set(L.map(r => r.mes).filter(Boolean))].sort();
+    const sel = $t("tp-mes").value;
+    const tot = meses.map(m => L.filter(r => r.mes === m).length), assM = meses.map(m => L.filter(r => r.mes === m && r.statusCat === "Assinado").length);
+    const topo = { id: "tpTopo", afterDatasetsDraw(ch) {
+      const { ctx } = ch, ult = ch.getDatasetMeta(ch.data.datasets.length - 1);
+      ctx.save(); ctx.textAlign = "center"; ctx.fillStyle = TINTA;
+      meses.forEach((m, i) => { let y = Infinity; ch.data.datasets.forEach((_, d) => { const el = ch.getDatasetMeta(d).data[i]; if (el && !ch.getDatasetMeta(d).hidden) y = Math.min(y, el.y); }); const x = ult.data[i]?.x; if (x == null || !Number.isFinite(y)) return;
+        ctx.font = `900 13px ${fonte}`; ctx.fillText(int(tot[i]), x, y - 20); ctx.font = `700 10.5px ${fonte}`; ctx.fillStyle = "#16835b"; ctx.fillText(`${int(assM[i])} assin.`, x, y - 7); ctx.fillStyle = TINTA; });
+      ctx.restore(); } };
+    novo("tp-g-mes", { type: "bar", data: { labels: meses.map(mesRot), datasets: ORIGENS.map(o => ({ label: o, data: meses.map(m => L.filter(r => r.mes === m && r.origemCat === o).length), backgroundColor: meses.map(m => !sel || sel === m ? COR_ORIGEM[o] : COR_ORIGEM[o] + "55"), borderRadius: 4, borderSkipped: false, maxBarThickness: 54 })) },
+      plugins: [topo],
+      options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 34 } }, scales: { x: { ...eixoX, stacked: true }, y: { stacked: true, display: false, grace: "12%" } },
+        plugins: { legend: legenda, datalabels: { display: c => c.dataset.data[c.dataIndex] >= 6, color: "#fff", font: { family: fonte, weight: "800", size: 10.5 } }, tooltip: { ...dica, mode: "index", callbacks: { footer: it => `Total: ${int(tot[it[0].dataIndex])} · assinados: ${int(assM[it[0].dataIndex])}` } } } } });
+  }
+
+  function graficoAngariador(L) {
+    const angs = [...new Set(L.map(r => r.angariador))].map(a => ({ a, n: L.filter(r => r.angariador === a).length })).sort((x, y) => y.n - x.n);
+    const caixa = $t("tp-g-ang-caixa"); if (caixa) caixa.style.height = `${Math.max(220, angs.length * 34 + 60)}px`;
+    novo("tp-g-ang", { type: "bar", data: { labels: angs.map(x => x.a), datasets: ORIGENS.map(o => ({ label: o, data: angs.map(x => L.filter(r => r.angariador === x.a && r.origemCat === o).length), backgroundColor: COR_ORIGEM[o], borderRadius: 4, borderSkipped: false, barThickness: 20 })) },
+      plugins: [{ id: "tpFim", afterDatasetsDraw(ch) { const { ctx } = ch; ctx.save(); ctx.textBaseline = "middle"; ctx.font = `800 11.5px ${fonte}`; ctx.fillStyle = TINTA;
+        angs.forEach((x, i) => { let xm = 0, y = 0; ch.data.datasets.forEach((_, d) => { const el = ch.getDatasetMeta(d).data[i]; if (el && !ch.getDatasetMeta(d).hidden) { xm = Math.max(xm, el.x); y = el.y; } });
+          const p = L.filter(r => r.angariador === x.a && r.origemCat === "Prospecção").length; ctx.fillText(`${int(x.n)}  ·  ${pctTxt(p, x.n)} prosp.`, xm + 8, y); }); ctx.restore(); } }],
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, layout: { padding: { right: 110 } }, scales: { x: { stacked: true, display: false }, y: { ...eixoX, stacked: true, ticks: { ...eixoX.ticks, color: TINTA } } },
+        plugins: { legend: legenda, datalabels: { display: c => c.dataset.data[c.dataIndex] >= 5, color: "#fff", font: { family: fonte, weight: "800", size: 10.5 } }, tooltip: { ...dica, mode: "index" } } } });
+  }
+
+  function graficoCrescimento() {
+    const L = filtrados(true).filter(r => r.statusCat === "Assinado"), meses = [...new Set(L.map(r => r.mes).filter(Boolean))].sort();
+    const modo = $t("tp-cresc-modo").value;
+    const angs = [...new Set(L.map(r => r.angariador))].filter(a => a !== "Não informado").sort((a, b) => L.filter(r => r.angariador === b).length - L.filter(r => r.angariador === a).length);
+    const pal = ["#245b91", "#2bb3a3", "#e29a2d", "#d6574f", "#9b6bd6", "#1f9d6b", "#c9a227", "#e57aa6", "#5b8fd6"];
+    novo("tp-g-cresc", { type: "line", data: { labels: meses.map(mesRot), datasets: angs.map((a, k) => { let s = 0; const v = meses.map(m => { const n = L.filter(r => r.angariador === a && r.mes === m).length; s += n; return modo === "acum" ? s : n; });
+        return { label: a, data: v, borderColor: pal[k % pal.length], backgroundColor: pal[k % pal.length], borderWidth: 2.5, tension: .35, pointRadius: 2.5, pointHoverRadius: 6 }; }) },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "nearest", intersect: false }, layout: { padding: { right: 92, top: 10 } },
+        scales: { x: eixoX, y: { display: false, beginAtZero: true, grace: "8%" } },
+        plugins: { legend: { ...legenda, labels: { ...legenda.labels, pointStyle: "circle", boxWidth: 8 } },
+          datalabels: { display: c => c.dataIndex === c.dataset.data.length - 1 ? "auto" : false, align: "right", anchor: "center", offset: 6, clamp: false, color: c => c.dataset.borderColor, font: { family: fonte, weight: "800", size: 11 }, formatter: (v, c) => `${c.dataset.label} ${int(v)}` },
+          tooltip: { ...dica, callbacks: { label: x => ` ${x.dataset.label}: ${int(x.raw)} ${modo === "acum" ? "no ano" : "no mês"}` } } } } });
+  }
+
+  function tabela(cabs, linhas, vazio = "Nada para mostrar com estes filtros.") {
+    if (!linhas.length) return `<p class="tp-vazio">${vazio}</p>`;
+    return `<table><thead><tr>${cabs.map(c => `<th class="${c.n ? "n" : ""}">${c.t}</th>`).join("")}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map((v, i) => `<td class="${cabs[i].n ? "n" : ""}">${v}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  }
+
+  function tabelaAdm(L) {
+    const adms = [...new Set(L.map(r => r.adm))].map(a => { const R = L.filter(r => r.adm === a); const esp = R.filter(r => r.statusCat === "Assinado").map(r => r.espera).filter(v => v != null);
+      return { a, n: R.length, ass: R.filter(r => r.statusCat === "Assinado").length, an: R.filter(r => r.statusCat === "Em análise").length, canc: R.filter(r => r.statusCat === "Cancelado").length, med: media(esp), ag: R.filter(r => r.tipoCat === "AG").length, ge: R.filter(r => r.tipoCat === "GE").length }; }).sort((x, y) => y.n - x.n);
+    const max = Math.max(1, ...adms.map(x => x.n));
+    $t("tp-adm-tabela").innerHTML = tabela([{ t: "Administrativa" }, { t: "Termos", n: 1 }, { t: "" }, { t: "AG · GE", n: 1 }, { t: "Assinados", n: 1 }, { t: "Em análise", n: 1 }, { t: "Cancelados", n: 1 }, { t: "Média até o sistema", n: 1 }],
+      adms.map(x => [`<strong>${esc(x.a)}</strong>`, `<strong>${int(x.n)}</strong>`, `<div class="tp-barra"><i style="width:${x.n / max * 100}%"></i></div>`, `${int(x.ag)} · ${int(x.ge)}`, int(x.ass), x.an ? `<span class="tp-tag laranja">${int(x.an)}</span>` : "0", int(x.canc), diasTxt(x.med)]));
+  }
+
+  function tabelaAnalise(anal) {
+    const lista = [...anal].sort((a, b) => (b.emAnalise || 0) - (a.emAnalise || 0));
+    $t("tp-analise").innerHTML = tabela([{ t: "Empresa" }, { t: "CNPJ" }, { t: "Angariador" }, { t: "Administrativa" }, { t: "Projeto" }, { t: "Status" }, { t: "Enviado em" }, { t: "Dias em análise", n: 1 }],
+      lista.map(r => [esc(r.empresa), esc(r.cnpj || ""), esc(r.angariador), esc(r.adm), r.tipoCat || "—", esc(r.status || ""), dataBR(r.data_envio), `<span class="tp-tag ${r.emAnalise > 30 ? "vermelho" : r.emAnalise > 15 ? "laranja" : "verde"}">${diasTxt(r.emAnalise)}</span>`]), "Nenhum termo em análise com estes filtros. 🎉");
+  }
+
+  function tabelaCarteira(ag) {
+    $t("tp-cart-nota").textContent = `Termos de Aprendiz assinados (um por CNPJ), cruzados pelo CNPJ com a Carteira dos Consultores${carteiraMes ? ` de ${mesRot(String(carteiraMes).slice(0, 7))}` : ""}. Estágio ainda não tem CNPJ na carteira.`;
+    let lista = ag; if (filtroCart.v === "com") lista = ag.filter(r => r.ativos > 0); if (filtroCart.v === "sem") lista = ag.filter(r => r.ativos === 0);
+    lista = [...lista].sort((a, b) => (b.data_envio || "").localeCompare(a.data_envio || ""));
+    $t("tp-carteira").innerHTML = tabela([{ t: "Empresa" }, { t: "CNPJ" }, { t: "Angariador" }, { t: "Termo enviado" }, { t: "Jovens ativos", n: 1 }, { t: "Contratados em 2026", n: 1 }, { t: "1º jovem em 2026" }, { t: "Dias até o 1º jovem", n: 1 }],
+      lista.map(r => [esc(r.empresa), esc(r.cnpj || ""), esc(r.angariador), dataBR(r.data_envio), r.ativos ? `<span class="tp-tag verde">${int(r.ativos)}</span>` : `<span class="tp-tag cinza">sem jovem</span>`, int(r.contratados), dataBR(r.primeiro),
+        r.primeiro && r.data_envio && r.primeiro >= r.data_envio ? diasTxt(dias(r.data_envio, r.primeiro)) : "—"]));
+  }
+
+  function assistentes() {
+    const mes = $t("tp-mes").value;
+    const P = prosp.filter(r => !mes || r.mes === mes), A = ativ.filter(r => !mes || r.mes === mes);
+    const nomes = [...new Set([...P, ...A].map(r => r.assistente).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    $t("tp-ass-kpis").innerHTML = nomes.map(n => { const p = P.filter(r => r.assistente === n), a = A.filter(r => r.assistente === n);
+      const fech = p.filter(r => norm(r.resultado).includes("fechad")).length, reun = p.filter(r => /reuni|meet/.test(norm(r.resultado))).length;
+      return kpi(n, `${int(p.length)} <em>prospecções</em>`, `${int(fech)} parcerias fechadas · ${int(reun)} reuniões · ${int(a.reduce((t, r) => t + (Number(r.quantidade) || 0), 0))} outras atividades`); }).join("") || `<p class="tp-vazio">Sem atividades das assistentes neste mês.</p>`;
+    const res = [...new Set(P.map(r => r.resultado || "Sem resultado"))].sort((a, b) => P.filter(r => (r.resultado || "Sem resultado") === b).length - P.filter(r => (r.resultado || "Sem resultado") === a).length);
+    const pal = ["#245b91", "#2bb3a3", "#e29a2d", "#9b6bd6", "#d6574f"];
+    novo("tp-g-prosp", { type: "bar", data: { labels: res, datasets: nomes.map((n, k) => ({ label: n, data: res.map(x => P.filter(r => r.assistente === n && (r.resultado || "Sem resultado") === x).length), backgroundColor: pal[k % pal.length], borderRadius: 5, borderSkipped: false, barThickness: 18 })) },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true, display: false, grace: "10%" }, y: { ...eixoX, stacked: true, ticks: { ...eixoX.ticks, color: TINTA } } },
+        plugins: { legend: legenda, datalabels: { display: c => c.dataset.data[c.dataIndex] > 0, color: "#fff", font: { family: fonte, weight: "800", size: 11 } }, tooltip: { ...dica, mode: "index" } } } });
+    const tipos = [...new Set(A.map(r => r.atividade))].map(t => ({ t, q: A.filter(r => r.atividade === t).reduce((s, r) => s + (Number(r.quantidade) || 0), 0) })).sort((a, b) => b.q - a.q);
+    novo("tp-g-ativ", { type: "bar", data: { labels: tipos.map(x => x.t), datasets: nomes.map((n, k) => ({ label: n, data: tipos.map(x => A.filter(r => r.assistente === n && r.atividade === x.t).reduce((s, r) => s + (Number(r.quantidade) || 0), 0)), backgroundColor: pal[k % pal.length], borderRadius: 5, borderSkipped: false, barThickness: 18 })) },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true, display: false, grace: "10%" }, y: { ...eixoX, stacked: true, ticks: { ...eixoX.ticks, color: TINTA } } },
+        plugins: { legend: legenda, datalabels: { display: c => c.dataset.data[c.dataIndex] > 0, color: "#fff", font: { family: fonte, weight: "800", size: 11 } }, tooltip: { ...dica, mode: "index" } } } });
+    $t("tp-prosp-tabela").innerHTML = tabela([{ t: "Data" }, { t: "Assistente" }, { t: "Consultora" }, { t: "Empresa" }, { t: "CNPJ" }, { t: "Resultado" }, { t: "Motivo / retorno" }],
+      [...P].sort((a, b) => (b.data || "").localeCompare(a.data || "")).map(r => [dataBR(r.data), esc(r.assistente), esc(r.consultora), esc(r.empresa), esc(r.cnpj || ""), `<span class="tp-tag ${norm(r.resultado).includes("fechad") ? "verde" : "cinza"}">${esc(r.resultado || "—")}</span>`, esc(r.motivo || "")]));
+  }
+
+  function exportar() {
+    if (!carregado || typeof window.baixarExcel !== "function") return;
+    const L = filtrados(), ag = agCarteira(L);
+    window.baixarExcel(`termos-de-parceria${$t("tp-mes").value ? "-" + $t("tp-mes").value : ""}.xlsx`, [
+      { nome: "Termos", titulo: "Termos de Parceria", colunas: [{ titulo: "Mês" }, { titulo: "ID empresa" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Angariador" }, { titulo: "Administrativa" }, { titulo: "Projeto" }, { titulo: "Origem" }, { titulo: "Empresa nova?" }, { titulo: "Status" }, { titulo: "Enviado em" }, { titulo: "No sistema em" }, { titulo: "Dias até o sistema", tipo: "inteiro" }, { titulo: "Dias em análise", tipo: "inteiro" }],
+        linhas: L.map(r => [mesRot(r.mes), r.id_empresa || "", r.empresa, r.cnpj, r.angariador, r.adm, r.tipoCat, r.origemCat, r.nova ? "Sim" : "Não", r.status, dataBR(r.data_envio), dataBR(r.data_sistema), r.espera ?? "", r.emAnalise ?? ""]) },
+      { nome: "AG x Carteira", titulo: "Termos AG assinados × jovens na carteira", colunas: [{ titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Angariador" }, { titulo: "Termo enviado" }, { titulo: "Jovens ativos", tipo: "inteiro" }, { titulo: "Contratados em 2026", tipo: "inteiro" }, { titulo: "1º jovem em 2026" }],
+        linhas: ag.map(r => [r.empresa, r.cnpj, r.angariador, dataBR(r.data_envio), r.ativos, r.contratados, dataBR(r.primeiro)]) },
+      { nome: "Assistentes", titulo: "Prospecção das assistentes", colunas: [{ titulo: "Data" }, { titulo: "Assistente" }, { titulo: "Consultora" }, { titulo: "Empresa" }, { titulo: "CNPJ" }, { titulo: "Resultado" }, { titulo: "Motivo" }],
+        linhas: prosp.map(r => [dataBR(r.data), r.assistente, r.consultora, r.empresa, r.cnpj, r.resultado, r.motivo]) }
+    ]);
+  }
+
+  window.configurarTermos = () => configurar().catch(e => console.error("Termos:", e));
+})();
