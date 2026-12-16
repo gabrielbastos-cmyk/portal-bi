@@ -8406,10 +8406,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const g = {};
         metasAprendizRegistros.forEach(r => {
           if (String(r.data_referencia).slice(0, 10) !== m || !metasNoFiltro(r, subsede, tipo) || (unidade && r.local_atendimento !== unidade)) return;
-          // No ranking e no placar, Polos Curitiba aparece separado de Curitiba (igual ao Estágio).
+          // Polos Curitiba soma dentro de Curitiba E também aparece numa linha própria (só para acompanhar).
           const chave = (tipo === "Polos" ? r.local_atendimento : subsedePadrao(r.subsede)) || "Sem identificação";
-          const a = g[chave] || (g[chave] = { nome: chave, estado: estadoDaSubsede(r.subsede), f: 0, mf: 0, j: 0, mj: 0 });
-          a.f += Number(r.faturado) || 0; a.mf += Number(r.meta_faturamento) || 0; a.j += Number(r.numero_jovens) || 0; a.mj += Number(r.meta_numero_jovens) || 0;
+          const chaves = tipo !== "Polos" && normalize(chave) === "polos curitiba" ? [chave, "Curitiba"] : [chave];
+          chaves.forEach(k => {
+            const a = g[k] || (g[k] = { nome: k, estado: estadoDaSubsede(k), f: 0, mf: 0, j: 0, mj: 0, parte: k === chave && chaves.length > 1 ? "Curitiba" : null });
+            a.f += Number(r.faturado) || 0; a.mf += Number(r.meta_faturamento) || 0; a.j += Number(r.numero_jovens) || 0; a.mj += Number(r.meta_numero_jovens) || 0;
+          });
         });
         return Object.values(g);
       });
@@ -8506,9 +8509,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         <span class="rank-ating-trilho"><i class="${nivel(a)}" style="width:${Math.min(100, Math.max(2, (a || 0) * 100))}%"></i>${a != null && a > 1 ? `<b class="rank-ating-mais" title="Passou da meta">+</b>` : ""}</span>
         <strong class="${nivel(a)}">${p100(a)}</strong><small>${moeda ? metasMoeda(real) : metasNumero(real)} de ${moeda ? metasMoeda(meta) : metasNumero(meta)}</small></div>`;
       const bateu = g => [g.pf, g.pj].filter(v => v != null && v >= 1).length;
-      const ambas = atual.filter(g => bateu(g) === 2).length, uma = atual.filter(g => bateu(g) === 1).length;
+      const contam = atual.filter(g => !g.parte); // a linha dos Polos não conta duas vezes no resumo
+      const ambas = contam.filter(g => bateu(g) === 2).length, uma = contam.filter(g => bateu(g) === 1).length;
       $(`${pre}-rank-ating-resumo`).innerHTML = atual.length
-        ? `${atual.length} unidade(s) em ${metasMesLabelSeguro(mesAtual)} · <b class="ok">${ambas} bateram as 2 metas</b> · <b class="quase">${uma} bateram 1</b> · <b class="abaixo">${atual.length - ambas - uma} não bateram</b>`
+        ? `${contam.length} unidade(s) em ${metasMesLabelSeguro(mesAtual)} · <b class="ok">${ambas} bateram as 2 metas</b> · <b class="quase">${uma} bateram 1</b> · <b class="abaixo">${contam.length - ambas - uma} não bateram</b>`
         : "Sem metas cadastradas para os filtros escolhidos.";
       const medalha = i => i < 3 ? `<span class="rank-ating-medalha m${i + 1}">${i + 1}º</span>` : `<span class="rank-ating-pos">${i + 1}º</span>`;
       lista.innerHTML = atual.map((g, i) => {
@@ -8517,7 +8521,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const bolas = hist.map((mp, k) => { const v = mp.get(g.nome); return `<i class="rank-ating-bola ${nivel(v)}" title="${metasMesLabelSeguro(meses[Math.max(0, idx - 2) + k])}: ${p100(v)}"></i>`; }).join("");
         return `<li class="rank-ating-item ${i < 3 ? "topo" : ""}">
           <div class="rank-ating-esq">${medalha(i)}${mov}</div>
-          <div class="rank-ating-nome"><strong>${metasEscapar(g.nome)}</strong>${g.estado ? `<span class="rank-ating-uf">${metasEscapar(g.estado)}</span>` : ""}<div>${selo}<span class="rank-ating-bolas" title="Últimos 3 meses">${bolas}</span></div></div>
+          <div class="rank-ating-nome"><strong>${metasEscapar(g.nome)}</strong>${g.estado ? `<span class="rank-ating-uf">${metasEscapar(g.estado)}</span>` : ""}${g.parte ? `<span class="rank-parte">já somado em ${metasEscapar(g.parte)}</span>` : ""}<div>${selo}<span class="rank-ating-bolas" title="Últimos 3 meses">${bolas}</span></div></div>
           <div class="rank-ating-barras">${barra("Faturamento", g.pf, g.f, g.mf, true)}${barra(nomeJovens, g.pj, g.j, g.mj, false)}</div>
           <div class="rank-ating-geral ${nivel(chaveOrd(g))}"><span>${ordem === "fat" ? "Faturamento" : ordem === "jov" ? nomeJovens : "Geral"}</span><strong>${p100(chaveOrd(g))}</strong></div>
         </li>`;
@@ -8537,7 +8541,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const periodo = meses.filter(m => String(m).slice(0, 4) === ano && m <= mesAtual).sort();
       const por = new Map();
       periodo.forEach((m, k) => calc(m).forEach(g => {
-        const u = por.get(g.nome) || { nome: g.nome, estado: g.estado, fat: 0, jov: 0, ambas: 0, meses: 0, cel: new Array(periodo.length).fill(null) };
+        const u = por.get(g.nome) || { nome: g.nome, estado: g.estado, parte: g.parte, fat: 0, jov: 0, ambas: 0, meses: 0, cel: new Array(periodo.length).fill(null) };
         const bf = g.pf != null && g.pf >= 1, bj = g.pj != null && g.pj >= 1;
         u.fat += bf; u.jov += bj; u.ambas += bf && bj; u.meses++;
         u.cel[k] = { n: bf + bj, de: (g.pf != null) + (g.pj != null), pf: g.pf, pj: g.pj };
@@ -8566,7 +8570,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         <div class="rank-placar-cabeca" aria-hidden="true"><span></span><span>Unidade · mês a mês</span><span>Faturamento · ${metasEscapar(nomeJovens)} · Bateu as 2</span><span>Total = soma</span></div>
         <ol class="rank-placar-lista">${lista.map((u, i) => `<li class="rank-placar-item ${i < 3 ? "topo" : ""}">
           <div class="rank-placar-pos">${medalha(i)}</div>
-          <div class="rank-placar-nome"><strong>${metasEscapar(u.nome)}</strong>${u.estado ? `<span class="rank-ating-uf">${metasEscapar(u.estado)}</span>` : ""}
+          <div class="rank-placar-nome"><strong>${metasEscapar(u.nome)}</strong>${u.estado ? `<span class="rank-ating-uf">${metasEscapar(u.estado)}</span>` : ""}${u.parte ? `<span class="rank-parte">já somado em ${metasEscapar(u.parte)}</span>` : ""}
             <div class="rank-placar-meses">${u.cel.map((c, k) => `<span class="rank-placar-mes ${c == null ? "sem" : c.n === 2 ? "ok" : c.n === 1 ? "quase" : "abaixo"}" title="${metasMesLabelSeguro(periodo[k])}: ${c == null ? "sem meta" : `faturamento ${pct(c.pf)} · ${nomeJovens.toLowerCase()} ${pct(c.pj)}`}">${curto(periodo[k])}</span>`).join("")}</div></div>
           <div class="rank-placar-contas">
             <span class="${ordem === "fat" ? "ativo" : ""}"><b>${u.fat}</b> de ${u.meses}<small>Faturamento</small></span>
@@ -9052,8 +9056,12 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           // Nome padronizado: "Grande Floripa" vira "Grande Florianópolis", "Joinville+Itajaí" vira "Joinville e Itajaí".
           // Polos Curitiba continua separado de Curitiba.
           const nome = subsedePadrao(String(r.unidade || "").trim()) || "Sem identificação";
-          const a = g[nome] || (g[nome] = { nome, estado: estadoDaSubsede(nome), f: 0, mf: 0, j: 0, mj: 0 });
-          a.f += Number(r.faturado) || 0; a.mf += Number(r.meta_faturamento) || 0; a.j += Number(r.numero_jovens) || 0; a.mj += Number(r.meta_numero_jovens) || 0;
+          // Polos Curitiba soma dentro de Curitiba E também aparece numa linha própria.
+          const nomes = normalize(nome) === "polos curitiba" ? [nome, "Curitiba"] : [nome];
+          nomes.forEach(k => {
+            const a = g[k] || (g[k] = { nome: k, estado: estadoDaSubsede(k), f: 0, mf: 0, j: 0, mj: 0, parte: k === nome && nomes.length > 1 ? "Curitiba" : null });
+            a.f += Number(r.faturado) || 0; a.mf += Number(r.meta_faturamento) || 0; a.j += Number(r.numero_jovens) || 0; a.mj += Number(r.meta_numero_jovens) || 0;
+          });
         });
         return Object.values(g);
       }, "Estagiários");
