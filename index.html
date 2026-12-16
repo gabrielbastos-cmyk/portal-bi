@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-cresc4">
+      <link rel="stylesheet" href="./style.css?v=20261216-termos1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-cresc4" defer></script>
+      <script src="./script.js?v=20261216-termos1" defer></script>
 
       <style>
 
@@ -547,6 +547,10 @@
 
           <a class="nav-link" href="#contatos-section" id="contatos-nav-link" hidden>
             <span class="nav-icon">☎</span> Contatos GERAR
+          </a>
+
+          <a class="nav-link" href="#termos-section" id="termos-nav-link" hidden>
+            <span class="nav-icon">✍</span> Termos de Parceria
           </a>
 
           <a class="nav-link" href="#metas-aprendiz-section" id="metas-aprendiz-nav-link" hidden>
@@ -1854,6 +1858,46 @@
 
 
           <!-- METAS ESTÁGIO -->
+          <section id="termos-section" class="dashboard-section tp" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">COMERCIAL · ADMINISTRATIVO</p>
+                <h2>Termos de Parceria</h2>
+                <p class="muted" id="tp-atualizado">Dados da planilha de Termos de Parceria (Google Sheets).</p>
+              </div>
+              <div class="tp-acoes"><button type="button" id="tp-exportar">⤓ Exportar Excel</button></div>
+            </div>
+            <p class="tp-msg" id="tp-msg"></p>
+            <div class="tp-filtros">
+              <label>Mês<select id="tp-mes"></select></label>
+              <label>Angariador<select id="tp-angariador"></select></label>
+              <label>Administrativa<select id="tp-adm"></select></label>
+              <label>Projeto<select id="tp-projeto"><option value="">AG + GE</option><option value="AG">AG · Aprendiz</option><option value="GE">GE · Estágio</option></select></label>
+              <label>Origem<select id="tp-origem"><option value="">Todas</option><option>Prospecção</option><option>Receptivo</option><option>Aditivo</option><option>Outros</option><option>Não informado</option></select></label>
+            </div>
+            <div class="tp-kpis" id="tp-kpis"></div>
+            <div class="tp-grid">
+              <article class="tp-painel tp-largo"><h3>Termos por mês e origem</h3><p class="tp-nota">Mês do envio do termo · em cima de cada barra, o total e quantos foram assinados.</p><div class="tp-graf"><canvas id="tp-g-mes"></canvas></div></article>
+              <article class="tp-painel"><h3>Termos por angariador</h3><p class="tp-nota">Prospecção × receptivo de cada consultor · ao lado, o total e o % de prospecção.</p><div class="tp-graf" id="tp-g-ang-caixa"><canvas id="tp-g-ang"></canvas></div></article>
+              <article class="tp-painel"><h3>Crescimento por consultor</h3>
+                <p class="tp-nota">Termos assinados somados mês a mês. <select id="tp-cresc-modo"><option value="acum">Acumulado no ano</option><option value="mes">Só o mês</option></select></p>
+                <div class="tp-graf"><canvas id="tp-g-cresc"></canvas></div></article>
+              <article class="tp-painel tp-largo"><h3>Administrativas</h3><p class="tp-nota">Termos que cada administrativa cuidou e quantos dias, em média, levou do envio até entrar no sistema.</p><div class="tp-tabela" id="tp-adm-tabela"></div></article>
+              <article class="tp-painel tp-largo"><h3>Termos em análise agora</h3><p class="tp-nota">Aguardando assinatura, análise jurídica e outros ainda não assinados · dias contados desde o envio até hoje.</p><div class="tp-tabela" id="tp-analise"></div></article>
+              <article class="tp-painel tp-largo"><h3>Termos AG × jovens na Carteira</h3>
+                <p class="tp-nota" id="tp-cart-nota">Termos de Aprendiz assinados, cruzados pelo CNPJ com a Carteira dos Consultores.</p>
+                <div class="tp-chips" id="tp-cart-filtro"><button type="button" data-f="" class="ativo">Todos</button><button type="button" data-f="com">Com jovens</button><button type="button" data-f="sem">Ainda sem jovens</button></div>
+                <div class="tp-tabela" id="tp-carteira"></div></article>
+            </div>
+            <h3 class="tp-sub">Assistentes comerciais</h3>
+            <div class="tp-kpis" id="tp-ass-kpis"></div>
+            <div class="tp-grid">
+              <article class="tp-painel"><h3>Resultado das prospecções</h3><div class="tp-graf"><canvas id="tp-g-prosp"></canvas></div></article>
+              <article class="tp-painel"><h3>Outras atividades no mês</h3><div class="tp-graf"><canvas id="tp-g-ativ"></canvas></div></article>
+              <article class="tp-painel tp-largo"><h3>Prospecções das assistentes</h3><div class="tp-tabela" id="tp-prosp-tabela"></div></article>
+            </div>
+          </section>
+
           <section id="metas-estagio-section" class="dashboard-section" hidden>
             <div class="section-heading"><div><p class="section-kicker">DESEMPENHO E RESULTADOS</p><h2>Metas Estágio</h2>
                 <p class="atualizado-em" data-atualizado="metas_estagio" hidden></p><p class="muted">Acompanhe faturamento, jovens e metas por unidade. O painel usa sempre o registro mais recente disponível dentro de cada mês.</p></div><button type="button" id="metas-estagio-atualizar" class="access-pill">↻ Atualizar dados</button></div>
