@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-rank1">
+      <link rel="stylesheet" href="./style.css?v=20261216-vend1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-rank1" defer></script>
+      <script src="./script.js?v=20261216-vend1" defer></script>
 
       <style>
 
@@ -1298,6 +1298,24 @@
                   <tbody id="cc-ranking-corpo"><tr><td colspan="7">Carregando…</td></tr></tbody>
                 </table>
               </div>
+            </article>
+            <article class="cc-painel cc-vendedores" id="cc-vendedores" aria-label="Ranking de vendedores">
+              <div class="cc-ranking-topo">
+                <div>
+                  <h3>Ranking de vendedores</h3>
+                  <p class="muted" id="cc-vend-referencia">Carregando…</p>
+                </div>
+                <div class="cc-resumo-controles">
+                  <label>Ranking por<select id="cc-vend-criterio">
+                    <option value="contratacoes">Contratações no mês (novos jovens)</option>
+                    <option value="ativos">Jovens ativos</option>
+                    <option value="faturamento">Faturamento</option>
+                  </select></label>
+                  <label>Mostrar<select id="cc-vend-qtd"><option value="10">Top 10</option><option value="15" selected>Top 15</option><option value="30">Top 30</option></select></label>
+                </div>
+              </div>
+              <div class="cc-vend-grafico"><canvas id="cc-vend-canvas"></canvas></div>
+              <p class="cc-vend-nota">Contratações = contratos que começaram no mês (data de início). Embaixo do nome: a subsede. Ao lado do número: a diferença para o mês anterior.</p>
             </article>
             <article class="cc-painel cc-resumo" id="cc-resumo" aria-label="Evolução mensal dos consultores">
               <div class="cc-ranking-topo">
