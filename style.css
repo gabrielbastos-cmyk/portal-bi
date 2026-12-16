@@ -3732,3 +3732,7 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .metas-panel.rank-ating > div.rank-ating-topo { height: auto; }
 .rank-ating-topo h3 { border-bottom: 0; padding-bottom: 0; margin-bottom: 4px; }
 .rank-ating-topo { border-bottom: 1px solid #edf1f6; padding-bottom: 12px; }
+/* Ranking de vendedores */
+.cc-vendedores { margin-top: 18px; }
+.cc-vend-grafico { position: relative; width: 100%; min-height: 220px; margin-top: 8px; }
+.cc-vend-nota { margin: 8px 0 0; font-size: 11.5px; color: #8a97a8; }
