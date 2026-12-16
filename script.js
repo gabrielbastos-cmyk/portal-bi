@@ -8535,6 +8535,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const medalha = i => i < 3 ? `<span class="rank-ating-medalha m${i + 1}">${i + 1}º</span>` : `<span class="rank-ating-pos">${i + 1}º</span>`;
       caixa.innerHTML = `<div class="rank-placar-topo"><h4>🏆 Placar do ano — quantas vezes bateu a meta</h4>
           <p>${periodo.length} mês(es): ${metasMesLabelSeguro(periodo[0])} a ${metasMesLabelSeguro(periodo.at(-1))} · ordenado por ${titulo}</p></div>
+        <div class="rank-placar-legenda">
+          <div><b>Faturamento</b><span>Em quantos meses a unidade <strong>bateu a meta de faturamento</strong>. Ex.: "6 de 11" = bateu em 6 dos 11 meses.</span></div>
+          <div><b>${metasEscapar(nomeJovens)}</b><span>Em quantos meses <strong>bateu a meta de ${metasEscapar(nomeJovens.toLowerCase())}</strong> (quantidade).</span></div>
+          <div><b>Bateu as 2</b><span>Em quantos meses bateu <strong>as duas metas no mesmo mês</strong> (quadrinho verde).</span></div>
+          <div class="destaque"><b>Total (número grande)</b><span>É a <strong>soma</strong>: Faturamento + ${metasEscapar(nomeJovens)}. Ex.: 6 + 8 = <strong>14 metas batidas</strong>. O máximo é ${periodo.length * 2} (2 metas × ${periodo.length} meses).</span></div>
+        </div>
+        <div class="rank-placar-cabeca" aria-hidden="true"><span></span><span>Unidade · mês a mês</span><span>Faturamento · ${metasEscapar(nomeJovens)} · Bateu as 2</span><span>Total = soma</span></div>
         <ol class="rank-placar-lista">${lista.map((u, i) => `<li class="rank-placar-item ${i < 3 ? "topo" : ""}">
           <div class="rank-placar-pos">${medalha(i)}</div>
           <div class="rank-placar-nome"><strong>${metasEscapar(u.nome)}</strong>${u.estado ? `<span class="rank-ating-uf">${metasEscapar(u.estado)}</span>` : ""}
@@ -8544,7 +8551,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             <span class="${ordem === "jov" ? "ativo" : ""}"><b>${u.jov}</b> de ${u.meses}<small>${metasEscapar(nomeJovens)}</small></span>
             <span><b>${u.ambas}</b><small>Bateu as 2</small></span>
           </div>
-          <div class="rank-placar-total"><div class="rank-placar-barra"><i style="width:${Math.max(4, chave(u) / maxN * 100)}%"></i></div><strong>${chave(u)}</strong><small>${chave(u) === 1 ? "meta batida" : "metas batidas"}</small></div>
+          <div class="rank-placar-total"><div class="rank-placar-barra"><i style="width:${Math.max(4, chave(u) / maxN * 100)}%"></i></div><strong>${chave(u)}</strong><small>${ordem === "geral" ? `${u.fat} + ${u.jov} = ${total(u)} ${total(u) === 1 ? "meta batida" : "metas batidas"}` : chave(u) === 1 ? "meta batida" : "metas batidas"}</small></div>
         </li>`).join("")}</ol>
         <p class="rank-ating-nota">Cada quadrinho é um mês: verde = bateu as 2 metas · laranja = bateu 1 · vermelho = não bateu · cinza = sem meta. Passe o mouse para ver os %.</p>
         <h4 class="rank-placar-mesmo">Ranking do mês de ${metasMesLabelSeguro(mesAtual)}</h4>`;
