@@ -3683,3 +3683,52 @@ tr.ac-nunca td { color: #b42318; }
 td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .cc-resumo-check { display: flex !important; align-items: center; gap: 6px !important; padding-bottom: 12px; white-space: nowrap; font-weight: 700; } .cc-resumo-check input { width: auto; margin: 0; } .cc-resumo-controles [hidden] { display: none !important; }
 .sub-chart-container.sub-chart-doughnut { max-width: none; height: 300px; }
+/* Ranking de atingimento de metas */
+.rank-ating { margin-top: 18px; }
+.rank-ating-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.rank-ating-topo h3 { margin: 0 0 4px; }
+.rank-ating-topo .muted b { font-weight: 800; }
+.rank-ating-topo .muted b.ok { color: #16835b; } .rank-ating-topo .muted b.quase { color: #b86e0b; } .rank-ating-topo .muted b.abaixo { color: #b42318; }
+.rank-ating-botoes { display: flex; gap: 4px; padding: 4px; background: #eef2f8; border-radius: 12px; }
+.rank-ating-botoes button { width: auto; min-height: 0; margin: 0; padding: 8px 14px; border: 0; border-radius: 9px; background: transparent; color: #5b6b80; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: none; }
+.rank-ating-botoes button.ativo { background: #17365d; color: #fff; }
+.rank-ating-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rank-ating-item { display: grid; grid-template-columns: 70px minmax(170px, 1.1fr) minmax(320px, 2.4fr) 96px; align-items: center; gap: 16px; padding: 12px 16px; border: 1px solid #e6ebf2; border-radius: 14px; background: #fff; }
+.rank-ating-item.topo { background: linear-gradient(90deg, #fffaf0, #ffffff 40%); border-color: #f1e2c2; }
+.rank-ating-esq { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.rank-ating-pos { font-size: 18px; font-weight: 800; color: #17365d; }
+.rank-ating-medalha { display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; font-size: 14px; font-weight: 900; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+.rank-ating-medalha.m1 { background: linear-gradient(135deg, #f6c445, #d89b16); }
+.rank-ating-medalha.m2 { background: linear-gradient(135deg, #c9d2dc, #8f9cab); }
+.rank-ating-medalha.m3 { background: linear-gradient(135deg, #e2a273, #b56b3a); }
+.rank-ating-mov { font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 99px; }
+.rank-ating-mov.sobe { color: #16835b; background: #e3f5ec; } .rank-ating-mov.cai { color: #b42318; background: #fbe7e5; }
+.rank-ating-mov.igual { color: #6b7a8f; background: #eef2f8; } .rank-ating-mov.novo { color: #245b91; background: #e8f0fe; }
+.rank-ating-nome strong { font-size: 14.5px; color: #17365d; }
+.rank-ating-uf { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #eef2f8; color: #5b6b80; font-size: 10.5px; font-weight: 800; }
+.rank-ating-nome > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 5px; }
+.rank-ating-selo { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 99px; }
+.rank-ating-selo.ok { background: #e3f5ec; color: #16835b; } .rank-ating-selo.quase { background: #fdf1df; color: #b86e0b; } .rank-ating-selo.abaixo { background: #fbe7e5; color: #b42318; }
+.rank-ating-bolas { display: inline-flex; gap: 3px; }
+.rank-ating-bola { width: 9px; height: 9px; border-radius: 50%; background: #d5dce6; }
+.rank-ating-bola.ok { background: #1f9d6b; } .rank-ating-bola.quase { background: #e29a2d; } .rank-ating-bola.abaixo { background: #d6574f; }
+.rank-ating-barras { display: grid; gap: 8px; }
+.rank-ating-ind { display: grid; grid-template-columns: 86px 1fr 60px; grid-template-rows: auto auto; align-items: center; column-gap: 10px; }
+.rank-ating-rot { font-size: 11.5px; font-weight: 700; color: #5b6b80; }
+.rank-ating-trilho { position: relative; height: 10px; border-radius: 99px; background: #eef2f8; overflow: visible; }
+.rank-ating-trilho i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; }
+.rank-ating-trilho i.ok { background: linear-gradient(90deg, #4cc493, #1f9d6b); } .rank-ating-trilho i.quase { background: linear-gradient(90deg, #f1bd67, #e29a2d); } .rank-ating-trilho i.abaixo { background: linear-gradient(90deg, #ec8a83, #d6574f); }
+.rank-ating-mais { position: absolute; right: -14px; top: -4px; font-size: 13px; color: #1f9d6b; }
+.rank-ating-ind strong { text-align: right; font-size: 13px; font-weight: 800; }
+.rank-ating-ind strong.ok { color: #16835b; } .rank-ating-ind strong.quase { color: #b86e0b; } .rank-ating-ind strong.abaixo { color: #b42318; }
+.rank-ating-ind small { grid-column: 2 / 4; font-size: 10.5px; color: #8a97a8; margin-top: 2px; }
+.rank-ating-geral { text-align: center; padding: 8px 6px; border-radius: 12px; }
+.rank-ating-geral span { display: block; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; opacity: .85; }
+.rank-ating-geral strong { font-size: 19px; font-weight: 900; }
+.rank-ating-geral.ok { background: #e3f5ec; color: #16835b; } .rank-ating-geral.quase { background: #fdf1df; color: #b86e0b; } .rank-ating-geral.abaixo { background: #fbe7e5; color: #b42318; }
+.rank-ating-nota { margin: 10px 0 0; font-size: 11.5px; color: #8a97a8; }
+.rank-ating-vazio { padding: 16px; color: #6b7a8f; }
+@media (max-width: 900px) { .rank-ating-item { grid-template-columns: 56px 1fr 80px; } .rank-ating-barras { grid-column: 1 / -1; } }
+.metas-panel.rank-ating > div.rank-ating-topo { height: auto; }
+.rank-ating-topo h3 { border-bottom: 0; padding-bottom: 0; margin-bottom: 4px; }
+.rank-ating-topo { border-bottom: 1px solid #edf1f6; padding-bottom: 12px; }
