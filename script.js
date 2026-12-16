@@ -8635,9 +8635,95 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         ).join("") || '<tr><td colspan="3">Sem dados para os filtros selecionados.</td></tr>';
       }
       metasRenderizarTicketMensal(meses.filter(m => !mes || m <= mes).slice(-12), subsede, unidade, tipo);
+      renderizarCrescimentoAgGe();
     }
 
     // Ticket médio mês a mês = faturamento ÷ jovens. Uma linha por subsede (ou polo) e o total consolidado em cima.
+    // Crescimento mês a mês: AG (Metas do Aprendiz, Matriz) e GE (Metas Estágio), cada um na sua aba.
+    // "Todas as subsedes" = total somado; "Todas, uma linha por subsede" compara as subsedes.
+    // Polos Curitiba entra em Curitiba (igual ao cartão e ao placar).
+    const crescGraficos = {}, crescIniciado = {};
+    function renderizarCrescimentoAgGe() { renderizarCrescimento("ag"); renderizarCrescimento("ge"); }
+    function renderizarCrescimento(pre) {
+      const canvas = $(`${pre}-cresc-canvas`), sel = $(`${pre}-cresc-subsede`);
+      if (!canvas || !sel) return;
+      if (!crescIniciado[pre]) {
+        crescIniciado[pre] = true;
+        ["subsede", "indicador", "modo"].forEach(k => $(`${pre}-cresc-${k}`)?.addEventListener("change", () => renderizarCrescimento(pre)));
+      }
+      const canon = nome => { const n = subsedePadrao(String(nome || "").trim()) || "Sem identificação"; return normalize(n) === "polos curitiba" ? "Curitiba" : n; };
+      const tipo = $("metas-tipo")?.value || "Matriz";
+      const base = pre === "ag"
+        ? (normalize(tipo) === "polos" ? [] : metasAprendizRegistros.map(r => ({ m: String(r.data_referencia).slice(0, 7), s: canon(r.subsede), f: Number(r.faturado) || 0, j: Number(r.numero_jovens) || 0 })))
+        : (typeof metasEstagioRegistros !== "undefined" ? metasEstagioRegistros : []).map(r => ({ m: String(r.data).slice(0, 7), s: canon(r.unidade), f: Number(r.faturado) || 0, j: Number(r.numero_jovens) || 0 }));
+      const nomes = [...new Set(base.map(x => x.s))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+      const atual = sel.value;
+      sel.replaceChildren(new Option("★ Todas as subsedes (total)", ""), new Option("☰ Todas, uma linha por subsede", "__cada"), ...nomes.map(n => new Option(n, n)));
+      sel.value = [...sel.options].some(o => o.value === atual) ? atual : "";
+      const sub = sel.value, ind = $(`${pre}-cresc-indicador`)?.value || "j", modo = $(`${pre}-cresc-modo`)?.value || "valor";
+      const cada = sub === "__cada";
+      const meses = [...new Set(base.filter(x => cada || !sub || x.s === sub).map(x => x.m))].filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
+      const serieDe = filtro => meses.map(m => { const rr = base.filter(x => x.m === m && filtro(x)); return rr.length ? rr.reduce((t, x) => t + x[ind], 0) : null; });
+      const nomesMes = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+      const rot = meses.map(m => `${nomesMes[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`);
+      const dinheiro = ind === "f", sigla = pre === "ag" ? "AG" : "GE";
+      const fmt = v => v == null ? "—" : dinheiro ? (v >= 1e6 ? `R$ ${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : `R$ ${(v / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil`) : Math.round(v).toLocaleString("pt-BR");
+      const pctTxt = p => p == null ? "—" : `${p >= 0 ? "+" : ""}${p.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+      const primeiro = arr => arr.find(v => v != null && v > 0), ultimo = arr => [...arr].reverse().find(v => v != null);
+      const varMes = arr => arr.map((v, i) => { const ant = arr[i - 1]; return v != null && ant ? (v / ant - 1) * 100 : null; });
+      const acum = arr => { const a = primeiro(arr); return arr.map(v => v == null || !a ? null : Math.round((v / a - 1) * 1000) / 10); };
+      const total = serieDe(x => cada || !sub || x.s === sub);
+      // cartões: último mês, crescimento no período, melhor e pior mês
+      const vm = varMes(total), a0 = primeiro(total), z = ultimo(total);
+      const cP = a0 && z != null ? (z / a0 - 1) * 100 : null;
+      let iMax = -1, iMin = -1; vm.forEach((v, i) => { if (v == null) return; if (iMax < 0 || v > vm[iMax]) iMax = i; if (iMin < 0 || v < vm[iMin]) iMin = i; });
+      const chip = (rotulo, valor, sub2, b, cls = "", cor = "#245b91") => `<div class="ag-ge-chip ${cls}" style="--cor:${cor}"><span>${rotulo}</span><strong>${valor}</strong><small>${sub2}</small>${b}</div>`;
+      const nomeSel = cada || !sub ? "todas as subsedes" : sub;
+      $(`${pre}-cresc-resumo`).innerHTML = meses.length ? [
+        chip(`${sigla} · ${rot.at(-1) || ""}`, fmt(z), nomeSel, "", "", pre === "ag" ? "#245b91" : "#2bb3a3"),
+        chip("Crescimento no período", pctTxt(cP), `${rot[total.indexOf(a0)] || ""}: ${fmt(a0)} → ${rot.at(-1)}: ${fmt(z)}`, "", "total", "#e29a2d"),
+        chip("Melhor mês", iMax >= 0 ? rot[iMax] : "—", iMax >= 0 ? `${pctTxt(vm[iMax])} vs. mês anterior` : "", "", "", "#1f9d6b"),
+        chip("Pior mês", iMin >= 0 ? rot[iMin] : "—", iMin >= 0 ? `${pctTxt(vm[iMin])} vs. mês anterior` : "", "", "", "#d6574f")
+      ].join("") : "";
+      const aviso = [];
+      if (pre === "ag" && normalize(tipo) === "polos") aviso.push("Escolha Tipo de unidade = Matriz para ver o crescimento da subsede inteira.");
+      if (!base.length) aviso.push(pre === "ge" ? "Sem dados de Metas Estágio carregados." : "Sem dados carregados.");
+      $(`${pre}-cresc-aviso`).textContent = aviso.join(" ");
+      if (typeof Chart === "undefined") return;
+      crescGraficos[pre]?.destroy?.();
+      const fonte = "Manrope, 'Segoe UI', Arial, sans-serif", COR = pre === "ag" ? "#245b91" : "#1f9d8f";
+      const paleta = ["#245b91", "#2bb3a3", "#e29a2d", "#d6574f", "#9b6bd6", "#1f9d6b", "#c9a227", "#e57aa6", "#5b8fd6", "#b56b3a", "#17365d", "#8f9cab", "#38c08a", "#f08a4b"];
+      let datasets;
+      if (cada) {
+        datasets = nomes.map((n, k) => { const v = serieDe(x => x.s === n); return { label: n, _v: v, data: modo === "acum" ? acum(v) : v, borderColor: paleta[k % paleta.length], backgroundColor: paleta[k % paleta.length], borderWidth: 2.2, tension: .35, spanGaps: true, pointRadius: 2.5, pointHoverRadius: 6, fill: false }; })
+          .filter(d => d._v.some(v => v != null));
+      } else {
+        datasets = [{ label: `${sigla} · ${nomeSel}`, _v: total, data: modo === "acum" ? acum(total) : total, borderColor: COR, borderWidth: 3.5, tension: .38, spanGaps: true, fill: true,
+          backgroundColor: ctx => { const ar = ctx.chart.chartArea; if (!ar) return "rgba(36,91,145,.1)"; const g = ctx.chart.ctx.createLinearGradient(0, ar.top, 0, ar.bottom); g.addColorStop(0, COR + "44"); g.addColorStop(1, COR + "05"); return g; },
+          pointRadius: 5, pointHoverRadius: 8, pointBackgroundColor: vm.map(v => v == null ? "#fff" : v >= 0 ? "#1f9d6b" : "#d6574f"), pointBorderColor: "#fff", pointBorderWidth: 2 }];
+      }
+      crescGraficos[pre] = new Chart(canvas, {
+        type: "line",
+        data: { labels: rot, datasets },
+        options: { responsive: true, maintainAspectRatio: false, interaction: { mode: cada ? "nearest" : "index", intersect: false },
+          layout: { padding: { top: 34, right: cada ? 90 : 22, left: 12 } },
+          plugins: {
+            legend: { display: cada, position: "bottom", labels: { usePointStyle: true, pointStyle: "circle", boxWidth: 8, padding: 12, color: "#17365d", font: { family: fonte, weight: "700", size: 11.5 } } },
+            datalabels: cada
+              ? { display: ctx => ctx.dataIndex === ctx.dataset.data.length - 1 ? "auto" : false, align: "right", anchor: "center", offset: 6, clamp: false, color: ctx => ctx.dataset.borderColor, font: { family: fonte, weight: "800", size: 10.5 },
+                  formatter: (v, ctx) => v == null ? "" : `${ctx.dataset.label.split(" ")[0]} ${modo === "acum" ? pctTxt(v) : fmt(v)}` }
+              : { display: true, align: "top", anchor: "end", offset: 5, clamp: true, textAlign: "center",
+                  color: ctx => { const p = vm[ctx.dataIndex]; return modo === "acum" ? "#17365d" : p == null ? "#17365d" : p >= 0 ? "#16835b" : "#b42318"; },
+                  font: { family: fonte, weight: "800", size: 11 },
+                  formatter: (v, ctx) => { if (v == null) return ""; if (modo === "acum") return pctTxt(v); const p = vm[ctx.dataIndex]; return p == null ? fmt(v) : [fmt(v), `${p >= 0 ? "▲" : "▼"} ${Math.abs(p).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`]; } },
+            tooltip: { backgroundColor: "#102744", padding: 10, cornerRadius: 8, titleFont: { family: fonte, weight: "800" }, bodyFont: { family: fonte },
+              callbacks: { label: x => { const v = x.dataset._v[x.dataIndex], ant = x.dataset._v[x.dataIndex - 1];
+                return ` ${x.dataset.label}: ${fmt(v)}${v != null && ant ? ` (${pctTxt((v / ant - 1) * 100)} vs. mês anterior)` : ""}${modo === "acum" && x.raw != null ? ` · ${pctTxt(x.raw)} desde o 1º mês` : ""}`; } } } },
+          scales: { y: { display: false, grace: "14%", beginAtZero: false },
+            x: { grid: { display: false }, border: { display: false }, ticks: { color: "#5b6b80", font: { family: fonte, weight: "700", size: 11.5 } } } } }
+      });
+    }
+
     function metasRenderizarTicketMensal(meses, subsede, unidade, tipo) {
       const corpo = $("metas-ticket-mensal-corpo"), cabeca = $("metas-ticket-mensal-cabeca");
       if (!corpo || !cabeca) return;
@@ -9179,6 +9265,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         estagioPreencherUnidades();
         if(!estagioFiltrosRestaurados){estagioFiltrosRestaurados=true;memoriaFiltrosEstagio?.restaurar();estagioPreencherUnidades();}
         renderizarMetasEstagio();
+        renderizarCrescimentoAgGe();
         estagioMensagem(metasEstagioRegistros.length
           ? `${metasEstagioRegistros.length.toLocaleString("pt-BR")} registros de fechamento mensal carregados. O painel seleciona automaticamente a última data disponível de cada mês.`
           : "Nenhum registro encontrado em public.metas_estagio. Confira os dados e a política SELECT (RLS).",!metasEstagioRegistros.length);
@@ -9243,6 +9330,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       });
       desenharRealizadoMeta("estagio-grafico-faturamento", meses, historico.map(x=>x.f), historico.map(x=>x.mf), true, "Faturado");
       desenharRealizadoMeta("estagio-grafico-jovens", meses, historico.map(x=>x.j), historico.map(x=>x.mj), false, "Estagiários");
+      renderizarCrescimento("ge");
       renderizarRankAtingimento("estagio", meses, mes, m => {
         const g = {};
         metasEstagioRegistros.forEach(r => {
