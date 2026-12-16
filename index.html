@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-termos4">
+      <link rel="stylesheet" href="./style.css?v=20261216-termos5">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-termos4" defer></script>
+      <script src="./script.js?v=20261216-termos5" defer></script>
 
       <style>
 
@@ -1883,6 +1883,10 @@
               <label>Separar os gráficos por<select id="tp-separar"><option value="origem">Prospecção × receptivo</option><option value="parceria">Nova parceria × expansão</option></select></label>
             </div>
             <div class="tp-kpis" id="tp-kpis"></div>
+            <div class="tp-grid"><article class="tp-painel tp-largo tp-vig"><h3>⏰ Vigência dos termos — prioridade</h3>
+              <p class="tp-nota">Empresas da aba "Empresas com Vigência no Termo", da que vence primeiro para a última · vermelho = vencido ou vence em até 90 dias · laranja = até 180 dias.</p>
+              <div class="tp-vig-alerta" id="tp-vig-alerta"></div>
+              <div class="tp-tabela" id="tp-vig"></div></article></div>
             <div class="tp-grid">
               <article class="tp-painel tp-largo"><h3 id="tp-g-mes-titulo">Termos por mês e origem</h3><p class="tp-nota">Mês do envio do termo · em cima de cada barra, o total e quantos foram assinados.</p><div class="tp-graf"><canvas id="tp-g-mes"></canvas></div></article>
               <article class="tp-painel"><h3>Termos por angariador</h3><p class="tp-nota" id="tp-g-ang-nota">Prospecção × receptivo de cada consultor · ao lado, o total e o % de prospecção.</p><div class="tp-graf" id="tp-g-ang-caixa"><canvas id="tp-g-ang"></canvas></div></article>
@@ -1891,6 +1895,10 @@
                 <div class="tp-graf"><canvas id="tp-g-cresc"></canvas></div></article>
               <article class="tp-painel tp-largo"><h3>Administrativas</h3><p class="tp-nota">Termos que cada administrativa cuidou e quantos dias, em média, levou do envio até entrar no sistema.</p><div class="tp-tabela" id="tp-adm-tabela"></div></article>
               <article class="tp-painel tp-largo"><h3>Termos em análise agora</h3><p class="tp-nota">Aguardando assinatura, análise jurídica e outros ainda não assinados · dias contados desde o envio até hoje.</p><div class="tp-tabela" id="tp-analise"></div></article>
+              <article class="tp-painel tp-largo"><h3>Adesão ao Cartão Futuro</h3>
+                <p class="tp-nota">Termos com termo de adesão ao Cartão Futuro (mesmo status do termo) · em cima: quantos e o % dos termos do período.
+                  <select id="tp-ades-por"><option value="mes">Por mês</option><option value="ang">Por angariador</option><option value="sub">Por subsede</option></select></p>
+                <div class="tp-graf" id="tp-g-ades-caixa"><canvas id="tp-g-ades"></canvas></div></article>
               <article class="tp-painel tp-largo"><h3>Empresas AG fechadas × jovens ativos</h3>
                 <p class="tp-nota">Termos de Aprendiz assinados (um por CNPJ): verde = a empresa já tem jovem ativo na Carteira, cinza = ainda sem jovem. Em cima: quantas viraram jovem e quantos jovens ativos elas têm.
                   <select id="tp-conv-por"><option value="mes">Por mês do termo</option><option value="ang">Por angariador</option></select></p>
