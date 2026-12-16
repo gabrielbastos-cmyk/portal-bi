@@ -12477,7 +12477,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     if (!pode) return;
     if (!iniciado) {
       iniciado = true;
-      ["tp-mes", "tp-angariador", "tp-adm", "tp-projeto", "tp-origem", "tp-cresc-modo"].forEach(id => $t(id)?.addEventListener("change", renderizar));
+      ["tp-mes", "tp-angariador", "tp-adm", "tp-projeto", "tp-origem", "tp-cresc-modo", "tp-conv-por"].forEach(id => $t(id)?.addEventListener("change", renderizar));
       $t("tp-exportar")?.addEventListener("click", exportar);
       $t("tp-cart-filtro")?.addEventListener("click", e => { const b = e.target.closest("button[data-f]"); if (!b) return; filtroCart.v = b.dataset.f; [...$t("tp-cart-filtro").children].forEach(x => x.classList.toggle("ativo", x === b)); renderizar(); });
     }
@@ -12555,7 +12555,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       kpi("Tempo até entrar no sistema", diasTxt(media(esp)), `média dos assinados · metade sai em até ${diasTxt(mediana(esp))}`) +
       kpi("Em análise agora", int(anal.length), anal.length ? `média de ${diasTxt(media(anal.map(r => r.emAnalise).filter(v => v != null)))} esperando · o mais antigo há ${diasTxt(Math.max(...anal.map(r => r.emAnalise || 0)))}` : "nenhum termo parado", anal.some(r => r.emAnalise > 30) ? "alerta" : "") +
       kpi("Termos AG com jovens", `${int(comJ.length)} <em>de ${int(ag.length)}</em>`, `${pctTxt(comJ.length, ag.length)} das empresas AG assinadas têm jovem ativo · ${int(comJ.reduce((t, r) => t + r.ativos, 0))} jovens`, "destaque");
-    graficoMes(); graficoAngariador(L); graficoCrescimento(); tabelaAdm(L); tabelaAnalise(anal); tabelaCarteira(ag); assistentes();
+    graficoMes(); graficoAngariador(L); graficoCrescimento(); graficoConversao(); tabelaAdm(L); tabelaAnalise(anal); tabelaCarteira(ag); assistentes();
   }
 
   function novo(id, cfg) { const cv = $t(id); if (!cv || typeof Chart === "undefined") return; graficos[id]?.destroy?.(); graficos[id] = new Chart(cv, cfg); }
@@ -12597,11 +12597,47 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     const pal = ["#245b91", "#2bb3a3", "#e29a2d", "#d6574f", "#9b6bd6", "#1f9d6b", "#c9a227", "#e57aa6", "#5b8fd6"];
     novo("tp-g-cresc", { type: "line", data: { labels: meses.map(mesRot), datasets: angs.map((a, k) => { let s = 0; const v = meses.map(m => { const n = L.filter(r => r.angariador === a && r.mes === m).length; s += n; return modo === "acum" ? s : n; });
         return { label: a, data: v, borderColor: pal[k % pal.length], backgroundColor: pal[k % pal.length], borderWidth: 2.5, tension: .35, pointRadius: 2.5, pointHoverRadius: 6 }; }) },
-      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "nearest", intersect: false }, layout: { padding: { right: 92, top: 10 } },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "nearest", intersect: false }, layout: { padding: { right: 110, top: 22 } },
         scales: { x: eixoX, y: { display: false, beginAtZero: true, grace: "8%" } },
         plugins: { legend: { ...legenda, labels: { ...legenda.labels, pointStyle: "circle", boxWidth: 8 } },
-          datalabels: { display: c => c.dataIndex === c.dataset.data.length - 1 ? "auto" : false, align: "right", anchor: "center", offset: 6, clamp: false, color: c => c.dataset.borderColor, font: { family: fonte, weight: "800", size: 11 }, formatter: (v, c) => `${c.dataset.label} ${int(v)}` },
+          // rótulo em todos os meses (com várias linhas, o Chart esconde os que ficariam um em cima do outro)
+          datalabels: { display: "auto", clamp: true,
+            align: c => c.dataIndex === c.dataset.data.length - 1 ? "right" : "top", anchor: "center", offset: c => c.dataIndex === c.dataset.data.length - 1 ? 6 : 4,
+            color: c => c.dataset.borderColor, font: c => ({ family: fonte, weight: "800", size: c.dataIndex === c.dataset.data.length - 1 ? 11.5 : 10.5 }),
+            formatter: (v, c) => { const fim = c.dataIndex === c.dataset.data.length - 1, ant = c.dataset.data[c.dataIndex - 1];
+              const mais = modo === "acum" && angs.length <= 2 && ant != null && v - ant > 0 ? ` (+${int(v - ant)})` : "";
+              return fim ? `${c.dataset.label} ${int(v)}${mais}` : `${int(v)}${mais}`; } },
           tooltip: { ...dica, callbacks: { label: x => ` ${x.dataset.label}: ${int(x.raw)} ${modo === "acum" ? "no ano" : "no mês"}` } } } } });
+  }
+
+  // Empresas AG fechadas (assinadas) que já têm jovem ativo × ainda sem jovem, por mês do termo ou por angariador.
+  function graficoConversao() {
+    const por = $t("tp-conv-por")?.value || "mes";
+    const base = agCarteira(por === "mes" ? filtrados(true) : filtrados());
+    const grupos = por === "mes"
+      ? [...new Set(base.map(r => r.mes).filter(Boolean))].sort().map(m => ({ k: m, rot: mesRot(m), R: base.filter(r => r.mes === m) }))
+      : [...new Set(base.map(r => r.angariador))].map(a => ({ k: a, rot: a, R: base.filter(r => r.angariador === a) })).sort((x, y) => y.R.length - x.R.length);
+    const com = grupos.map(g => g.R.filter(r => r.ativos > 0).length), sem = grupos.map(g => g.R.filter(r => r.ativos === 0).length);
+    const jov = grupos.map(g => g.R.reduce((t, r) => t + (r.ativos || 0), 0));
+    const sel = $t("tp-mes").value;
+    const topo = { id: "tpConv", afterDatasetsDraw(ch) {
+      const { ctx } = ch, m0 = ch.getDatasetMeta(0), m1 = ch.getDatasetMeta(1);
+      ctx.save(); ctx.textAlign = "center";
+      grupos.forEach((g, i) => { const a = m0.data[i], b = m1.data[i]; if (!a || !b) return; const y = Math.min(a.y, b.y), tot = com[i] + sem[i];
+        ctx.fillStyle = TINTA; ctx.font = `900 12.5px ${fonte}`; ctx.fillText(`${int(com[i])} de ${int(tot)} · ${pctTxt(com[i], tot)}`, a.x, y - 22);
+        ctx.fillStyle = "#16835b"; ctx.font = `800 10.5px ${fonte}`; ctx.fillText(`${int(jov[i])} jovens`, a.x, y - 8); });
+      ctx.restore(); } };
+    const fraco = (cor, i) => por === "mes" && sel && grupos[i].k !== sel ? cor + "55" : cor;
+    novo("tp-g-conv", { type: "bar",
+      data: { labels: grupos.map(g => g.rot), datasets: [
+        { label: "Com jovem ativo", data: com, backgroundColor: grupos.map((_, i) => fraco("#1f9d6b", i)), borderRadius: 5, borderSkipped: false, maxBarThickness: 56 },
+        { label: "Ainda sem jovem", data: sem, backgroundColor: grupos.map((_, i) => fraco("#c3cbd6", i)), borderRadius: 5, borderSkipped: false, maxBarThickness: 56 }] },
+      plugins: [topo],
+      options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 40 } },
+        scales: { x: { ...eixoX, stacked: true }, y: { stacked: true, display: false, grace: "14%" } },
+        plugins: { legend: legenda,
+          datalabels: { display: c => c.dataset.data[c.dataIndex] >= 3, color: c => c.datasetIndex ? "#5b6b80" : "#fff", font: { family: fonte, weight: "800", size: 11 } },
+          tooltip: { ...dica, mode: "index", callbacks: { footer: it => { const i = it[0].dataIndex; return `${int(jov[i])} jovens ativos nessas empresas`; } } } } } });
   }
 
   function tabela(cabs, linhas, vazio = "Nada para mostrar com estes filtros.") {
