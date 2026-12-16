@@ -896,16 +896,42 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       if (sel && sel.options.length <= 1) listaSubsedesRelatorio().forEach(n => sel.add(new Option(n, n)));
     }
 
+    // Lista de consultores do PDF: todos os da Carteira, separados por subsede (não depende de abrir a Carteira antes).
+    let consultoresRelatorioCarregado = false;
+    async function preencherConsultoresRelatorio() {
+      const sel = $("relatorio-consultor");
+      if (!sel || consultoresRelatorioCarregado) return;
+      sel.replaceChildren(new Option("Carregando consultores…", ""));
+      const porSub = new Map(), add = (nome, sub) => {
+        nome = String(nome || "").trim(); if (!nome) return;
+        sub = String(sub || "").trim() || "Sem subsede";
+        if (![...porSub.values()].some(s => s.has(nome))) { if (!porSub.has(sub)) porSub.set(sub, new Set()); porSub.get(sub).add(nome); }
+      };
+      try {
+        for (let de = 0; de < 200000; de += 1000) {
+          const { data, error } = await sb.from("bi_carteira_consultores").select("consultor,subsede").range(de, de + 999);
+          if (error) throw error;
+          (data || []).forEach(r => add(r.consultor, r.subsede));
+          if (!data || data.length < 1000) break;
+        }
+      } catch (_) { (typeof window.nomesCarteira === "function" ? window.nomesCarteira() : []).forEach(n => add(n, "")); }
+      await sb.from("consultor_acessos").select("nome,subsede").then(r => (r.data || []).forEach(x => add(x.nome, x.subsede)), () => {});
+      sel.replaceChildren(new Option(porSub.size ? "PDF de um consultor: escolha na lista…" : "Nenhum consultor encontrado", ""));
+      [...porSub.keys()].sort((a, b) => a.localeCompare(b, "pt-BR")).forEach(sub => {
+        const g = document.createElement("optgroup"); g.label = sub;
+        [...porSub.get(sub)].sort((a, b) => a.localeCompare(b, "pt-BR")).forEach(n => g.appendChild(new Option(n, n)));
+        sel.appendChild(g);
+      });
+      consultoresRelatorioCarregado = porSub.size > 0;
+    }
+
     function configurarRelatorio() {
       if (relatorioIniciado || !$("relatorio-card")) return;
       relatorioIniciado = true;
-      $("relatorio-consultor")?.addEventListener("focus", () => {
-        const nomes = typeof window.nomesCarteira === "function" ? window.nomesCarteira() : [];
-        $("relatorio-consultores-lista").innerHTML = nomes.map(n => `<option value="${n.replace(/"/g, "&quot;")}"></option>`).join("");
-      });
+      preencherConsultoresRelatorio().catch(() => {});
       $("relatorio-baixar-consultor")?.addEventListener("click", async () => {
         const nome = $("relatorio-consultor").value.trim(), botao = $("relatorio-baixar-consultor");
-        if (!nome) { mensagemRelatorio("Digite o nome do consultor.", "error"); return; }
+        if (!nome) { mensagemRelatorio("Escolha o consultor na lista.", "error"); return; }
         setLoading(botao, true, "Gerando PDF…");
         try {
           const { data, error } = await sb.functions.invoke("relatorio-semanal", { body: { acao: "baixar_consultor", consultor: nome } });
@@ -8357,6 +8383,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         a.n++;
       });
 
+      renderizarRankAtingimento("metas", meses, mes, m => {
+        const g = {};
+        metasAprendizRegistros.forEach(r => {
+          if (String(r.data_referencia).slice(0, 10) !== m || !metasNoFiltro(r, subsede, tipo) || (unidade && r.local_atendimento !== unidade)) return;
+          let chave = (tipo === "Polos" ? r.local_atendimento : r.subsede) || "Sem identificação";
+          if (tipo === "Matriz" && normalize(chave) === "polos curitiba") chave = "Curitiba";
+          const a = g[chave] || (g[chave] = { nome: chave, estado: estadoDaSubsede(r.subsede), f: 0, mf: 0, j: 0, mj: 0 });
+          a.f += Number(r.faturado) || 0; a.mf += Number(r.meta_faturamento) || 0; a.j += Number(r.numero_jovens) || 0; a.mj += Number(r.meta_numero_jovens) || 0;
+        });
+        return Object.values(g);
+      });
+
       const ranking = Object.values(porSubsede);
       const modoRankingAtual = $("metas-ranking-modo")?.value || "faturamento";
       ranking.sort((a, b) => modoRankingAtual === "aprendiz"
@@ -8413,6 +8451,62 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       corpo.innerHTML = meses.length && linhas.size
         ? linhaHtml(nomeTotal, total, "metas-linha-total") + (linhas.size > 1 ? ordenadas.map(([n, m]) => linhaHtml(n, m)).join("") : "")
         : `<tr><td colspan="${meses.length + 2}">Sem dados para os filtros selecionados.</td></tr>`;
+    }
+
+    // Ranking de atingimento de metas (Metas do Aprendiz e Metas Estágio).
+    // grupos(mes) devolve [{ nome, f, mf, j, mj }] já com os filtros da tela; o ranking compara o mês escolhido,
+    // mostra a posição no mês anterior (seta) e as bolinhas dos últimos 3 meses.
+    const rankOrdem = {};
+    function renderizarRankAtingimento(pre, meses, mesAtual, grupos, nomeJovens = "Jovens") {
+      const lista = $(`${pre}-rank-ating-lista`);
+      if (!lista) return;
+      const painel = $(`${pre}-rank-ating`);
+      if (!painel.dataset.ligado) {
+        painel.dataset.ligado = "1";
+        painel.querySelectorAll("[data-rank-ordem]").forEach(b => b.addEventListener("click", () => {
+          rankOrdem[pre] = b.dataset.rankOrdem;
+          painel.querySelectorAll("[data-rank-ordem]").forEach(x => { const on = x === b; x.classList.toggle("ativo", on); x.setAttribute("aria-pressed", on); });
+          renderizarRankAtingimento(pre, meses, mesAtual, grupos, nomeJovens);
+        }));
+      }
+      const ordem = rankOrdem[pre] || "geral";
+      const calc = mes => (grupos(mes) || []).map(g => {
+        const pf = g.mf > 0 ? g.f / g.mf : null, pj = g.mj > 0 ? g.j / g.mj : null;
+        const vs = [pf, pj].filter(v => v != null);
+        return { ...g, pf, pj, geral: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null };
+      }).filter(g => g.geral != null);
+      const chaveOrd = g => ordem === "fat" ? g.pf : ordem === "jov" ? g.pj : g.geral;
+      const ordenar = arr => arr.slice().sort((a, b) => (chaveOrd(b) ?? -1) - (chaveOrd(a) ?? -1) || a.nome.localeCompare(b.nome, "pt-BR"));
+      const idx = meses.indexOf(mesAtual), atual = ordenar(calc(mesAtual));
+      const antes = idx > 0 ? ordenar(calc(meses[idx - 1])) : [];
+      const posAntes = new Map(antes.map((g, i) => [g.nome, i]));
+      const hist = meses.slice(Math.max(0, idx - 2), idx + 1).map(m => new Map(calc(m).map(g => [g.nome, chaveOrd(g)])));
+      const nivel = a => a == null ? "sem" : a >= 1 ? "ok" : a >= .95 ? "quase" : "abaixo";
+      const p100 = a => a == null ? "—" : `${a < 1 ? Math.min(99.9, Math.floor(a * 1000) / 10) : Math.round(a * 1000) / 10}%`.replace(".", ",");
+      const barra = (rot, a, real, meta, moeda) => `<div class="rank-ating-ind"><span class="rank-ating-rot">${rot}</span>
+        <span class="rank-ating-trilho"><i class="${nivel(a)}" style="width:${Math.min(100, Math.max(2, (a || 0) * 100))}%"></i>${a != null && a > 1 ? `<b class="rank-ating-mais" title="Passou da meta">+</b>` : ""}</span>
+        <strong class="${nivel(a)}">${p100(a)}</strong><small>${moeda ? metasMoeda(real) : metasNumero(real)} de ${moeda ? metasMoeda(meta) : metasNumero(meta)}</small></div>`;
+      const bateu = g => [g.pf, g.pj].filter(v => v != null && v >= 1).length;
+      const ambas = atual.filter(g => bateu(g) === 2).length, uma = atual.filter(g => bateu(g) === 1).length;
+      $(`${pre}-rank-ating-resumo`).innerHTML = atual.length
+        ? `${atual.length} unidade(s) em ${metasMesLabelSeguro(mesAtual)} · <b class="ok">${ambas} bateram as 2 metas</b> · <b class="quase">${uma} bateram 1</b> · <b class="abaixo">${atual.length - ambas - uma} não bateram</b>`
+        : "Sem metas cadastradas para os filtros escolhidos.";
+      const medalha = i => i < 3 ? `<span class="rank-ating-medalha m${i + 1}">${i + 1}º</span>` : `<span class="rank-ating-pos">${i + 1}º</span>`;
+      lista.innerHTML = atual.map((g, i) => {
+        const pa = posAntes.get(g.nome), mov = pa == null ? `<span class="rank-ating-mov novo">novo</span>` : pa > i ? `<span class="rank-ating-mov sobe">▲ ${pa - i}</span>` : pa < i ? `<span class="rank-ating-mov cai">▼ ${i - pa}</span>` : `<span class="rank-ating-mov igual">=</span>`;
+        const b = bateu(g), selo = b === 2 ? `<span class="rank-ating-selo ok">✓ Bateu as 2 metas</span>` : b === 1 ? `<span class="rank-ating-selo quase">Bateu 1 meta</span>` : `<span class="rank-ating-selo abaixo">Abaixo da meta</span>`;
+        const bolas = hist.map((mp, k) => { const v = mp.get(g.nome); return `<i class="rank-ating-bola ${nivel(v)}" title="${metasMesLabelSeguro(meses[Math.max(0, idx - 2) + k])}: ${p100(v)}"></i>`; }).join("");
+        return `<li class="rank-ating-item ${i < 3 ? "topo" : ""}">
+          <div class="rank-ating-esq">${medalha(i)}${mov}</div>
+          <div class="rank-ating-nome"><strong>${metasEscapar(g.nome)}</strong>${g.estado ? `<span class="rank-ating-uf">${metasEscapar(g.estado)}</span>` : ""}<div>${selo}<span class="rank-ating-bolas" title="Últimos 3 meses">${bolas}</span></div></div>
+          <div class="rank-ating-barras">${barra("Faturamento", g.pf, g.f, g.mf, true)}${barra(nomeJovens, g.pj, g.j, g.mj, false)}</div>
+          <div class="rank-ating-geral ${nivel(chaveOrd(g))}"><span>${ordem === "fat" ? "Faturamento" : ordem === "jov" ? nomeJovens : "Geral"}</span><strong>${p100(chaveOrd(g))}</strong></div>
+        </li>`;
+      }).join("") || `<li class="rank-ating-vazio">Sem metas cadastradas para os filtros escolhidos.</li>`;
+    }
+    function metasMesLabelSeguro(m) {
+      const d = new Date(String(m).slice(0, 7) + "-01T12:00:00");
+      return isNaN(d) ? String(m || "") : d.toLocaleDateString("pt-BR", { month: "short", year: "2-digit" }).replace(". de ", "/").replace(" de ", "/").replace(".", "");
     }
 
     // Realizado × meta: barras do realizado (verde = bateu a meta, laranja = 95–99%, vermelho = abaixo),
@@ -8877,6 +8971,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       });
       desenharRealizadoMeta("estagio-grafico-faturamento", meses, historico.map(x=>x.f), historico.map(x=>x.mf), true, "Faturado");
       desenharRealizadoMeta("estagio-grafico-jovens", meses, historico.map(x=>x.j), historico.map(x=>x.mj), false, "Estagiários");
+      renderizarRankAtingimento("estagio", meses, mes, m => {
+        const g = {};
+        metasEstagioRegistros.forEach(r => {
+          if (String(r.data).slice(0, 7) !== m || !estagioNoFiltro(r, unidade)) return;
+          const nome = String(r.unidade || "").trim() || "Sem identificação";
+          const a = g[nome] || (g[nome] = { nome, estado: estadoDaSubsede(nome), f: 0, mf: 0, j: 0, mj: 0 });
+          a.f += Number(r.faturado) || 0; a.mf += Number(r.meta_faturamento) || 0; a.j += Number(r.numero_jovens) || 0; a.mj += Number(r.meta_numero_jovens) || 0;
+        });
+        return Object.values(g);
+      }, "Estagiários");
 
       // Ranking de ticket médio por unidade para o mês selecionado.
       const rankingTicket = rows.slice()
