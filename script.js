@@ -8503,6 +8503,51 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           <div class="rank-ating-geral ${nivel(chaveOrd(g))}"><span>${ordem === "fat" ? "Faturamento" : ordem === "jov" ? nomeJovens : "Geral"}</span><strong>${p100(chaveOrd(g))}</strong></div>
         </li>`;
       }).join("") || `<li class="rank-ating-vazio">Sem metas cadastradas para os filtros escolhidos.</li>`;
+      renderizarPlacarMetas(pre, painel, meses, mesAtual, calc, ordem, nomeJovens);
+    }
+
+    // Placar do ano: soma, mês a mês (de janeiro até o mês escolhido), quantas vezes cada unidade bateu a meta.
+    function renderizarPlacarMetas(pre, painel, meses, mesAtual, calc, ordem, nomeJovens) {
+      let caixa = $(`${pre}-rank-placar`);
+      if (!caixa) {
+        caixa = document.createElement("div");
+        caixa.className = "rank-placar"; caixa.id = `${pre}-rank-placar`;
+        painel.querySelector(".rank-ating-lista")?.before(caixa);
+      }
+      const ano = String(mesAtual || "").slice(0, 4);
+      const periodo = meses.filter(m => String(m).slice(0, 4) === ano && m <= mesAtual).sort();
+      const por = new Map();
+      periodo.forEach((m, k) => calc(m).forEach(g => {
+        const u = por.get(g.nome) || { nome: g.nome, estado: g.estado, fat: 0, jov: 0, ambas: 0, meses: 0, cel: new Array(periodo.length).fill(null) };
+        const bf = g.pf != null && g.pf >= 1, bj = g.pj != null && g.pj >= 1;
+        u.fat += bf; u.jov += bj; u.ambas += bf && bj; u.meses++;
+        u.cel[k] = { n: bf + bj, de: (g.pf != null) + (g.pj != null), pf: g.pf, pj: g.pj };
+        por.set(g.nome, u);
+      }));
+      const total = u => u.fat + u.jov;
+      const chave = u => ordem === "fat" ? u.fat : ordem === "jov" ? u.jov : total(u);
+      const lista = [...por.values()].sort((a, b) => chave(b) - chave(a) || b.ambas - a.ambas || a.nome.localeCompare(b.nome, "pt-BR"));
+      if (!lista.length) { caixa.innerHTML = ""; return; }
+      const curto = m => metasMesLabelSeguro(m).split("/")[0];
+      const pct = a => a == null ? "—" : `${(Math.round(a * 1000) / 10).toLocaleString("pt-BR")}%`;
+      const maxN = Math.max(1, ...lista.map(chave));
+      const titulo = ordem === "fat" ? "metas de faturamento batidas" : ordem === "jov" ? `metas de ${nomeJovens.toLowerCase()} batidas` : "metas batidas (faturamento + " + nomeJovens.toLowerCase() + ")";
+      const medalha = i => i < 3 ? `<span class="rank-ating-medalha m${i + 1}">${i + 1}º</span>` : `<span class="rank-ating-pos">${i + 1}º</span>`;
+      caixa.innerHTML = `<div class="rank-placar-topo"><h4>🏆 Placar do ano — quantas vezes bateu a meta</h4>
+          <p>${periodo.length} mês(es): ${metasMesLabelSeguro(periodo[0])} a ${metasMesLabelSeguro(periodo.at(-1))} · ordenado por ${titulo}</p></div>
+        <ol class="rank-placar-lista">${lista.map((u, i) => `<li class="rank-placar-item ${i < 3 ? "topo" : ""}">
+          <div class="rank-placar-pos">${medalha(i)}</div>
+          <div class="rank-placar-nome"><strong>${metasEscapar(u.nome)}</strong>${u.estado ? `<span class="rank-ating-uf">${metasEscapar(u.estado)}</span>` : ""}
+            <div class="rank-placar-meses">${u.cel.map((c, k) => `<span class="rank-placar-mes ${c == null ? "sem" : c.n === 2 ? "ok" : c.n === 1 ? "quase" : "abaixo"}" title="${metasMesLabelSeguro(periodo[k])}: ${c == null ? "sem meta" : `faturamento ${pct(c.pf)} · ${nomeJovens.toLowerCase()} ${pct(c.pj)}`}">${curto(periodo[k])}</span>`).join("")}</div></div>
+          <div class="rank-placar-contas">
+            <span class="${ordem === "fat" ? "ativo" : ""}"><b>${u.fat}</b> de ${u.meses}<small>Faturamento</small></span>
+            <span class="${ordem === "jov" ? "ativo" : ""}"><b>${u.jov}</b> de ${u.meses}<small>${metasEscapar(nomeJovens)}</small></span>
+            <span><b>${u.ambas}</b><small>Bateu as 2</small></span>
+          </div>
+          <div class="rank-placar-total"><div class="rank-placar-barra"><i style="width:${Math.max(4, chave(u) / maxN * 100)}%"></i></div><strong>${chave(u)}</strong><small>${chave(u) === 1 ? "meta batida" : "metas batidas"}</small></div>
+        </li>`).join("")}</ol>
+        <p class="rank-ating-nota">Cada quadrinho é um mês: verde = bateu as 2 metas · laranja = bateu 1 · vermelho = não bateu · cinza = sem meta. Passe o mouse para ver os %.</p>
+        <h4 class="rank-placar-mesmo">Ranking do mês de ${metasMesLabelSeguro(mesAtual)}</h4>`;
     }
     function metasMesLabelSeguro(m) {
       const d = new Date(String(m).slice(0, 7) + "-01T12:00:00");
