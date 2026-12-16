@@ -3879,3 +3879,19 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .tp-link { display: inline-block; padding: 3px 10px; border-radius: 8px; background: #e8f0fe; color: #245b91; font-weight: 800; font-size: 12px; text-decoration: none; white-space: nowrap; }
 .tp-link:hover { background: #245b91; color: #fff; }
 @media (max-width: 1400px) { .tp-filtros { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* ===== Receptivos e Férias ===== */
+.rc-filtros { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.rc-gantt { margin: 6px 0 16px; }
+.rc-g-cab, .rc-g-linha { display: grid; grid-template-columns: 210px 1fr; align-items: center; gap: 10px; }
+.rc-g-cab .rc-g-trilho { height: 22px; background: none; }
+.rc-g-cab i { position: absolute; top: 2px; font-style: normal; font-size: 11px; font-weight: 800; color: #5b6b80; padding-left: 4px; }
+.rc-g-linha { margin-top: 6px; }
+.rc-g-linha > span { font-size: 13px; font-weight: 800; color: #17365d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-g-trilho { position: relative; height: 30px; border-radius: 8px; background: #f5f7fb; }
+.rc-g-trilho b { position: absolute; top: 0; bottom: 0; width: 1px; background: #e1e7ef; }
+.rc-hoje { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #d6574f; z-index: 3; }
+.rc-barra { position: absolute; top: 4px; height: 22px; border-radius: 6px; background: linear-gradient(90deg, #5b8fd6, #245b91); color: #fff; font-size: 11px; font-weight: 900; display: flex; align-items: center; justify-content: center; text-decoration: none; z-index: 2; overflow: hidden; }
+.rc-barra.ferias { background: linear-gradient(90deg, #f0b860, #e29a2d); }
+.rc-barra.voltou { background: #b9c4d2; }
+.rc-banco { position: absolute; top: 4px; height: 22px; border-radius: 6px 0 0 6px; background: repeating-linear-gradient(45deg, #9b6bd6 0 4px, #c9b2ec 4px 8px); z-index: 2; text-decoration: none; }
