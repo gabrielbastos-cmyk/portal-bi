@@ -8387,8 +8387,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const g = {};
         metasAprendizRegistros.forEach(r => {
           if (String(r.data_referencia).slice(0, 10) !== m || !metasNoFiltro(r, subsede, tipo) || (unidade && r.local_atendimento !== unidade)) return;
-          let chave = (tipo === "Polos" ? r.local_atendimento : r.subsede) || "Sem identificação";
-          if (tipo === "Matriz" && normalize(chave) === "polos curitiba") chave = "Curitiba";
+          // No ranking e no placar, Polos Curitiba aparece separado de Curitiba (igual ao Estágio).
+          const chave = (tipo === "Polos" ? r.local_atendimento : subsedePadrao(r.subsede)) || "Sem identificação";
           const a = g[chave] || (g[chave] = { nome: chave, estado: estadoDaSubsede(r.subsede), f: 0, mf: 0, j: 0, mj: 0 });
           a.f += Number(r.faturado) || 0; a.mf += Number(r.meta_faturamento) || 0; a.j += Number(r.numero_jovens) || 0; a.mj += Number(r.meta_numero_jovens) || 0;
         });
@@ -9030,9 +9030,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const g = {};
         metasEstagioRegistros.forEach(r => {
           if (String(r.data).slice(0, 7) !== m || !estagioNoFiltro(r, unidade)) return;
-          // Nome padronizado igual ao Aprendiz: Polos Curitiba entra em Curitiba, "Grande Floripa" vira "Grande Florianópolis",
-          // "Joinville+Itajaí" vira "Joinville e Itajaí".
-          const nome = regionalMeta(String(r.unidade || "").trim()) || "Sem identificação";
+          // Nome padronizado: "Grande Floripa" vira "Grande Florianópolis", "Joinville+Itajaí" vira "Joinville e Itajaí".
+          // Polos Curitiba continua separado de Curitiba.
+          const nome = subsedePadrao(String(r.unidade || "").trim()) || "Sem identificação";
           const a = g[nome] || (g[nome] = { nome, estado: estadoDaSubsede(nome), f: 0, mf: 0, j: 0, mj: 0 });
           a.f += Number(r.faturado) || 0; a.mf += Number(r.meta_faturamento) || 0; a.j += Number(r.numero_jovens) || 0; a.mj += Number(r.meta_numero_jovens) || 0;
         });
