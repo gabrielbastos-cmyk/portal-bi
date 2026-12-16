@@ -1774,7 +1774,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const empresas = pegos.reduce((t, x) => t + (Number(x.empresas) || 0), 0);
       alvo.innerHTML = pegos.length
         ? `<strong>Vai incluir ${pegos.length} identificador(es) · ${empresas} empresa(s):</strong><span>${pegos.map(x => escaparHTML(x.identificador)).join("</span><span>")}</span>`
-        : "<strong>Nenhum identificador da Carteira contém esse termo.</strong>";
+        : (() => {
+            // Nada com a palavra inteira: mostra os parecidos (o termo no meio de outra palavra, ex.: "CAD2IPHAC").
+            const junto = v => pcNorm(v).replace(/ /g, "");
+            const parecidos = paIdentificadores.filter(x => termos.some(t => t && junto(x.identificador).includes(t.replace(/ /g, "")))).slice(0, 12);
+            return parecidos.length
+              ? `<strong>Nenhum identificador tem "${escaparHTML(termos.join(", "))}" como palavra separada. Parecidos (clique para usar):</strong>${parecidos.map(x => `<button type="button" class="pa-parecido" data-pa-usar="${escaparHTML(x.identificador)}">${escaparHTML(x.identificador)}</button>`).join("")}`
+              : `<strong>Nenhum identificador da Carteira contém esse termo.</strong> <small>A busca olha só a coluna <b>identificador</b> da Carteira (${paIdentificadores.length} identificadores carregados). Se a empresa está na Carteira mas sem identificador, ou com outra grafia, ela não aparece aqui.</small>`;
+          })();
+      alvo.querySelectorAll("[data-pa-usar]").forEach(b => b.addEventListener("click", () => { $("pa-ids").value = b.dataset.paUsar; paPrevia(); }));
     }
     const paMsg = (t, tipo = "info") => { const m = $("pa-mensagem"); if (m) { m.textContent = t; m.dataset.tipo = tipo; } };
     async function carregarParceirosAdmin() {
@@ -1785,7 +1793,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       sel.value = atual;
       const [{ data, error }, ids] = await Promise.all([
         sb.from("parceiro_acessos").select("*").order("nome"),
-        sb.rpc("portal_identificadores").then(r => (Array.isArray(r.data) ? r.data : []), () => [])
+        // O Supabase devolve no máximo 1000 linhas por vez: busca em páginas para não cortar a lista
+        // (antes, identificadores do fim do alfabeto, como "IPHAC - TAHTO", ficavam de fora da prévia).
+        (async () => {
+          const todos = [];
+          for (let ini = 0; ini < 50000; ini += 1000) {
+            const r = await sb.rpc("portal_identificadores").range(ini, ini + 999);
+            if (r.error || !Array.isArray(r.data)) break;
+            todos.push(...r.data);
+            if (r.data.length < 1000) break;
+          }
+          return todos;
+        })().catch(() => [])
       ]);
       paIdentificadores = ids;
       $("pa-ids-lista").innerHTML = ids.map(x => `<option value="${escaparHTML(x.identificador)}">${escaparHTML(`${x.empresas} empresa(s)`)}</option>`).join("");
