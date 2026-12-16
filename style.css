@@ -3790,3 +3790,7 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .cc-vend-mov.sobe { background: #e3f5ec; color: #16835b; } .cc-vend-mov.cai { background: #fbe7e5; color: #b42318; }
 .cc-vend-mov.igual { background: #eef2f8; color: #6b7a8f; } .cc-vend-mov.novo { background: #e8f0fe; color: #245b91; }
 @media (max-width: 900px) { .cc-vend-item { grid-template-columns: 40px 1fr auto; } .cc-vend-trilho { grid-column: 2 / -1; grid-row: 2; } .cc-vend-num { grid-row: 1; grid-column: 3; } .cc-vend-dif { grid-column: 2 / -1; text-align: left; } }
+
+.cc-vend-baixar { display: flex; gap: 6px; align-items: flex-end; }
+.cc-vend-baixar button { width: auto; min-height: 0; margin: 0; padding: 10px 14px; border: 1px solid #d6deea; border-radius: 10px; background: #fff; color: #17365d; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: none; white-space: nowrap; }
+.cc-vend-baixar button:hover { background: #17365d; color: #fff; border-color: #17365d; }
