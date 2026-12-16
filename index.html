@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-recep2">
+      <link rel="stylesheet" href="./style.css?v=20261216-termos4">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-recep2" defer></script>
+      <script src="./script.js?v=20261216-termos4" defer></script>
 
       <style>
 
@@ -1869,10 +1869,11 @@
                 <h2>Termos de Parceria</h2>
                 <p class="muted" id="tp-atualizado">Dados da planilha de Termos de Parceria (Google Sheets).</p>
               </div>
-              <div class="tp-acoes"><button type="button" id="tp-exportar">⤓ Exportar Excel</button></div>
+              <div class="tp-acoes"><button type="button" id="tp-pdf" title="Relatório com os filtros escolhidos (subsede, consultor, mês…)">⤓ Relatório PDF</button><button type="button" id="tp-exportar">⤓ Exportar Excel</button></div>
             </div>
             <p class="tp-msg" id="tp-msg"></p>
             <div class="tp-filtros">
+              <label>Subsede<select id="tp-subsede"></select></label>
               <label>Mês<select id="tp-mes"></select></label>
               <label>Angariador<select id="tp-angariador"></select></label>
               <label>Administrativa<select id="tp-adm"></select></label>
@@ -1900,7 +1901,7 @@
                 <div class="tp-tabela" id="tp-carteira"></div></article>
             </div>
             <div class="tp-grid"><article class="tp-painel tp-largo"><h3>Termos no Contraktor</h3>
-              <p class="tp-nota">Link de cada termo (coluna "Link" da planilha) · segue os filtros de cima.</p>
+              <p class="tp-nota">Link do termo de parceria e do termo de adesão ao Cartão Futuro (mesmo status: assinado = os dois assinados) · segue os filtros de cima.</p>
               <input type="search" id="tp-link-busca" class="tp-busca" placeholder="Buscar empresa, CNPJ, angariador ou ID…">
               <div class="tp-tabela" id="tp-links"></div></article></div>
             <h3 class="tp-sub">Assistentes comerciais</h3>
