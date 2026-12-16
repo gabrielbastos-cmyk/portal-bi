@@ -7280,6 +7280,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         return;
       }
 
+      if (String(id).startsWith("vagas-")) { charts[id] = criarGraficoVagasBonito(canvas, id, tipo, labels, valores, titulo); return; }
+
       charts[id] = new Chart(canvas, {
         type: tipo,
 
@@ -7369,6 +7371,136 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             }
           }
         }
+      });
+    }
+
+    // Gráficos da aba Vagas Aprendiz no visual novo do portal: sem números na lateral,
+    // valor e % em cada barra, cores com significado no status e o total no centro da rosca.
+    function criarGraficoVagasBonito(canvas, id, tipo, labels, valores, titulo) {
+      const AZUL = "#245b91", AZUL2 = "#7fa6dc", TINTA = "#17365d", CINZA = "#8a97a8";
+      const fonte = "Manrope, 'Segoe UI', Arial, sans-serif";
+      const total = valores.reduce((t, v) => t + (Number(v) || 0), 0);
+      const n = v => Number(v || 0).toLocaleString("pt-BR");
+      const pct = v => total > 0 ? `${(v / total * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "";
+      const area = canvas.closest(".vagas-chart-area");
+      const filtrar = (indice) => {
+        const destino = { "vagas-graficoStatus": "vagas-filtroStatus", "vagas-graficoSubsede": "vagas-filtroSubsede" }[id];
+        const select = destino && $(destino), rotulo = labels[indice];
+        const opcao = select && [...select.options].find(o => o.value === rotulo || o.textContent === rotulo);
+        if (!opcao) return;
+        select.value = opcao.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        $("vagas-aprendiz-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+      const base = {
+        responsive: true, maintainAspectRatio: false, animation: { duration: 350 },
+        onClick: (_e, el) => { if (el?.length) filtrar(el[0].index); },
+        onHover: (e, el) => { if (e.native?.target && ["vagas-graficoStatus", "vagas-graficoSubsede"].includes(id)) e.native.target.style.cursor = el.length ? "pointer" : "default"; },
+      };
+      const dica = { backgroundColor: "#102744", padding: 10, cornerRadius: 8, titleFont: { family: fonte, weight: "800" }, bodyFont: { family: fonte } };
+
+      // ---------- Status: rosca com cores por significado, total no centro e legenda ao lado
+      if (tipo === "doughnut") {
+        const corStatus = (nome, i) => {
+          const s = normalizar(nome);
+          if (s.includes("FECHAD")) return "#1f9d6b";
+          if (s.includes("CANCEL")) return "#d6574f";
+          if (s.includes("ABERT") || s.includes("PENDENTE") || s.includes("AGUARD")) return "#e29a2d";
+          if (s.includes("ANDAMENTO") || s.includes("TRIAGEM") || s.includes("PROCESSO")) return "#3d7fd1";
+          return ["#17365d", "#6b8fc4", "#9b6bd6", "#2bb3a3", "#c9a227", "#b56b3a", "#8f9cab", "#e57aa6"][i % 8];
+        };
+        const larga = (area?.clientWidth || 600) >= 460;
+        if (area) area.style.height = larga ? "380px" : "380px";
+        const centro = {
+          id: "centroVagas",
+          afterDraw(chart) {
+            const m = chart.getDatasetMeta(0).data[0]; if (!m) return;
+            const { ctx } = chart, r = m.innerRadius;
+            ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillStyle = TINTA; ctx.font = `900 ${Math.max(14, r * .42)}px ${fonte}`; ctx.fillText(n(total), m.x, m.y - r * .12);
+            ctx.fillStyle = CINZA; ctx.font = `700 ${Math.max(9, r * .17)}px ${fonte}`; ctx.fillText("vagas", m.x, m.y + r * .3);
+            ctx.restore();
+          }
+        };
+        return new Chart(canvas, {
+          type: "doughnut",
+          data: { labels, datasets: [{ data: valores, backgroundColor: labels.map(corStatus), borderColor: "#fff", borderWidth: 2, hoverOffset: 6 }] },
+          plugins: [centro],
+          options: { ...base, cutout: "64%", layout: { padding: 8 },
+            plugins: {
+              datalabels: { display: ctx => total > 0 && ctx.dataset.data[ctx.dataIndex] / total >= .06, color: "#fff", font: { family: fonte, weight: "800", size: 11 }, formatter: v => pct(v) },
+              legend: { position: larga ? "right" : "bottom",
+                labels: { usePointStyle: true, pointStyle: "circle", boxWidth: 8, padding: 9, color: TINTA, font: { family: fonte, size: 11.5, weight: "600" },
+                  generateLabels: chart => chart.data.labels.map((l, i) => ({ text: `${l}  ${n(valores[i])} · ${pct(valores[i])}`, fillStyle: chart.data.datasets[0].backgroundColor[i], strokeStyle: "transparent", hidden: !chart.getDataVisibility(i), index: i, fontColor: TINTA })) } },
+              tooltip: { ...dica, callbacks: { label: c => ` ${c.label}: ${n(c.raw)} vagas (${pct(c.raw)})` } } } }
+        });
+      }
+
+      // ---------- Evolução mensal: linha com área, rótulos, média tracejada e maior/menor mês destacados
+      if (tipo === "line") {
+        const nomesMes = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+        const rot = labels.map(l => { const [m, a] = String(l).split("/"); return nomesMes[Number(m) - 1] ? `${nomesMes[Number(m) - 1]}/${String(a).slice(2)}` : l; });
+        const media = valores.length ? total / valores.length : 0;
+        const max = Math.max(...valores), min = Math.min(...valores);
+        if (area) area.style.height = "280px";
+        const linhaMedia = {
+          id: "mediaVagas",
+          beforeDatasetsDraw(chart) {
+            const { ctx, chartArea: a, scales: { y } } = chart; if (!a || !valores.length) return;
+            const yy = y.getPixelForValue(media);
+            ctx.save(); ctx.strokeStyle = "#9fb0c6"; ctx.setLineDash([6, 5]); ctx.lineWidth = 1.2;
+            ctx.beginPath(); ctx.moveTo(a.left, yy); ctx.lineTo(a.right, yy); ctx.stroke(); ctx.setLineDash([]);
+            ctx.fillStyle = "#6b7a8f"; ctx.font = `700 11px ${fonte}`; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+            ctx.fillText(`média ${Math.round(media).toLocaleString("pt-BR")}/mês`, a.right, yy - 4);
+            ctx.restore();
+          }
+        };
+        const corPonto = v => v === max ? "#1f9d6b" : v === min ? "#d6574f" : AZUL;
+        return new Chart(canvas, {
+          type: "line",
+          data: { labels: rot, datasets: [{ label: titulo, data: valores, borderColor: AZUL, borderWidth: 3, tension: .38, fill: true,
+            backgroundColor: ctx => { const a = ctx.chart.chartArea; if (!a) return "rgba(36,91,145,.12)"; const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom); g.addColorStop(0, "rgba(36,91,145,.28)"); g.addColorStop(1, "rgba(36,91,145,.02)"); return g; },
+            pointRadius: valores.map(v => v === max || v === min ? 6 : 4), pointHoverRadius: 7, pointBackgroundColor: valores.map(corPonto), pointBorderColor: "#fff", pointBorderWidth: 2 }] },
+          plugins: [linhaMedia],
+          options: { ...base, layout: { padding: { top: 30, right: 18, left: 12, bottom: 0 } },
+            plugins: { legend: { display: false },
+              datalabels: { display: "auto", align: "top", anchor: "end", offset: 6, clamp: true,
+                color: ctx => corPonto(valores[ctx.dataIndex]) === AZUL ? TINTA : corPonto(valores[ctx.dataIndex]),
+                font: ctx => ({ family: fonte, weight: "800", size: valores[ctx.dataIndex] === max || valores[ctx.dataIndex] === min ? 12.5 : 11.5 }),
+                formatter: v => n(v) },
+              tooltip: { ...dica, callbacks: { label: c => ` ${n(c.raw)} vagas solicitadas`, afterLabel: c => { const ant = valores[c.dataIndex - 1]; return ant ? ` ${c.raw >= ant ? "▲" : "▼"} ${Math.abs(Math.round((c.raw / ant - 1) * 100))}% vs mês anterior` : ""; } } } },
+            scales: { y: { display: false, beginAtZero: true, grace: "12%" },
+              x: { grid: { display: false }, border: { display: false }, ticks: { color: "#5b6b80", font: { family: fonte, weight: "700", size: 11.5 } } } } }
+        });
+      }
+
+      // ---------- Barras deitadas (subsede, faixa etária, cursos): maior em cima, valor e % na ponta
+      const pares = labels.map((l, i) => [l, Number(valores[i]) || 0]);
+      if (id === "vagas-graficoSubsede") pares.sort((a, b) => b[1] - a[1]);
+      const L = pares.map(p => p[0]), V = pares.map(p => p[1]);
+      const ehIdade = id === "vagas-graficoIdade", ehCurso = id === "vagas-graficoCursosAbertas";
+      const totalBase = ehCurso && typeof cursosRankingAtual !== "undefined" ? cursosRankingAtual.reduce((t, x) => t + (Number(x[1]) || 0), 0) : total;
+      const pctB = v => totalBase > 0 ? `${(v / totalBase * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "";
+      const alturaBarra = ehIdade ? 46 : id === "vagas-graficoSubsede" ? 18 : 24;
+      if (area) { area.style.height = `${Math.max(ehIdade ? 150 : 180, L.length * (alturaBarra + (ehIdade ? 22 : 10)) + 24)}px`; area.style.minHeight = "0"; }
+      const coresIdade = ["#3d7fd1", "#2bb3a3"];
+      const cor = (ctx, i) => {
+        const a = ctx.chart.chartArea, c1 = ehIdade ? coresIdade[i] + "99" : i === 0 && !ehIdade ? "#5b8fd6" : AZUL2, c2 = ehIdade ? coresIdade[i] : i === 0 ? TINTA : AZUL;
+        if (!a) return c2;
+        const g = ctx.chart.ctx.createLinearGradient(a.left, 0, a.right, 0); g.addColorStop(0, c1); g.addColorStop(1, c2); return g;
+      };
+      const corta = t => String(t).length > 28 ? String(t).slice(0, 27) + "…" : String(t);
+      return new Chart(canvas, {
+        type: "bar",
+        data: { labels: L, datasets: [{ label: titulo, data: V, backgroundColor: ctx => cor(ctx, ctx.dataIndex), borderRadius: 7, borderSkipped: false, barThickness: alturaBarra }] },
+        options: { ...base, indexAxis: "y", layout: { padding: { right: 8, top: 4 } },
+          plugins: { legend: { display: false },
+            datalabels: { display: true, anchor: "end", align: "end", offset: 6, clamp: true, color: TINTA, font: { family: fonte, weight: "800", size: ehIdade ? 13 : 11.5 },
+              formatter: v => `${n(v)}  ·  ${pctB(v)}` },
+            tooltip: { ...dica, callbacks: { title: it => L[it[0].dataIndex], label: c => ` ${n(c.raw)} vagas (${pctB(c.raw)} do total)` } } },
+          scales: { x: { display: false, beginAtZero: true, grace: "28%" },
+            y: { grid: { display: false }, border: { display: false },
+              ticks: { autoSkip: false, color: TINTA, callback: (v, i) => corta(L[i]), font: ctx => ({ family: fonte, size: ehIdade ? 13 : 11.5, weight: ctx.index === 0 && !ehIdade ? "800" : "700" }) } } } }
       });
     }
 
