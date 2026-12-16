@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-termos3">
+      <link rel="stylesheet" href="./style.css?v=20261216-recep1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-termos3" defer></script>
+      <script src="./script.js?v=20261216-recep1" defer></script>
 
       <style>
 
@@ -551,6 +551,10 @@
 
           <a class="nav-link" href="#termos-section" id="termos-nav-link" hidden>
             <span class="nav-icon">✍</span> Termos de Parceria
+          </a>
+
+          <a class="nav-link" href="#receptivos-section" id="receptivos-nav-link" hidden>
+            <span class="nav-icon">☏</span> Receptivos e Férias
           </a>
 
           <a class="nav-link" href="#metas-aprendiz-section" id="metas-aprendiz-nav-link" hidden>
@@ -1905,6 +1909,40 @@
               <article class="tp-painel"><h3>Resultado das prospecções</h3><div class="tp-graf"><canvas id="tp-g-prosp"></canvas></div></article>
               <article class="tp-painel"><h3>Outras atividades no mês</h3><div class="tp-graf"><canvas id="tp-g-ativ"></canvas></div></article>
               <article class="tp-painel tp-largo"><h3>Prospecções das assistentes</h3><div class="tp-tabela" id="tp-prosp-tabela"></div></article>
+            </div>
+          </section>
+
+          <section id="receptivos-section" class="dashboard-section tp rc" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">COMERCIAL</p>
+                <h2>Receptivos e Férias da equipe</h2>
+                <p class="muted">Planilha de Receptivos e Indicações · cor da célula: verde = fechou parceria, laranja = em negociação, vermelho = perdido.</p>
+              </div>
+              <div class="tp-acoes"><button type="button" id="rc-exportar">⤓ Exportar Excel</button></div>
+            </div>
+            <p class="tp-msg" id="rc-msg"></p>
+            <h3 class="tp-sub">🏖️ Férias da equipe</h3>
+            <div class="tp-kpis" id="rc-ferias-kpis"></div>
+            <div class="tp-grid"><article class="tp-painel tp-largo"><h3>Calendário de férias</h3>
+              <p class="tp-nota">Barra = período de férias · parte listrada = saída antes pelo banco de horas · linha vermelha = hoje.</p>
+              <div class="rc-gantt" id="rc-gantt"></div>
+              <div class="tp-tabela" id="rc-ferias-tabela"></div></article></div>
+            <h3 class="tp-sub">📞 Receptivos</h3>
+            <div class="tp-filtros rc-filtros">
+              <label>Projeto<select id="rc-projeto"><option value="">AG + GE</option><option value="AG">AG · Aprendiz</option><option value="GE">GE · Estágio</option></select></label>
+              <label>Consultor<select id="rc-consultor"></select></label>
+              <label>Mês<select id="rc-mes"></select></label>
+              <label>Resultado<select id="rc-resultado"><option value="">Todos</option><option>Ganho</option><option>Negociação</option><option>Perdido</option><option>Sem cor</option></select></label>
+            </div>
+            <div class="tp-kpis" id="rc-kpis"></div>
+            <div class="tp-grid">
+              <article class="tp-painel"><h3>Receptivos por consultor</h3><p class="tp-nota">Ao lado: o total e a conversão (% que fechou parceria).</p><div class="tp-graf" id="rc-g-cons-caixa"><canvas id="rc-g-cons"></canvas></div></article>
+              <article class="tp-painel"><h3>Receptivos por mês</h3><p class="tp-nota">Em cima: o total do mês e a conversão.</p><div class="tp-graf"><canvas id="rc-g-mes"></canvas></div></article>
+              <article class="tp-painel tp-largo"><h3>Lista de receptivos</h3>
+                <p class="tp-nota" id="rc-lista-nota">Aprendiz: procurado na Carteira pelo CNPJ ou pelo nome da empresa. Estágio: só o resultado.</p>
+                <input type="search" id="rc-busca" class="tp-busca" placeholder="Buscar empresa ou consultor…">
+                <div class="tp-tabela" id="rc-lista"></div></article>
             </div>
           </section>
 
