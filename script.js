@@ -2304,7 +2304,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       { key: "substituicoes", label: "Controle de Substituições" },
       { key: "projecao_metas", label: "Projeção de meta (sugerir a meta das subsedes dele)" },
       { key: "dashboards", label: "Dashboards" },
-      { key: "contatos", label: "Contatos GERAR (organograma da equipe — parceiros)" }
+      { key: "contatos", label: "Contatos GERAR (organograma da equipe — parceiros)" },
+      { key: "central_estagio", label: "Central de Estágio (contratos, faturamento e vagas)" },
+      { key: "termos_receptivos", label: "Termos de Parceria + Receptivos e Férias" }
+    ];
+    // Módulos liberados por tabela própria (não passam pela função portal-admin).
+    const MODULOS_TABELA = [
+      { key: "contatos", tabela: "contatos_acessos", nome: "Contatos GERAR", sql: "libera-contatos.sql" },
+      { key: "projecao_metas", tabela: "projecao_acessos", nome: "Projeção de meta", sql: "libera-projecao-v2.sql" },
+      { key: "central_estagio", tabela: "central_acessos", nome: "Central de Estágio", sql: "central-estagio.sql" },
+      { key: "termos_receptivos", tabela: "termos_acessos", nome: "Termos de Parceria / Receptivos", sql: "termos.sql" }
     ];
 
     const KNOWN_SUBSEDES = [
@@ -2447,12 +2456,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           // e não depende das políticas RLS do navegador para essas tabelas.
           const result = await adminCall("get_supervisor_access", { user_id: userId });
           // "Contatos GERAR" fica numa tabela própria (contatos_acessos), não na função de permissões.
-          const temContatos = await sb.from("contatos_acessos").select("user_id").eq("user_id", userId).maybeSingle()
-            .then(r => !!r.data).catch(() => false);
-          const temProjecao = await sb.from("projecao_acessos").select("user_id").eq("user_id", userId).maybeSingle()
-            .then(r => !!r.data).catch(() => false);
+          const extras = (await Promise.all(MODULOS_TABELA.map(m => sb.from(m.tabela).select("user_id").eq("user_id", userId).maybeSingle()
+            .then(r => r.data ? m.key : null, () => null)))).filter(Boolean);
           renderizarOpcoesSupervisor(
-            [...(Array.isArray(result.module_keys) ? result.module_keys : []), ...(temContatos ? ["contatos"] : []), ...(temProjecao ? ["projecao_metas"] : [])],
+            [...(Array.isArray(result.module_keys) ? result.module_keys : []), ...extras],
             Array.isArray(result.subsedes) ? result.subsedes : []
           );
 
@@ -2540,25 +2547,22 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               throw new Error("As permissões atuais do supervisor ainda não foram carregadas. Atualize a página e tente novamente antes de salvar.");
             }
             const marcados = [...$("permission-module-list").querySelectorAll('input[name="supervisor-module"]:checked')].map(i => i.value);
-            // "Contatos GERAR" e "Projeção de meta" ficam em tabelas próprias (a função portal-admin não aceita esses módulos).
-            const module_keys = marcados.filter(k => k !== "contatos" && k !== "projecao_metas");
+            // Contatos, Projeção, Central e Termos ficam em tabelas próprias (a função portal-admin não aceita esses módulos).
+            const module_keys = marcados.filter(k => !MODULOS_TABELA.some(m => m.key === k));
             const subsedes = [...new Set([...$("permission-subsede-list").querySelectorAll('input[name="supervisor-subsede"]:checked')]
               .flatMap(i => nomesDaSubsedePermissao(i.value)))];
             // Listas vazias são permitidas: isso possibilita retirar totalmente o acesso a módulos ou subsedes.
             const dashboard_ids = [...$("permission-dashboard-list").querySelectorAll('input[name="supervisor-dashboard"]:checked')].map(i => i.value);
             await adminCall("set_supervisor_access", { user_id: userId, module_keys, subsedes });
-            const contatos = marcados.includes("contatos")
-              ? await sb.from("contatos_acessos").upsert({ user_id: userId }, { onConflict: "user_id" })
-              : await sb.from("contatos_acessos").delete().eq("user_id", userId);
-            if (contatos.error) throw new Error(/does not exist|schema cache|Could not find/i.test(contatos.error.message || "")
-              ? "Os outros módulos foram salvos, mas falta rodar o libera-contatos.sql no Supabase para liberar o Contatos GERAR."
-              : `Os outros módulos foram salvos, mas o Contatos GERAR não: ${friendlyError(contatos.error)}`);
-            const projecao = marcados.includes("projecao_metas")
-              ? await sb.from("projecao_acessos").upsert({ user_id: userId }, { onConflict: "user_id" })
-              : await sb.from("projecao_acessos").delete().eq("user_id", userId);
-            if (projecao.error) throw new Error(/does not exist|schema cache|Could not find/i.test(projecao.error.message || "")
-              ? "Os outros módulos foram salvos, mas falta rodar o libera-projecao-v2.sql no Supabase para liberar a Projeção de meta."
-              : `Os outros módulos foram salvos, mas a Projeção de meta não: ${friendlyError(projecao.error)}`);
+            const falhas = [];
+            for (const m of MODULOS_TABELA) {
+              const r = marcados.includes(m.key)
+                ? await sb.from(m.tabela).upsert({ user_id: userId }, { onConflict: "user_id" })
+                : await sb.from(m.tabela).delete().eq("user_id", userId);
+              if (r.error) falhas.push(/does not exist|schema cache|Could not find/i.test(r.error.message || "")
+                ? `${m.nome} (falta rodar o ${m.sql} no Supabase)` : `${m.nome} (${friendlyError(r.error)})`);
+            }
+            if (falhas.length) throw new Error(`Os outros módulos foram salvos, mas estes não: ${falhas.join("; ")}.`);
             await adminCall("set_permissions", { user_id: userId, dashboard_ids });
             showMessage("permission-message", "Módulos, subsedes e dashboards do supervisor salvos com sucesso!", "success");
           } else {
