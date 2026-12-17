@@ -3930,3 +3930,4 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .perm-termos-cons strong { font-size: 13px; color: #17365d; }
 .perm-termos-cons small { font-size: 11.5px; color: #6b7a8f; }
 .perm-termos-cons[hidden] { display: none; }
+.pj-indicadores button[hidden] { display: none !important; }
