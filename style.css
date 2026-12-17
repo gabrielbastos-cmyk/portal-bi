@@ -3906,3 +3906,9 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .tp-aviso-caixa { margin: 0 0 10px; padding: 10px 14px; border: 1px solid #f3c7c1; border-radius: 12px; background: #fff6f4; color: #8a1f15; font-size: 12.5px; }
 .tp-aviso-caixa ul { margin: 6px 0; padding-left: 18px; } .tp-aviso-caixa li { margin: 3px 0; }
 .tp-aviso-caixa small { color: #8a5a50; }
+
+/* ===== Central de Estágio ===== */
+.ce-filtros { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.ce-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 6px; padding: 0 6px; border-radius: 99px; background: #d6574f; color: #fff; font-size: 11px; font-weight: 900; }
+.ce-badge[hidden] { display: none; }
+.ce .tp-kpis#ce-kpis { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
