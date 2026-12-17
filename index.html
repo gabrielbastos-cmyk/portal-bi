@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261217-termos5">
+      <link rel="stylesheet" href="./style.css?v=20261217-termos6">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261217-termos5" defer></script>
+      <script src="./script.js?v=20261217-termos6" defer></script>
 
       <style>
 
@@ -1934,13 +1934,16 @@
               </div>
               <div class="tp-acoes"><button type="button" id="rc-exportar">⤓ Exportar Excel</button></div>
             </div>
+            <p class="muted" id="rc-atualizado"></p>
             <p class="tp-msg" id="rc-msg"></p>
+            <div id="rc-ferias-bloco">
             <h3 class="tp-sub">🏖️ Férias da equipe</h3>
             <div class="tp-kpis" id="rc-ferias-kpis"></div>
             <div class="tp-grid"><article class="tp-painel tp-largo"><h3>Calendário de férias</h3>
               <p class="tp-nota">Barra = período de férias · parte listrada = saída antes pelo banco de horas · linha vermelha = hoje.</p>
               <div class="rc-gantt" id="rc-gantt"></div>
               <div class="tp-tabela" id="rc-ferias-tabela"></div></article></div>
+            </div>
             <h3 class="tp-sub">📞 Receptivos</h3>
             <div class="tp-filtros rc-filtros">
               <label>Projeto<select id="rc-projeto"><option value="">AG + GE</option><option value="AG">AG · Aprendiz</option><option value="GE">GE · Estágio</option></select></label>
@@ -2151,6 +2154,12 @@
                         <strong>Termos + Receptivos: quais consultores ele vê?</strong>
                         <small>Nada marcado = vê todos. Marque só o nome dele para ele ver apenas o resultado dele.</small>
                         <div id="permission-termos-cons-list" class="perm-termos-cons-lista"></div>
+                        <strong>Quais projetos ele vê?</strong>
+                        <small>Nada marcado = AG e GE. Com qualquer restrição, ele não vê as férias da equipe nem a parte das assistentes.</small>
+                        <div class="perm-termos-cons-lista">
+                          <label class="permission-option"><input type="checkbox" name="termos-projeto" value="AG"><span>Aprendiz (AG)</span></label>
+                          <label class="permission-option"><input type="checkbox" name="termos-projeto" value="GE"><span>Estágio (GE)</span></label>
+                        </div>
                       </div>
                     </div>
                     <div class="perm-coluna">
