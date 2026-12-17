@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261217-central1">
+      <link rel="stylesheet" href="./style.css?v=20261217-central2">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261217-central1" defer></script>
+      <script src="./script.js?v=20261217-central2" defer></script>
 
       <style>
 
@@ -1969,25 +1969,51 @@
               <div class="tp-acoes"><button type="button" id="ce-exportar">⤓ Exportar Excel</button></div>
             </div>
             <p class="tp-msg" id="ce-msg"></p>
-            <div class="tp-vig-alerta" id="ce-alerta"></div>
+            <div class="ce-abas" id="ce-abas" role="tablist">
+              <button type="button" data-aba="contratos" class="ativo">📄 Contratos e faturamento</button>
+              <button type="button" data-aba="vagas">📋 Vagas e recrutamento</button>
+            </div>
             <div class="tp-filtros ce-filtros">
               <label>Fechamento (25 a 24)<select id="ce-ciclo"></select></label>
               <label>Cidade<select id="ce-cidade"></select></label>
               <label>Tipo<select id="ce-tipo"><option value="">START + CONNECT</option><option>START</option><option>CONNECT</option></select></label>
-              <label>Recrutadora<select id="ce-recrutadora"></select></label>
+              <label class="ce-so-vagas">Recrutadora<select id="ce-recrutadora"></select></label>
+              <label class="ce-so-contratos">Responsável interno<select id="ce-responsavel"></select></label>
             </div>
-            <div class="tp-kpis" id="ce-kpis"></div>
-            <div class="tp-grid">
-              <article class="tp-painel tp-largo"><h3>Crescimento por fechamento</h3><p class="tp-nota">Cada mês vai do dia 25 do mês anterior ao dia 24 · vagas abertas × contratos que começaram no fechamento.</p><div class="tp-graf"><canvas id="ce-g-cresc"></canvas></div></article>
-              <article class="tp-painel tp-largo"><h3>Valores por fechamento</h3><p class="tp-nota">Mensalidades (taxa mensal dos contratos ativos no fechamento) + matrículas (cobradas uma única vez, no fechamento em que o contrato começou).</p><div class="tp-graf"><canvas id="ce-g-valor"></canvas></div></article>
-              <article class="tp-painel"><h3>Empresas que mais abrem vagas</h3><div class="tp-graf" id="ce-g-emp-caixa"><canvas id="ce-g-emp"></canvas></div></article>
-              <article class="tp-painel"><h3>Cursos com mais vagas</h3><div class="tp-graf" id="ce-g-curso-caixa"><canvas id="ce-g-curso"></canvas></div></article>
-              <article class="tp-painel"><h3>Como as vagas foram fechadas</h3><p class="tp-nota">Coluna "Tipo de Fechamento da Vaga".</p><div class="tp-graf" id="ce-g-canal-caixa"><canvas id="ce-g-canal"></canvas></div></article>
-              <article class="tp-painel"><h3>Recrutadoras</h3><p class="tp-nota">Vagas do filtro · dias da abertura até o envio de candidatos e até o fechamento.</p><div class="tp-tabela" id="ce-recr"></div></article>
-              <article class="tp-painel tp-largo"><h3>⏸ Vagas em stand by</h3><p class="tp-nota">Status STAND BY no Recrutamento e STANDBY na aba Rec. Vagas · dias parada desde a abertura.</p><div class="tp-tabela" id="ce-standby"></div></article>
-              <article class="tp-painel tp-largo"><h3>📅 Contratos vencendo</h3>
-                <div class="tp-chips" id="ce-venc-filtro"><button type="button" data-d="30" class="ativo">Até 30 dias</button><button type="button" data-d="60">Até 60 dias</button><button type="button" data-d="90">Até 90 dias</button><button type="button" data-d="0">Vencidos sem encerrar</button></div>
-                <div class="tp-tabela" id="ce-venc"></div></article>
+
+            <div id="ce-aba-contratos">
+              <div class="tp-vig-alerta" id="ce-alerta"></div>
+              <div class="tp-kpis" id="ce-kpis-c"></div>
+              <div class="tp-grid">
+                <article class="tp-painel tp-largo"><h3>Faturamento por fechamento</h3><p class="tp-nota">Mensalidades dos contratos ativos no fechamento + matrículas (cobradas uma única vez, no fechamento em que o contrato começou) · em cima: total e ▲▼ sobre o fechamento anterior.</p><div class="tp-graf"><canvas id="ce-g-valor"></canvas></div></article>
+                <article class="tp-painel tp-largo"><h3>Movimento dos contratos</h3><p class="tp-nota">Barras: contratos que começaram e que encerraram no fechamento · linha: contratos ativos no fechamento.</p><div class="tp-graf"><canvas id="ce-g-mov"></canvas></div></article>
+                <article class="tp-painel"><h3>Empresas que mais faturam</h3><p class="tp-nota">Mensalidade dos contratos ativos no fechamento escolhido.</p><div class="tp-graf" id="ce-g-fat-caixa"><canvas id="ce-g-fat"></canvas></div></article>
+                <article class="tp-painel"><h3>Responsável interno</h3><p class="tp-nota">Contratos ativos e mensalidade de cada responsável.</p><div class="tp-tabela" id="ce-resp"></div></article>
+                <article class="tp-painel"><h3>Instituições de ensino</h3><p class="tp-nota">Contratos ativos por instituição.</p><div class="tp-graf" id="ce-g-ies-caixa"><canvas id="ce-g-ies"></canvas></div></article>
+                <article class="tp-painel"><h3>Perfil dos contratos ativos</h3><p class="tp-nota">START × CONNECT · repasse · processo × indicação.</p><div class="ce-perfil" id="ce-perfil"></div></article>
+                <article class="tp-painel"><h3>Processos em andamento</h3><p class="tp-nota">Contratos ainda não finalizados, pelo status.</p><div class="tp-tabela" id="ce-pipeline"></div></article>
+                <article class="tp-painel"><h3>Encerramentos</h3><p class="tp-nota">Contratos encerrados: no término previsto ou antes (rescisão antecipada).</p><div class="tp-tabela" id="ce-encerr"></div></article>
+                <article class="tp-painel tp-largo"><h3>📅 Contratos vencendo</h3>
+                  <div class="tp-chips" id="ce-venc-filtro"><button type="button" data-d="30" class="ativo">Até 30 dias</button><button type="button" data-d="60">Até 60 dias</button><button type="button" data-d="90">Até 90 dias</button><button type="button" data-d="0">Vencidos sem encerrar</button></div>
+                  <div class="tp-tabela" id="ce-venc"></div></article>
+              </div>
+            </div>
+
+            <div id="ce-aba-vagas" hidden>
+              <div class="tp-kpis" id="ce-kpis-v"></div>
+              <div class="tp-grid">
+                <article class="tp-painel tp-largo"><h3>Vagas por fechamento</h3><p class="tp-nota">Vagas abertas no fechamento (25 a 24), pelo resultado de hoje · em cima: total e % fechada.</p><div class="tp-graf"><canvas id="ce-g-vagas"></canvas></div></article>
+                <article class="tp-painel"><h3>Funil das vagas</h3><p class="tp-nota">Das vagas do filtro: quantas receberam candidatos e quantas fecharam.</p><div class="ce-funil" id="ce-funil"></div></article>
+                <article class="tp-painel"><h3>Tempo por fechamento</h3><p class="tp-nota">Média de dias da abertura até enviar candidatos e até fechar a vaga.</p><div class="tp-graf"><canvas id="ce-g-tempo"></canvas></div></article>
+                <article class="tp-painel"><h3>Empresas que mais abrem vagas</h3><div class="tp-graf" id="ce-g-emp-caixa"><canvas id="ce-g-emp"></canvas></div></article>
+                <article class="tp-painel"><h3>Cursos com mais vagas</h3><div class="tp-graf" id="ce-g-curso-caixa"><canvas id="ce-g-curso"></canvas></div></article>
+                <article class="tp-painel"><h3>Cidades</h3><div class="tp-graf" id="ce-g-cid-caixa"><canvas id="ce-g-cid"></canvas></div></article>
+                <article class="tp-painel"><h3>Como as vagas foram fechadas</h3><p class="tp-nota">Coluna "Tipo de Fechamento da Vaga".</p><div class="tp-graf" id="ce-g-canal-caixa"><canvas id="ce-g-canal"></canvas></div></article>
+                <article class="tp-painel"><h3>Por que as vagas foram canceladas</h3><p class="tp-nota">Observação das vagas canceladas, agrupada.</p><div class="tp-graf" id="ce-g-motivo-caixa"><canvas id="ce-g-motivo"></canvas></div></article>
+                <article class="tp-painel"><h3>Recrutadoras</h3><p class="tp-nota">Vagas do filtro · dias até enviar e até fechar.</p><div class="tp-tabela" id="ce-recr"></div></article>
+                <article class="tp-painel tp-largo"><h3>⏳ Vagas abertas há mais tempo</h3><p class="tp-nota">Vagas ainda em aberto ou em stand by, das mais antigas para as mais novas.</p><div class="tp-tabela" id="ce-antigas"></div></article>
+                <article class="tp-painel tp-largo"><h3>⏸ Vagas em stand by</h3><p class="tp-nota">STAND BY no Recrutamento e STANDBY na aba Rec. Vagas.</p><div class="tp-tabela" id="ce-standby"></div></article>
+              </div>
             </div>
           </section>
 
