@@ -2431,9 +2431,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const [t, r, a] = await Promise.all([
         sb.from("termos_parceria").select("angariador").limit(5000).then(x => x.data || [], () => []),
         sb.from("receptivos").select("consultor").limit(5000).then(x => x.data || [], () => []),
-        sb.from("termos_acessos").select("consultores").eq("user_id", userId).maybeSingle().then(x => x.data, () => null)
+        sb.from("termos_acessos").select("consultores, projetos").eq("user_id", userId).maybeSingle().then(x => x.data, () => null)
       ]);
       const marcados = (a?.consultores || []).map(n => normalize(n));
+      document.querySelectorAll('#permission-termos-cons input[name="termos-projeto"]').forEach(i => i.checked = (a?.projetos || []).includes(i.value));
       const nomes = new Map();
       [...t.map(x => x.angariador), ...r.map(x => x.consultor), ...(a?.consultores || [])].forEach(n => { const b = bonito(n); if (b && !nomes.has(normalize(b))) nomes.set(normalize(b), b); });
       [...nomes.values()].sort((x, y) => x.localeCompare(y, "pt-BR")).forEach(n => {
@@ -2587,13 +2588,14 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             const falhas = [];
             for (const m of MODULOS_TABELA) {
               const linha = m.key === "termos_receptivos"
-                ? { user_id: userId, consultores: [...document.querySelectorAll('#permission-termos-cons-list input[name="termos-consultor"]:checked')].map(i => i.value) }
+                ? { user_id: userId, consultores: [...document.querySelectorAll('#permission-termos-cons-list input[name="termos-consultor"]:checked')].map(i => i.value),
+                    projetos: [...document.querySelectorAll('#permission-termos-cons input[name="termos-projeto"]:checked')].map(i => i.value) }
                 : { user_id: userId };
               let r = marcados.includes(m.key)
                 ? await sb.from(m.tabela).upsert(linha, { onConflict: "user_id" })
                 : await sb.from(m.tabela).delete().eq("user_id", userId);
-              if (r.error && linha.consultores && /consultores/i.test(r.error.message || "")) {
-                falhas.push("Termos por consultor (falta rodar o termos-v4.sql no Supabase)"); continue;
+              if (r.error && linha.consultores && /consultores|projetos/i.test(r.error.message || "")) {
+                falhas.push("Termos por consultor/projeto (falta rodar o termos-v5.sql no Supabase)"); continue;
               }
               if (r.error) falhas.push(/does not exist|schema cache|Could not find/i.test(r.error.message || "")
                 ? `${m.nome} (falta rodar o ${m.sql} no Supabase)` : `${m.nome} (${friendlyError(r.error)})`);
@@ -12564,8 +12566,14 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       else if (at?.ultima_sync) $t("tp-atualizado").textContent = `Planilha de Termos de Parceria · atualizado em ${new Date(at.ultima_sync).toLocaleString("pt-BR")} (${int(at.linhas)} termos).`;
       carregado = true;
       $t("tp-msg").textContent = termos.length ? "" : "Ainda não chegou nenhum termo. Confira se o Apps Script da planilha já rodou (enviarTermos).";
-      const meus = await (window.sb || sb).rpc("termos_meus_consultores").then(r => r.data || [], () => []);
-      if (meus.length) $t("tp-atualizado").textContent += ` · Você vê os resultados de: ${meus.join(", ")}.`;
+      const res = await (window.sb || sb).rpc("termos_minha_restricao").then(r => r.data || {}, () => ({}));
+      const rc = res.consultores || [], rp = res.projetos || [];
+      if (rc.length || rp.length) {
+        if (!termos.length) $t("tp-msg").textContent = "Nenhum termo seu apareceu. Confira se o seu nome está igual na coluna Angariador da planilha e se o projeto (AG/GE) está preenchido.";
+        $t("tp-atualizado").textContent = `Você vê: ${rc.length ? rc.join(", ") : "todos os consultores"} · ${rp.length ? rp.map(p => p === "GE" ? "só Estágio (GE)" : "só Aprendiz (AG)").join(" e ") : "AG e GE"}.`;
+        if (rp.length === 1 && [...$t("tp-projeto").options].some(o => o.value === rp[0])) { $t("tp-projeto").value = rp[0]; $t("tp-projeto").disabled = true; renderizar(); }
+        if (rc.length === 1) $t("tp-angariador").disabled = true;
+      }
       preencherFiltros(); renderizar();
     } catch (e) {
       $t("tp-msg").textContent = /does not exist|schema cache|Could not find/i.test(e.message || "") ? "Falta rodar o SQL termos.sql no Supabase." : "Não foi possível ler os termos: " + (e.message || e);
@@ -12939,8 +12947,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const c = rc.data || []; erroCart = rc.error ? (rc.error.message || String(rc.error)) : "";
       if (erroCart) console.warn("Receptivos x Carteira:", erroCart);
       cart = new Map(c.map(x => [x.receptivo_id, x])); cartMes = c[0]?.ultimo_periodo || null;
+      // Login liberado só para alguns consultores/projetos: esconde as férias da equipe.
+      const res = await sbc().rpc("termos_minha_restricao").then(r => r.data || {}, () => ({}));
+      const restrito = (res.consultores || []).length || (res.projetos || []).length;
+      if ($r("rc-ferias-bloco")) $r("rc-ferias-bloco").hidden = !!restrito;
+      if (restrito) { fer = []; $r("rc-atualizado") && ($r("rc-atualizado").textContent = `Você vê os receptivos de: ${(res.consultores || []).join(", ") || "todos"} · ${(res.projetos || []).map(p => p === "GE" ? "só Estágio (GE)" : "só Aprendiz (AG)").join(" e ") || "AG e GE"}.`); }
       carregado = true;
-      $r("rc-msg").textContent = rec.length || fer.length ? "" : "Ainda não chegou nada. Confira se o Apps Script da planilha de Receptivos já rodou (enviarReceptivos).";
+      $r("rc-msg").textContent = rec.length || fer.length ? "" : restrito ? "Nenhum receptivo seu chegou ainda. Confira se o seu nome na planilha de Receptivos está igual ao liberado." : "Ainda não chegou nada. Confira se o Apps Script da planilha de Receptivos já rodou (enviarReceptivos).";
       const opc = (id, vals, todos, rot = v => v) => { const s = $r(id), at = s.value; s.replaceChildren(new Option(todos, ""), ...vals.map(v => new Option(rot(v), v))); if ([...s.options].some(o => o.value === at)) s.value = at; };
       opc("rc-consultor", [...new Set(rec.map(r => r.consultor))].sort((x, y) => x.localeCompare(y, "pt-BR")), "Todos");
       opc("rc-mes", [...new Set(rec.map(r => r.mes).filter(Boolean))].sort().reverse(), "Todos os meses", mesRot);
