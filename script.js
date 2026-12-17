@@ -2364,7 +2364,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       subsedeList.replaceChildren();
       // Lista padronizada (uma opção por regional + Polos Curitiba). Ao salvar, cada opção grava
       // todos os nomes antigos que pertencem a ela, para o acesso continuar funcionando nos dados.
-      listaSubsedesRelatorio().forEach(opcao => {
+      // Central de Atendimento não é regional, mas tem dados próprios (Metas Estágio) — também pode ser liberada.
+      [...listaSubsedesRelatorio(), "Central de Atendimento"].filter((u, i, a) => a.findIndex(x => normalize(x) === normalize(u)) === i).forEach(opcao => {
         const label = document.createElement("label");
         label.className = "permission-option";
         const inclui = nomesDaSubsedePermissao(opcao).filter(n => normalize(n) !== normalize(opcao));
