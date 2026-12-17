@@ -3926,3 +3926,7 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .ce-etapa-barra { height: 38px; border-radius: 10px; display: flex; align-items: center; padding-left: 12px; color: #fff; }
 .ce-etapa-barra b { font-size: 17px; font-weight: 900; }
 .ce-etapa span { font-size: 13px; font-weight: 800; color: #17365d; } .ce-etapa small { display: block; font-size: 11px; font-weight: 600; color: #6b7a8f; }
+.perm-termos-cons { margin-top: 12px; padding: 12px; border: 1px dashed #b9c7da; border-radius: 12px; background: #f7f9fc; display: grid; gap: 6px; }
+.perm-termos-cons strong { font-size: 13px; color: #17365d; }
+.perm-termos-cons small { font-size: 11.5px; color: #6b7a8f; }
+.perm-termos-cons[hidden] { display: none; }
