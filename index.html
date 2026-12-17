@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261216-termos5">
+      <link rel="stylesheet" href="./style.css?v=20261217-central1">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261216-termos5" defer></script>
+      <script src="./script.js?v=20261217-central1" defer></script>
 
       <style>
 
@@ -555,6 +555,10 @@
 
           <a class="nav-link" href="#receptivos-section" id="receptivos-nav-link" hidden>
             <span class="nav-icon">☏</span> Receptivos e Férias
+          </a>
+
+          <a class="nav-link" href="#central-section" id="central-nav-link" hidden>
+            <span class="nav-icon">🎓</span> Central de Estágio <b class="ce-badge" id="ce-badge" hidden></b>
           </a>
 
           <a class="nav-link" href="#metas-aprendiz-section" id="metas-aprendiz-nav-link" hidden>
@@ -1952,6 +1956,38 @@
                 <p class="tp-nota" id="rc-lista-nota">Aprendiz: procurado na Carteira pelo CNPJ ou pelo nome da empresa. Estágio: só o resultado.</p>
                 <input type="search" id="rc-busca" class="tp-busca" placeholder="Buscar empresa ou consultor…">
                 <div class="tp-tabela" id="rc-lista"></div></article>
+            </div>
+          </section>
+
+          <section id="central-section" class="dashboard-section tp ce" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">ESTÁGIO</p>
+                <h2>Central de Estágio</h2>
+                <p class="muted" id="ce-atualizado">Planilha CENTRAL ESTÁGIO RECRUTAMENTO · fechamento do dia 25 ao dia 24.</p>
+              </div>
+              <div class="tp-acoes"><button type="button" id="ce-exportar">⤓ Exportar Excel</button></div>
+            </div>
+            <p class="tp-msg" id="ce-msg"></p>
+            <div class="tp-vig-alerta" id="ce-alerta"></div>
+            <div class="tp-filtros ce-filtros">
+              <label>Fechamento (25 a 24)<select id="ce-ciclo"></select></label>
+              <label>Cidade<select id="ce-cidade"></select></label>
+              <label>Tipo<select id="ce-tipo"><option value="">START + CONNECT</option><option>START</option><option>CONNECT</option></select></label>
+              <label>Recrutadora<select id="ce-recrutadora"></select></label>
+            </div>
+            <div class="tp-kpis" id="ce-kpis"></div>
+            <div class="tp-grid">
+              <article class="tp-painel tp-largo"><h3>Crescimento por fechamento</h3><p class="tp-nota">Cada mês vai do dia 25 do mês anterior ao dia 24 · vagas abertas × contratos que começaram no fechamento.</p><div class="tp-graf"><canvas id="ce-g-cresc"></canvas></div></article>
+              <article class="tp-painel tp-largo"><h3>Valores por fechamento</h3><p class="tp-nota">Mensalidades (taxa mensal dos contratos ativos no fechamento) + matrículas (cobradas uma única vez, no fechamento em que o contrato começou).</p><div class="tp-graf"><canvas id="ce-g-valor"></canvas></div></article>
+              <article class="tp-painel"><h3>Empresas que mais abrem vagas</h3><div class="tp-graf" id="ce-g-emp-caixa"><canvas id="ce-g-emp"></canvas></div></article>
+              <article class="tp-painel"><h3>Cursos com mais vagas</h3><div class="tp-graf" id="ce-g-curso-caixa"><canvas id="ce-g-curso"></canvas></div></article>
+              <article class="tp-painel"><h3>Como as vagas foram fechadas</h3><p class="tp-nota">Coluna "Tipo de Fechamento da Vaga".</p><div class="tp-graf" id="ce-g-canal-caixa"><canvas id="ce-g-canal"></canvas></div></article>
+              <article class="tp-painel"><h3>Recrutadoras</h3><p class="tp-nota">Vagas do filtro · dias da abertura até o envio de candidatos e até o fechamento.</p><div class="tp-tabela" id="ce-recr"></div></article>
+              <article class="tp-painel tp-largo"><h3>⏸ Vagas em stand by</h3><p class="tp-nota">Status STAND BY no Recrutamento e STANDBY na aba Rec. Vagas · dias parada desde a abertura.</p><div class="tp-tabela" id="ce-standby"></div></article>
+              <article class="tp-painel tp-largo"><h3>📅 Contratos vencendo</h3>
+                <div class="tp-chips" id="ce-venc-filtro"><button type="button" data-d="30" class="ativo">Até 30 dias</button><button type="button" data-d="60">Até 60 dias</button><button type="button" data-d="90">Até 90 dias</button><button type="button" data-d="0">Vencidos sem encerrar</button></div>
+                <div class="tp-tabela" id="ce-venc"></div></article>
             </div>
           </section>
 
