@@ -556,6 +556,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         "contatos-section", "contatos-nav-link",
         "termos-section", "termos-nav-link",
         "receptivos-section", "receptivos-nav-link",
+        "central-section", "central-nav-link",
         "parceiro-section", "parceiro-nav-link"
       ].forEach(id => {
         if ($(id)) $(id).hidden = true;
@@ -813,6 +814,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       if (typeof window.configurarProjecao === "function") window.configurarProjecao();
       if (typeof window.configurarTermos === "function") window.configurarTermos();
       if (typeof window.configurarReceptivos === "function") window.configurarReceptivos();
+      if (typeof window.configurarCentral === "function") window.configurarCentral();
       if (typeof window.carregarAtividadesConsultores === "function") window.carregarAtividadesConsultores();
       if (typeof window.mostrarUltimaAtualizacao === "function") window.mostrarUltimaAtualizacao().catch(() => {});
     }
@@ -13038,4 +13040,230 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
   }
 
   window.configurarReceptivos = () => configurar().catch(e => console.error("Receptivos:", e));
+})();
+
+/* =====================================================================
+   CENTRAL DE ESTÁGIO — planilha CENTRAL ESTÁGIO RECRUTAMENTO (Apps Script)
+   Fechamento: do dia 25 do mês anterior ao dia 24 (25/08 a 24/09 = setembro).
+   Matrícula: cobrada uma única vez, no fechamento em que o contrato começou.
+===================================================================== */
+(() => {
+  const $c = id => document.getElementById(id);
+  const norm = v => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const int = v => Math.round(Number(v) || 0).toLocaleString("pt-BR");
+  const brl = v => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const brlC = v => v >= 1000 ? `R$ ${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : brl(v);
+  const pctTxt = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%` : "—";
+  const CURTO = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const LONGO = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const dt = s => new Date(s + "T12:00:00");
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const dataBR = s => s ? dt(s).toLocaleDateString("pt-BR") : "—";
+  const dias = (a, b) => Math.round((dt(b) - dt(a)) / 864e5);
+  const hoje = iso(new Date());
+  const fonte = "Manrope, 'Segoe UI', Arial, sans-serif", TINTA = "#17365d";
+  // ciclo de fechamento: dia 25 em diante já é o mês seguinte
+  const ciclo = s => { if (!s) return ""; const d = dt(s); if (d.getDate() >= 25) d.setMonth(d.getMonth() + 1, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+  const cicloIni = c => { const d = new Date(Number(c.slice(0, 4)), Number(c.slice(5, 7)) - 2, 25, 12); return iso(d); };
+  const cicloFim = c => `${c}-24`;
+  const cicloRot = c => c ? `${CURTO[Number(c.slice(5, 7)) - 1]}/${c.slice(2, 4)}` : "—";
+  const cicloLongo = c => c ? `${LONGO[Number(c.slice(5, 7)) - 1]}/${c.slice(0, 4)} (${dataBR(cicloIni(c))} a ${dataBR(cicloFim(c))})` : "";
+  const nomeEmp = s => String(s || "").replace(/\s*\(?\s*\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\s*\)?/g, "").replace(/\s*CNPJ\s*:?\s*$/i, "").trim() || "Sem empresa";
+  const nomeP = s => String(s || "").toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).trim();
+  const grupoVaga = s => { const n = norm(s); if (n.startsWith("fechad")) return "Fechada"; if (n.startsWith("cancel")) return "Cancelada"; if (n.replace(/\s/g, "").startsWith("standby")) return "Stand by"; return "Em aberto"; };
+  const COR = { "Fechada": "#1f9d6b", "Em aberto": "#3d7fd1", "Stand by": "#e29a2d", "Cancelada": "#d6574f" };
+
+  let vagas = [], contratos = [], standby = [], iniciado = false, carregado = false, vencDias = 30;
+  const graficos = {};
+  const sbc = () => window.sb || (typeof sb !== "undefined" ? sb : null);
+
+  async function lerTodas(t) {
+    const out = [];
+    for (let i = 0; i < 20000; i += 1000) { const { data, error } = await sbc().from(t).select("*").range(i, i + 999); if (error) throw error; out.push(...(data || [])); if (!data || data.length < 1000) break; }
+    return out;
+  }
+
+  async function configurar() {
+    const sec = $c("central-section"), nav = $c("central-nav-link");
+    if (!sec || !nav || typeof currentUser === "undefined" || !currentUser) return;
+    let pode = typeof currentProfile !== "undefined" && currentProfile?.role === "admin";
+    if (!pode) pode = await sbc().rpc("portal_tem_central").then(r => !!r.data, () => false);
+    sec.hidden = !pode; nav.hidden = !pode;
+    if (!pode) return;
+    if (!iniciado) {
+      iniciado = true;
+      ["ce-ciclo", "ce-cidade", "ce-tipo", "ce-recrutadora"].forEach(id => $c(id)?.addEventListener("change", renderizar));
+      $c("ce-exportar")?.addEventListener("click", exportar);
+      $c("ce-venc-filtro")?.addEventListener("click", e => { const b = e.target.closest("button[data-d]"); if (!b) return; vencDias = Number(b.dataset.d); [...$c("ce-venc-filtro").children].forEach(x => x.classList.toggle("ativo", x === b)); vencimentos(); });
+    }
+    if (!carregado) await carregar();
+  }
+
+  async function carregar() {
+    $c("ce-msg").textContent = "Carregando a Central de Estágio…";
+    try {
+      const [v, c, s] = await Promise.all([lerTodas("ce_vagas"), lerTodas("ce_contratos"), lerTodas("ce_standby")]);
+      vagas = v.map(r => ({ ...r, grupo: grupoVaga(r.status), ciclo: ciclo(r.abertura), emp: nomeEmp(r.empresa), recrutadora: nomeP(r.recrutadora) || "Sem recrutadora", cursoN: String(r.curso || "Sem curso").trim() }));
+      contratos = c.map(r => ({ ...r, emp: nomeEmp(r.empresa), cicloIni: ciclo(r.data_inicio), fimEfetivo: r.data_encerramento || r.data_termino || null, finalizado: norm(r.status).startsWith("processo finalizado") }));
+      standby = s;
+      const cfg = await sbc().from("ce_config").select("ultima_sync").maybeSingle().then(r => r.data, () => null);
+      if (cfg?.ultima_sync) $c("ce-atualizado").textContent = `Planilha CENTRAL ESTÁGIO RECRUTAMENTO · atualizada em ${new Date(cfg.ultima_sync).toLocaleString("pt-BR")} · fechamento do dia 25 ao dia 24.`;
+      carregado = true;
+      $c("ce-msg").textContent = vagas.length || contratos.length ? "" : "Ainda não chegou nada. Confira se o Apps Script da planilha da Central já rodou (enviarCentral).";
+      const ciclos = [...new Set([...vagas.map(r => r.ciclo), ...contratos.map(r => r.cicloIni)].filter(Boolean))].sort().reverse();
+      const opc = (id, vals, todos, rot = x => x) => { const s = $c(id), at = s.value; s.replaceChildren(new Option(todos, ""), ...vals.map(x => new Option(rot(x), x))); if ([...s.options].some(o => o.value === at)) s.value = at; };
+      opc("ce-ciclo", ciclos, "Todos os fechamentos", cicloLongo);
+      if (!$c("ce-ciclo").value && ciclos.includes(ciclo(hoje))) $c("ce-ciclo").value = ciclo(hoje);
+      opc("ce-cidade", [...new Set([...vagas, ...contratos].map(r => r.cidade).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")), "Todas as cidades");
+      opc("ce-recrutadora", [...new Set(vagas.map(r => r.recrutadora))].sort((a, b) => a.localeCompare(b, "pt-BR")), "Todas");
+      renderizar();
+    } catch (e) {
+      $c("ce-msg").textContent = /does not exist|schema cache|Could not find/i.test(e.message || "") ? "Falta rodar o SQL central-estagio.sql no Supabase." : "Não foi possível ler a Central: " + (e.message || e);
+    }
+  }
+
+  const fCid = () => $c("ce-cidade").value, fTipo = () => $c("ce-tipo").value, fRec = () => $c("ce-recrutadora").value, fCic = () => $c("ce-ciclo").value;
+  const vagasF = (semCiclo = false) => vagas.filter(r => (!fCid() || r.cidade === fCid()) && (!fTipo() || norm(r.tipo) === norm(fTipo())) && (!fRec() || r.recrutadora === fRec()) && (semCiclo || !fCic() || r.ciclo === fCic()));
+  const contF = () => contratos.filter(r => (!fCid() || r.cidade === fCid()) && (!fTipo() || norm(r.tipo) === norm(fTipo())));
+  // contrato ativo em algum dia do fechamento
+  const ativoNoCiclo = (r, c) => r.finalizado && r.data_inicio && r.data_inicio <= cicloFim(c) && (!r.fimEfetivo || r.fimEfetivo >= cicloIni(c));
+  function valoresDo(c, lista) {
+    const ativos = lista.filter(r => ativoNoCiclo(r, c)), novos = lista.filter(r => r.finalizado && r.cicloIni === c);
+    const mens = ativos.reduce((t, r) => t + (Number(r.taxa_mensal) || 0), 0), matr = novos.reduce((t, r) => t + (Number(r.matricula) || 0), 0);
+    return { ativos: ativos.length, novos: novos.length, mens, matr, total: mens + matr, matrQtd: novos.filter(r => Number(r.matricula) > 0).length };
+  }
+
+  const kpi = (rot, val, sub, cls = "") => `<article class="tp-kpi ${cls}"><span>${rot}</span><strong>${val}</strong><small>${sub}</small></article>`;
+  function novo(id, cfg) { const cv = $c(id); if (!cv || typeof Chart === "undefined") return; graficos[id]?.destroy?.(); graficos[id] = new Chart(cv, cfg); }
+  const dica = { backgroundColor: "#102744", padding: 10, cornerRadius: 8, titleFont: { family: fonte, weight: "800" }, bodyFont: { family: fonte } };
+  const legenda = { position: "bottom", labels: { usePointStyle: true, pointStyle: "rectRounded", boxWidth: 10, padding: 14, color: TINTA, font: { family: fonte, weight: "700", size: 11.5 } } };
+  const eixo = { grid: { display: false }, border: { display: false }, ticks: { color: TINTA, font: { family: fonte, weight: "700", size: 11.5 } } };
+  const media = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const diasTxt = v => v == null ? "—" : `${Math.round(v).toLocaleString("pt-BR")} dia${Math.round(v) === 1 ? "" : "s"}`;
+
+  function renderizar() {
+    if (!carregado) return;
+    alertas();
+    const V = vagasF(), todasV = vagasF(true), C = contF(), c = fCic() || ciclo(hoje);
+    const abertasAgora = todasV.filter(r => r.grupo === "Em aberto"), sb = todasV.filter(r => r.grupo === "Stand by");
+    const val = valoresDo(c, C), ant = (() => { const d = dt(`${c}-15`); d.setMonth(d.getMonth() - 1); return valoresDo(iso(d).slice(0, 7), C); })();
+    const env = V.filter(r => r.abertura && r.data_envio).map(r => dias(r.abertura, r.data_envio)).filter(x => x >= 0);
+    const fec = V.filter(r => r.abertura && r.data_fechamento && r.grupo === "Fechada").map(r => dias(r.abertura, r.data_fechamento)).filter(x => x >= 0);
+    const ativosHoje = C.filter(r => r.finalizado && r.data_inicio && r.data_inicio <= hoje && (!r.fimEfetivo || r.fimEfetivo >= hoje));
+    const varTxt = (a, b) => b ? `${a >= b ? "▲" : "▼"} ${pctTxt(Math.abs(a - b), b)} vs. fechamento anterior` : "";
+    $c("ce-kpis").innerHTML =
+      kpi("Vagas abertas agora", int(abertasAgora.length), `${int(sb.length)} em stand by · ${int(todasV.filter(r => r.grupo === "Fechada").length)} fechadas no total`) +
+      kpi(`Vagas no fechamento ${fCic() ? cicloRot(fCic()) : "(todos)"}`, int(V.length), `${int(V.filter(r => r.grupo === "Fechada").length)} fechadas · ${int(V.filter(r => r.grupo === "Cancelada").length)} canceladas · ${pctTxt(V.filter(r => r.grupo === "Fechada").length, V.length)} de fechamento`) +
+      kpi(`Contratos novos · ${cicloRot(c)}`, int(val.novos), varTxt(val.novos, ant.novos) || `${int(ativosHoje.length)} contratos ativos hoje`) +
+      kpi(`Valores · ${cicloRot(c)}`, brlC(val.total), `${brl(val.mens)} de mensalidades (${int(val.ativos)} ativos) + ${brl(val.matr)} de matrículas (${int(val.matrQtd)})`, "destaque") +
+      kpi("Tempo médio", diasTxt(media(env)), `até enviar candidatos · ${diasTxt(media(fec))} até fechar a vaga`) +
+      kpi("Contratos ativos hoje", int(ativosHoje.length), `${brl(ativosHoje.reduce((t, r) => t + (Number(r.taxa_mensal) || 0), 0))} por mês de mensalidade`);
+    crescimento(); valores(); topEmpresas(V); topCursos(V); canais(V); recrutadoras(V); listaStandby(); vencimentos();
+  }
+
+  function ciclosDoGrafico() {
+    const C = contF(), V = vagasF(true);
+    return [...new Set([...V.map(r => r.ciclo), ...C.filter(r => r.finalizado).map(r => r.cicloIni)].filter(Boolean))].filter(c => c <= ciclo(hoje)).sort();
+  }
+  function crescimento() {
+    const cs = ciclosDoGrafico(), V = vagasF(true), C = contF(), sel = fCic();
+    const vv = cs.map(c => V.filter(r => r.ciclo === c).length), cc = cs.map(c => C.filter(r => r.finalizado && r.cicloIni === c).length);
+    const fraco = (cor, c) => sel && c !== sel ? cor + "55" : cor;
+    novo("ce-g-cresc", { type: "bar", data: { labels: cs.map(cicloRot), datasets: [
+        { label: "Vagas abertas", data: vv, backgroundColor: cs.map(c => fraco("#3d7fd1", c)), borderRadius: 6, borderSkipped: false, maxBarThickness: 40 },
+        { label: "Contratos que começaram", data: cc, backgroundColor: cs.map(c => fraco("#1f9d6b", c)), borderRadius: 6, borderSkipped: false, maxBarThickness: 40 }] },
+      options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 24 } }, scales: { x: { ...eixo, ticks: { ...eixo.ticks, color: "#5b6b80" } }, y: { display: false, beginAtZero: true, grace: "12%" } },
+        plugins: { legend: legenda, datalabels: { display: true, anchor: "end", align: "end", offset: 2, color: c => c.datasetIndex ? "#16835b" : "#245b91", font: { family: fonte, weight: "800", size: 11 },
+          formatter: (v, c) => { const arr = c.dataset.data, a = arr[c.dataIndex - 1]; return a ? [int(v), `${v >= a ? "▲" : "▼"}${pctTxt(Math.abs(v - a), a)}`] : int(v); } },
+          tooltip: { ...dica, mode: "index", callbacks: { title: it => cicloLongo(cs[it[0].dataIndex]) } } } } });
+  }
+  function valores() {
+    const cs = ciclosDoGrafico(), C = contF(), sel = fCic(), vals = cs.map(c => valoresDo(c, C));
+    novo("ce-g-valor", { type: "bar", data: { labels: cs.map(cicloRot), datasets: [
+        { label: "Mensalidades", data: vals.map(v => Math.round(v.mens)), backgroundColor: cs.map(c => sel && c !== sel ? "#245b9155" : "#245b91"), borderRadius: 4, borderSkipped: false, maxBarThickness: 54 },
+        { label: "Matrículas (1 vez)", data: vals.map(v => Math.round(v.matr)), backgroundColor: cs.map(c => sel && c !== sel ? "#e29a2d55" : "#e29a2d"), borderRadius: 4, borderSkipped: false, maxBarThickness: 54 }] },
+      plugins: [{ id: "ceTotal", afterDatasetsDraw(ch) { const { ctx } = ch; ctx.save(); ctx.textAlign = "center";
+        cs.forEach((c, i) => { let y = Infinity, x = null; ch.data.datasets.forEach((_, d) => { const el = ch.getDatasetMeta(d).data[i]; if (el && !ch.getDatasetMeta(d).hidden) { y = Math.min(y, el.y); x = el.x; } }); if (x == null) return;
+          ctx.fillStyle = TINTA; ctx.font = `900 12px ${fonte}`; ctx.fillText(brlC(vals[i].total), x, y - 18); ctx.fillStyle = "#6b7a8f"; ctx.font = `700 10px ${fonte}`; ctx.fillText(`${int(vals[i].ativos)} ativos`, x, y - 6); }); ctx.restore(); } }],
+      options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 32 } }, scales: { x: { ...eixo, stacked: true, ticks: { ...eixo.ticks, color: "#5b6b80" } }, y: { stacked: true, display: false, grace: "14%" } },
+        plugins: { legend: legenda, datalabels: { display: false }, tooltip: { ...dica, mode: "index", callbacks: { title: it => cicloLongo(cs[it[0].dataIndex]), label: x => ` ${x.dataset.label}: ${brl(x.raw)}`, footer: it => `Total: ${brl(vals[it[0].dataIndex].total)} · ${int(vals[it[0].dataIndex].novos)} contrato(s) novo(s)` } } } } });
+  }
+  function barrasTop(id, caixaId, chave, V, n) {
+    const itens = [...new Set(V.map(chave))].map(k => ({ k, t: V.filter(r => chave(r) === k).length })).sort((a, b) => b.t - a.t).slice(0, n);
+    const caixa = $c(caixaId); if (caixa) caixa.style.height = `${Math.max(220, itens.length * 30 + 70)}px`;
+    const grupos = ["Fechada", "Em aberto", "Stand by", "Cancelada"];
+    novo(id, { type: "bar", data: { labels: itens.map(x => x.k.length > 34 ? x.k.slice(0, 33) + "…" : x.k), datasets: grupos.map(g => ({ label: g, data: itens.map(x => V.filter(r => chave(r) === x.k && r.grupo === g).length), backgroundColor: COR[g], borderRadius: 3, borderSkipped: false, barThickness: 18 })) },
+      plugins: [{ id: "ceFim" + id, afterDatasetsDraw(ch) { const { ctx } = ch; ctx.save(); ctx.textBaseline = "middle"; ctx.font = `800 11.5px ${fonte}`; ctx.fillStyle = TINTA;
+        itens.forEach((x, i) => { let xm = 0, y = 0; ch.data.datasets.forEach((_, d) => { const el = ch.getDatasetMeta(d).data[i]; if (el && !ch.getDatasetMeta(d).hidden) { xm = Math.max(xm, el.x); y = el.y; } }); ctx.fillText(`${int(x.t)} · ${pctTxt(V.filter(r => chave(r) === x.k && r.grupo === "Fechada").length, x.t)} fech.`, xm + 6, y); }); ctx.restore(); } }],
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, layout: { padding: { right: 96 } }, scales: { x: { stacked: true, display: false }, y: { ...eixo, stacked: true, ticks: { ...eixo.ticks, font: { family: fonte, weight: "700", size: 10.5 } } } },
+        plugins: { legend: legenda, datalabels: { display: c => c.dataset.data[c.dataIndex] >= 3, color: "#fff", font: { family: fonte, weight: "800", size: 10 } }, tooltip: { ...dica, mode: "index", callbacks: { title: it => itens[it[0].dataIndex].k } } } } });
+  }
+  const topEmpresas = V => barrasTop("ce-g-emp", "ce-g-emp-caixa", r => r.emp, V, 15);
+  const topCursos = V => barrasTop("ce-g-curso", "ce-g-curso-caixa", r => r.cursoN, V, 12);
+  function canais(V) {
+    const F = V.filter(r => r.canal && !/cancel/i.test(r.canal));
+    const itens = [...new Set(F.map(r => r.canal.trim()))].map(k => ({ k, t: F.filter(r => r.canal.trim() === k).length })).sort((a, b) => b.t - a.t);
+    const caixa = $c("ce-g-canal-caixa"); if (caixa) caixa.style.height = `${Math.max(200, itens.length * 30 + 40)}px`;
+    novo("ce-g-canal", { type: "bar", data: { labels: itens.map(x => x.k), datasets: [{ label: "Vagas", data: itens.map(x => x.t), backgroundColor: "#9b6bd6", borderRadius: 5, borderSkipped: false, barThickness: 18 }] },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, layout: { padding: { right: 70 } }, scales: { x: { display: false, grace: "10%" }, y: eixo },
+        plugins: { legend: { display: false }, datalabels: { anchor: "end", align: "end", color: TINTA, font: { family: fonte, weight: "800", size: 11 }, formatter: v => `${int(v)} · ${pctTxt(v, F.length)}` }, tooltip: dica } } });
+  }
+
+  function tabela(cabs, linhas, vazio = "Nada para mostrar com estes filtros.") {
+    if (!linhas.length) return `<p class="tp-vazio">${vazio}</p>`;
+    return `<table><thead><tr>${cabs.map(c => `<th class="${c.n ? "n" : ""}">${c.t}</th>`).join("")}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map((v, i) => `<td class="${cabs[i].n ? "n" : ""}">${v}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  }
+  function recrutadoras(V) {
+    const rs = [...new Set(V.map(r => r.recrutadora))].map(n => { const R = V.filter(r => r.recrutadora === n);
+      return { n, t: R.length, f: R.filter(r => r.grupo === "Fechada").length, a: R.filter(r => r.grupo === "Em aberto" || r.grupo === "Stand by").length, c: R.filter(r => r.grupo === "Cancelada").length,
+        env: media(R.filter(r => r.abertura && r.data_envio).map(r => dias(r.abertura, r.data_envio)).filter(x => x >= 0)), fec: media(R.filter(r => r.grupo === "Fechada" && r.abertura && r.data_fechamento).map(r => dias(r.abertura, r.data_fechamento)).filter(x => x >= 0)) }; }).sort((a, b) => b.t - a.t);
+    $c("ce-recr").innerHTML = tabela([{ t: "Recrutadora" }, { t: "Vagas", n: 1 }, { t: "Fechadas", n: 1 }, { t: "Abertas", n: 1 }, { t: "Canceladas", n: 1 }, { t: "% fech.", n: 1 }, { t: "Até enviar", n: 1 }, { t: "Até fechar", n: 1 }],
+      rs.map(x => [`<strong>${esc(x.n)}</strong>`, int(x.t), int(x.f), int(x.a), int(x.c), pctTxt(x.f, x.t), diasTxt(x.env), diasTxt(x.fec)]));
+  }
+  function listaStandby() {
+    const a = vagasF(true).filter(r => r.grupo === "Stand by").map(r => ({ id: r.id_vaga, emp: r.emp, cidade: r.cidade, curso: r.cursoN, rec: r.recrutadora, desde: r.abertura, origem: "Recrutamento" }));
+    const ids = new Set(a.map(x => String(x.id)));
+    const b = standby.filter(r => norm(r.situacao).replace(/\s/g, "") === "standby" && !ids.has(String(r.id_vaga)) && (!fCid() || r.cidade === fCid()))
+      .map(r => ({ id: r.id_vaga, emp: nomeEmp(r.empresa), cidade: r.cidade, curso: vagas.find(v => String(v.id_vaga) === String(r.id_vaga))?.cursoN || "—", rec: nomeP(r.recrutadora) || "—", desde: r.criado, origem: "Rec. Vagas" }));
+    const L = [...a, ...b].sort((x, y) => (x.desde || "").localeCompare(y.desde || ""));
+    $c("ce-standby").innerHTML = tabela([{ t: "ID" }, { t: "Empresa" }, { t: "Cidade" }, { t: "Curso" }, { t: "Recrutadora" }, { t: "Aberta em" }, { t: "Dias parada", n: 1 }, { t: "Aba" }],
+      L.map(x => { const d = x.desde ? dias(x.desde, hoje) : null; return [esc(x.id), esc(x.emp), esc(x.cidade || ""), esc(x.curso), esc(x.rec), dataBR(x.desde), d == null ? "—" : `<span class="tp-tag ${d > 90 ? "vermelho" : d > 30 ? "laranja" : "cinza"}">${int(d)} dias</span>`, x.origem]; }),
+      "Nenhuma vaga em stand by.");
+  }
+
+  // contratos ativos (não encerrados) com término chegando
+  function listaVencendo() {
+    return contF().filter(r => r.finalizado && r.data_termino && !r.data_encerramento && norm(r.contrato) !== "encerrado")
+      .map(r => ({ ...r, faltam: dias(hoje, r.data_termino) }));
+  }
+  function alertas() {
+    const L = listaVencendo(), v30 = L.filter(r => r.faltam >= 0 && r.faltam <= 30), venc = L.filter(r => r.faltam < 0);
+    const badge = $c("ce-badge"); if (badge) { badge.hidden = !(v30.length + venc.length); badge.textContent = v30.length + venc.length; badge.title = `${v30.length} contrato(s) vencendo em até 30 dias · ${venc.length} vencido(s) sem encerrar`; }
+    $c("ce-alerta").innerHTML = (v30.length || venc.length) ? `<div class="tp-aviso-caixa"><strong>🔔 ${int(v30.length)} contrato(s) de estágio vencem nos próximos 30 dias${venc.length ? ` e ${int(venc.length)} já venceram sem data de encerramento` : ""}.</strong>
+      <ul>${[...venc, ...v30].sort((a, b) => a.faltam - b.faltam).slice(0, 8).map(r => `<li>${esc(nomeP(r.nome))} · ${esc(r.emp)} · termina ${dataBR(r.data_termino)} (${r.faltam < 0 ? `venceu há ${int(-r.faltam)} dias` : r.faltam === 0 ? "hoje" : `em ${int(r.faltam)} dias`}) · ${esc(nomeP(r.responsavel) || "sem responsável")}</li>`).join("")}</ul>
+      <small>Lista completa em "Contratos vencendo", no fim da página.</small></div>` : "";
+  }
+  function vencimentos() {
+    const L = listaVencendo().filter(r => vencDias === 0 ? r.faltam < 0 : r.faltam >= 0 && r.faltam <= vencDias).sort((a, b) => a.faltam - b.faltam);
+    $c("ce-venc").innerHTML = tabela([{ t: "Estagiário(a)" }, { t: "Empresa" }, { t: "Cidade" }, { t: "Curso" }, { t: "Início" }, { t: "Término" }, { t: "Situação" }, { t: "Responsável" }, { t: "Mensalidade", n: 1 }],
+      L.map(r => [esc(nomeP(r.nome)), esc(r.emp), esc(r.cidade || ""), esc(r.curso || ""), dataBR(r.data_inicio), dataBR(r.data_termino),
+        `<span class="tp-tag ${r.faltam < 0 || r.faltam <= 15 ? "vermelho" : r.faltam <= 30 ? "laranja" : "verde"}">${r.faltam < 0 ? `venceu há ${int(-r.faltam)} dias` : r.faltam === 0 ? "vence hoje" : `vence em ${int(r.faltam)} dias`}</span>`,
+        esc(nomeP(r.responsavel) || "—"), brl(r.taxa_mensal)]), vencDias === 0 ? "Nenhum contrato vencido sem encerramento. 🎉" : `Nenhum contrato vencendo em até ${vencDias} dias.`);
+  }
+
+  function exportar() {
+    if (!carregado || typeof window.baixarExcel !== "function") return;
+    const C = contF(), cs = ciclosDoGrafico();
+    window.baixarExcel("central-de-estagio.xlsx", [
+      { nome: "Fechamentos", titulo: "Central de Estágio por fechamento (25 a 24)", colunas: [{ titulo: "Fechamento" }, { titulo: "Vagas abertas", tipo: "inteiro" }, { titulo: "Contratos novos", tipo: "inteiro" }, { titulo: "Contratos ativos", tipo: "inteiro" }, { titulo: "Mensalidades", tipo: "moeda" }, { titulo: "Matrículas", tipo: "moeda" }, { titulo: "Total", tipo: "moeda" }],
+        linhas: cs.map(c => { const v = valoresDo(c, C); return [cicloLongo(c), vagasF(true).filter(r => r.ciclo === c).length, v.novos, v.ativos, v.mens, v.matr, v.total]; }) },
+      { nome: "Vagas", titulo: "Vagas", colunas: ["ID", "Abertura", "Fechamento (ciclo)", "Empresa", "Cidade", "Curso", "Recrutadora", "Status", "Tipo", "Envio", "Fechada em", "Canal"].map(t => ({ titulo: t })),
+        linhas: vagasF().map(r => [r.id_vaga, dataBR(r.abertura), cicloRot(r.ciclo), r.emp, r.cidade, r.cursoN, r.recrutadora, r.status, r.tipo, dataBR(r.data_envio), dataBR(r.data_fechamento), r.canal || ""]) },
+      { nome: "Vencimentos", titulo: "Contratos vencendo", colunas: ["Estagiário(a)", "Empresa", "Curso", "Início", "Término", "Dias", "Responsável"].map(t => ({ titulo: t })),
+        linhas: listaVencendo().sort((a, b) => a.faltam - b.faltam).map(r => [nomeP(r.nome), r.emp, r.curso || "", dataBR(r.data_inicio), dataBR(r.data_termino), r.faltam, nomeP(r.responsavel)]) }
+    ]);
+  }
+
+  window.configurarCentral = () => configurar().catch(e => console.error("Central de Estágio:", e));
 })();
