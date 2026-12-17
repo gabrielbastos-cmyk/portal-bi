@@ -3912,3 +3912,17 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .ce-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 6px; padding: 0 6px; border-radius: 99px; background: #d6574f; color: #fff; font-size: 11px; font-weight: 900; }
 .ce-badge[hidden] { display: none; }
 .ce .tp-kpis#ce-kpis { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.ce-abas { display: flex; gap: 6px; margin: 4px 0 12px; padding: 5px; border-radius: 14px; background: #eef2f8; width: fit-content; }
+.ce-abas button { width: auto; padding: 10px 18px; border: 0; border-radius: 10px; background: transparent; color: #5b6b80; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.ce-abas button.ativo { background: #17365d; color: #fff; box-shadow: 0 4px 12px rgba(23,54,93,.18); }
+.ce-filtros label[hidden] { display: none !important; }
+.ce-perfil { display: grid; gap: 14px; }
+.ce-perf span { display: block; font-size: 12px; font-weight: 800; color: #5b6b80; margin-bottom: 4px; }
+.ce-perf-barra { display: flex; height: 24px; border-radius: 8px; overflow: hidden; background: #eef2f8; }
+.ce-perf-barra i { display: flex; align-items: center; justify-content: center; color: #fff; font-style: normal; font-size: 11px; font-weight: 800; white-space: nowrap; overflow: hidden; }
+.ce-perf small { display: block; margin-top: 3px; font-size: 11px; color: #6b7a8f; }
+.ce-funil { display: grid; gap: 12px; padding-top: 8px; }
+.ce-etapa { display: grid; grid-template-columns: 1fr 210px; align-items: center; gap: 12px; }
+.ce-etapa-barra { height: 38px; border-radius: 10px; display: flex; align-items: center; padding-left: 12px; color: #fff; }
+.ce-etapa-barra b { font-size: 17px; font-weight: 900; }
+.ce-etapa span { font-size: 13px; font-weight: 800; color: #17365d; } .ce-etapa small { display: block; font-size: 11px; font-weight: 600; color: #6b7a8f; }
