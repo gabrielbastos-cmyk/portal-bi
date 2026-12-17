@@ -2356,7 +2356,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         span.textContent = module.label;
         label.append(input, span);
         moduleList.appendChild(label);
+        if (module.key === "termos_receptivos") input.addEventListener("change", () => { const b = $("permission-termos-cons"); if (b) b.hidden = !input.checked; });
       });
+      const boxCons = $("permission-termos-cons");
+      if (boxCons) boxCons.hidden = !moduleKeys.includes("termos_receptivos");
 
       subsedeList.replaceChildren();
       // Lista padronizada (uma opção por regional + Polos Curitiba). Ao salvar, cada opção grava
@@ -2418,6 +2421,31 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       });
     }
 
+    // Termos + Receptivos por consultor: lista os nomes da planilha e marca os que o login já vê.
+    async function carregarConsultoresTermos(userId) {
+      const lista = $("permission-termos-cons-list");
+      if (!lista) return;
+      lista.replaceChildren();
+      const bonito = n => String(n || "").trim().toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+      const [t, r, a] = await Promise.all([
+        sb.from("termos_parceria").select("angariador").limit(5000).then(x => x.data || [], () => []),
+        sb.from("receptivos").select("consultor").limit(5000).then(x => x.data || [], () => []),
+        sb.from("termos_acessos").select("consultores").eq("user_id", userId).maybeSingle().then(x => x.data, () => null)
+      ]);
+      const marcados = (a?.consultores || []).map(n => normalize(n));
+      const nomes = new Map();
+      [...t.map(x => x.angariador), ...r.map(x => x.consultor), ...(a?.consultores || [])].forEach(n => { const b = bonito(n); if (b && !nomes.has(normalize(b))) nomes.set(normalize(b), b); });
+      [...nomes.values()].sort((x, y) => x.localeCompare(y, "pt-BR")).forEach(n => {
+        const label = document.createElement("label");
+        label.className = "permission-option";
+        const input = document.createElement("input");
+        input.type = "checkbox"; input.name = "termos-consultor"; input.value = n; input.checked = marcados.includes(normalize(n));
+        const span = document.createElement("span"); span.textContent = n;
+        label.append(input, span); lista.appendChild(label);
+      });
+      if (!nomes.size) lista.textContent = "Nenhum consultor encontrado nas planilhas ainda.";
+    }
+
     async function carregarPermissoesUsuario() {
       clearMessage("permission-message");
       supervisorPermissionsReady = false;
@@ -2456,6 +2484,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           // e não depende das políticas RLS do navegador para essas tabelas.
           const result = await adminCall("get_supervisor_access", { user_id: userId });
           // "Contatos GERAR" fica numa tabela própria (contatos_acessos), não na função de permissões.
+          await carregarConsultoresTermos(userId);
           const extras = (await Promise.all(MODULOS_TABELA.map(m => sb.from(m.tabela).select("user_id").eq("user_id", userId).maybeSingle()
             .then(r => r.data ? m.key : null, () => null)))).filter(Boolean);
           renderizarOpcoesSupervisor(
@@ -2556,9 +2585,15 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             await adminCall("set_supervisor_access", { user_id: userId, module_keys, subsedes });
             const falhas = [];
             for (const m of MODULOS_TABELA) {
-              const r = marcados.includes(m.key)
-                ? await sb.from(m.tabela).upsert({ user_id: userId }, { onConflict: "user_id" })
+              const linha = m.key === "termos_receptivos"
+                ? { user_id: userId, consultores: [...document.querySelectorAll('#permission-termos-cons-list input[name="termos-consultor"]:checked')].map(i => i.value) }
+                : { user_id: userId };
+              let r = marcados.includes(m.key)
+                ? await sb.from(m.tabela).upsert(linha, { onConflict: "user_id" })
                 : await sb.from(m.tabela).delete().eq("user_id", userId);
+              if (r.error && linha.consultores && /consultores/i.test(r.error.message || "")) {
+                falhas.push("Termos por consultor (falta rodar o termos-v4.sql no Supabase)"); continue;
+              }
               if (r.error) falhas.push(/does not exist|schema cache|Could not find/i.test(r.error.message || "")
                 ? `${m.nome} (falta rodar o ${m.sql} no Supabase)` : `${m.nome} (${friendlyError(r.error)})`);
             }
@@ -12528,6 +12563,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       else if (at?.ultima_sync) $t("tp-atualizado").textContent = `Planilha de Termos de Parceria · atualizado em ${new Date(at.ultima_sync).toLocaleString("pt-BR")} (${int(at.linhas)} termos).`;
       carregado = true;
       $t("tp-msg").textContent = termos.length ? "" : "Ainda não chegou nenhum termo. Confira se o Apps Script da planilha já rodou (enviarTermos).";
+      const meus = await (window.sb || sb).rpc("termos_meus_consultores").then(r => r.data || [], () => []);
+      if (meus.length) $t("tp-atualizado").textContent += ` · Você vê os resultados de: ${meus.join(", ")}.`;
       preencherFiltros(); renderizar();
     } catch (e) {
       $t("tp-msg").textContent = /does not exist|schema cache|Could not find/i.test(e.message || "") ? "Falta rodar o SQL termos.sql no Supabase." : "Não foi possível ler os termos: " + (e.message || e);
