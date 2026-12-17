@@ -11771,6 +11771,14 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           });
           metas = new Map((m.data || []).map(r => [chaveMeta(r.mes, r.unidade, r.indicador, r.origem), r]));
           observacoes = new Map((o.data || []).map(r => [chaveObs(r.ciclo, r.unidade, r.origem), r]));
+          // Só mostra os indicadores (Aprendiz / Estágio) que têm unidade liberada para este login.
+          // Ex.: coordenadora só da Central de Atendimento → só vê Estágio.
+          const comUnidade = Object.keys(INDICADORES).filter(k => unidadesPermitidas(k).length);
+          document.querySelectorAll("[data-pj-indicador]").forEach(b => { b.hidden = comUnidade.length > 0 && !comUnidade.includes(b.dataset.pjIndicador); });
+          if (comUnidade.length && !comUnidade.includes(indicador)) {
+            indicador = comUnidade.find(k => !INDICADORES[k].ticket) || comUnidade[0];
+            document.querySelectorAll("[data-pj-indicador]").forEach(x => x.classList.toggle("ativo", x.dataset.pjIndicador === indicador));
+          }
           const uns = preencherUnidades();
           const cSel = el("pj-ciclo"), cAtual = cSel.value;
           // Períodos = quadrimestres do ano atual e do próximo (e os que já têm sugestões).
@@ -11887,7 +11895,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         document.querySelectorAll("[data-pj-indicador]").forEach(btn => btn.addEventListener("click", () => {
           indicador = btn.dataset.pjIndicador;
           document.querySelectorAll("[data-pj-indicador]").forEach(x => x.classList.toggle("ativo", x === btn));
-          preencherUnidades();
+          const unsInd = preencherUnidades();
+          mensagem(unsInd.length ? "" : "Nenhuma unidade liberada para você neste indicador.", unsInd.length ? "info" : "error");
           renderizar();
           el("pj-preencher-modo").dispatchEvent(new Event("change")); // ajusta o valor sugerido (jovens x R$)
         }));
