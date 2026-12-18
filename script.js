@@ -6753,9 +6753,59 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       return { presencial, ead };
     }
 
+    let protocolosPendBusca = "";
+    let protocolosPendSubsede = "";
+    const protocolosPendAbertos = new Set();
+
+    // Estilo do aviso vem junto com o script (funciona mesmo se o style.css estiver em cache).
+    function protocolosGarantirEstilo() {
+      if (document.getElementById("ead-pend-css")) return;
+      const st = document.createElement("style");
+      st.id = "ead-pend-css";
+      st.textContent = `
+        .ead-pend-painel{margin:16px 0 0;font-family:inherit}
+        .ead-pend-ok{padding:12px 16px;border-radius:14px;background:#eaf7f0;border:1px solid #bfe7d4;color:#16835b;font-weight:700;font-size:13.5px}
+        .ead-pend-barra{width:100%;display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 18px;border:1px solid #f1d39a;border-radius:14px;background:linear-gradient(90deg,#fff6e3,#fffbf2);color:#7a4b00;font:inherit;font-size:14px;cursor:pointer;text-align:left;box-shadow:0 4px 14px rgba(160,110,20,.08)}
+        .ead-pend-barra b{font-size:22px;color:#b25e00;margin-right:6px}
+        .ead-pend-barra .ead-pend-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+        .ead-pend-chip{display:inline-block;padding:3px 10px;border-radius:999px;background:#fff;border:1px solid #f1d39a;font-size:12px;font-weight:800;color:#8a5200}
+        .ead-pend-seta{font-weight:800;white-space:nowrap;padding:8px 14px;border-radius:10px;background:#b25e00;color:#fff;font-size:12.5px}
+        .ead-pend-corpo{margin-top:10px;padding:16px;border:1px solid #e6edf5;border-radius:14px;background:#fff;box-shadow:0 8px 24px rgba(20,65,110,.06)}
+        .ead-pend-corpo[hidden]{display:none}
+        .ead-pend-topo{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+        .ead-pend-abas{display:inline-flex;gap:4px;padding:4px;border-radius:12px;background:#eef3f9}
+        .ead-pend-abas button{width:auto;padding:8px 16px;border:0;border-radius:9px;background:transparent;color:#5b6b80;font:inherit;font-size:13px;font-weight:800;cursor:pointer}
+        .ead-pend-abas button.ativo{background:#174a7e;color:#fff;box-shadow:0 3px 10px rgba(23,74,126,.2)}
+        .ead-pend-topo input,.ead-pend-topo select{width:auto;min-width:200px;padding:9px 12px;border:1px solid #d8e5f3;border-radius:10px;font:inherit;font-size:13px;background:#fff}
+        .ead-pend-topo small{color:#6b7a8f;font-size:12px}
+        .ead-pend-grupos{display:grid;gap:10px;max-height:620px;overflow:auto;padding-right:4px}
+        .ead-pend-grupo{border:1px solid #e1e9f3;border-radius:12px;background:#f9fbfe;overflow:hidden}
+        .ead-pend-grupo>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer}
+        .ead-pend-grupo>summary::-webkit-details-marker{display:none}
+        .ead-pend-grupo>summary::after{content:"▾";margin-left:auto;color:#6b7a8f;transition:transform .15s}
+        .ead-pend-grupo[open]>summary::after{transform:rotate(180deg)}
+        .ead-pend-qtd{min-width:30px;height:30px;padding:0 6px;border-radius:15px;background:#d48a1a;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:12.5px}
+        .ead-pend-nome{display:grid;gap:1px}
+        .ead-pend-nome strong{font-size:14px;color:#17365d}
+        .ead-pend-nome small{font-size:12px;color:#6b7a8f}
+        .ead-pend-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;padding:0 14px 14px}
+        .ead-pend-card{display:flex;flex-direction:column;justify-content:space-between;gap:8px;padding:11px 12px;border:1px solid #e6edf5;border-radius:10px;background:#fff}
+        .ead-pend-card strong{font-size:13px;color:#17365d;line-height:1.3}
+        .ead-pend-card small{font-size:11.5px;color:#6b7a8f;line-height:1.4}
+        .ead-pend-acoes{display:flex;gap:6px;flex-wrap:wrap}
+        .ead-pend-acoes button{width:auto;padding:6px 11px;border-radius:8px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+        .ead-pend-acoes .ead-pend-ver{border:1px solid #cfe0f2;background:#fff;color:#174a7e}
+        .ead-pend-acoes .ead-pend-add{border:0;background:#174a7e;color:#fff}
+        .ead-pend-acoes button:hover{filter:brightness(.95)}
+        .ead-pend-vazio{color:#6b7a8f;font-size:13px;padding:8px}
+      `;
+      document.head.appendChild(st);
+    }
+
     function protocolosRenderizarPendencias() {
       const mapa = eadMapaPrepararElemento();
       if (!mapa) return;
+      protocolosGarantirEstilo();
       let painel = $("ead-protocolos-pendentes");
       if (!painel) {
         painel = document.createElement("section");
@@ -6770,46 +6820,89 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       if (!total) { painel.innerHTML = `<div class="ead-pend-ok">✅ Todos os cursos aprovados (Presencial e EaD) já têm o PDF do protocolo.</div>`; return; }
 
       const admin = currentProfile?.role === "admin";
-      const lista = protocolosPendAba === "ead" ? ead : presencial;
+      const ehEaD = protocolosPendAba === "ead";
       const esc = v => escaparHTML(String(v ?? ""));
+      const busca = normalize(protocolosPendBusca);
+      const base = ehEaD ? ead : presencial;
+      const subsedes = [...new Set(base.map(r => r.subsede || "Sem subsede"))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+      if (protocolosPendSubsede && !subsedes.includes(protocolosPendSubsede)) protocolosPendSubsede = "";
+      const lista = base.filter(r =>
+        (!protocolosPendSubsede || (r.subsede || "Sem subsede") === protocolosPendSubsede) &&
+        (!busca || [r.curso, r.protocolo, r.municipio, r.nome_unidade, r.subsede].some(v => normalize(v).includes(busca))));
+
       const grupos = new Map();
       lista.forEach(row => {
-        const g = protocolosPendAba === "ead"
-          ? `${row.subsede || "Sem subsede"}|||${row.municipio} - ${row.uf}`
-          : `${row.subsede || "Sem subsede"}|||${row.nome_unidade || row.municipio} (${row.municipio} - ${row.uf})`;
+        const titulo = ehEaD ? `${row.municipio} - ${row.uf}` : (row.nome_unidade || row.municipio);
+        const sub = ehEaD ? (row.subsede || "Sem subsede") : `${row.municipio} - ${row.uf} · Subsede ${row.subsede || "—"}`;
+        const g = `${row.subsede || ""}|||${titulo}|||${sub}`;
         if (!grupos.has(g)) grupos.set(g, []);
         grupos.get(g).push(row);
       });
       const chaves = [...grupos.keys()].sort((a, b) => a.localeCompare(b, "pt-BR"));
       window.__pendRows = [];
+
+      // contagem por subsede para os chips da barra
+      const porSub = {};
+      [...presencial, ...ead].forEach(r => { const s = r.subsede || "Sem subsede"; porSub[s] = (porSub[s] || 0) + 1; });
+      const topSubs = Object.entries(porSub).sort((a, b) => b[1] - a[1]).slice(0, 5);
+
       painel.innerHTML = `
         <button type="button" class="ead-pend-barra" data-pend-toggle>
-          <span>🔔 <strong>${total.toLocaleString("pt-BR")} curso(s) aprovado(s) sem o PDF do protocolo</strong>
-          · Presencial ${presencial.length.toLocaleString("pt-BR")} · EaD ${ead.length.toLocaleString("pt-BR")}</span>
+          <span>
+            <span>🔔 <b>${total.toLocaleString("pt-BR")}</b><strong>curso(s) aprovado(s) sem o PDF do protocolo</strong></span>
+            <span class="ead-pend-chips">
+              <span class="ead-pend-chip">Presencial ${presencial.length.toLocaleString("pt-BR")}</span>
+              <span class="ead-pend-chip">EaD ${ead.length.toLocaleString("pt-BR")}</span>
+              ${topSubs.map(([s, n]) => `<span class="ead-pend-chip" style="background:#fff8ea">${esc(s)}: ${n}</span>`).join("")}
+            </span>
+          </span>
           <span class="ead-pend-seta">${protocolosPendAberto ? "Fechar ▲" : "Ver lista ▼"}</span>
         </button>
         <div class="ead-pend-corpo" ${protocolosPendAberto ? "" : "hidden"}>
-          <div class="ead-pend-abas">
-            <button type="button" data-pend-aba="presencial" class="${protocolosPendAba === "presencial" ? "ativo" : ""}">Presencial (${presencial.length})</button>
-            <button type="button" data-pend-aba="ead" class="${protocolosPendAba === "ead" ? "ativo" : ""}">EaD (${ead.length})</button>
-            ${admin ? "" : `<small>Só administradores adicionam o PDF. Avise a GERAR.</small>`}
+          <div class="ead-pend-topo">
+            <div class="ead-pend-abas">
+              <button type="button" data-pend-aba="presencial" class="${!ehEaD ? "ativo" : ""}">Presencial (${presencial.length})</button>
+              <button type="button" data-pend-aba="ead" class="${ehEaD ? "ativo" : ""}">EaD (${ead.length})</button>
+            </div>
+            <select data-pend-sub><option value="">Todas as subsedes</option>${subsedes.map(s => `<option ${s === protocolosPendSubsede ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+            <input type="search" data-pend-busca placeholder="Buscar curso, protocolo ou cidade…" value="${esc(protocolosPendBusca)}">
+            <small>${lista.length.toLocaleString("pt-BR")} curso(s) em ${chaves.length} ${ehEaD ? "município(s)" : "unidade(s)"}${admin ? "" : " · só administradores adicionam o PDF (avise a GERAR)"}</small>
           </div>
-          ${chaves.map(g => {
-            const [sub, onde] = g.split("|||");
-            return `<div class="ead-pend-grupo"><h5>${esc(onde)} <small>${esc(sub)} · ${grupos.get(g).length} sem PDF</small></h5>
-              ${grupos.get(g).sort((a, b) => String(a.curso).localeCompare(String(b.curso), "pt-BR")).map(row => {
+          <div class="ead-pend-grupos">
+          ${chaves.map((g, gi) => {
+            const [, titulo, sub] = g.split("|||");
+            const rows = grupos.get(g).sort((a, b) => String(a.curso).localeCompare(String(b.curso), "pt-BR"));
+            const aberto = protocolosPendAbertos.has(g) || (chaves.length === 1) || (busca && gi < 3);
+            return `<details class="ead-pend-grupo" data-pend-grupo="${esc(g)}" ${aberto ? "open" : ""}>
+              <summary><span class="ead-pend-qtd">${rows.length}</span>
+                <span class="ead-pend-nome"><strong>${esc(titulo)}</strong><small>${esc(sub)}</small></span></summary>
+              <div class="ead-pend-cards">${rows.map(row => {
                 const i = window.__pendRows.push(row) - 1;
-                return `<div class="ead-pend-item"><span><strong>${esc(row.curso || "Curso")}</strong>
-                  <small>${row.protocolo ? "Protocolo " + esc(row.protocolo) : "Sem número de protocolo"}${row.cnpj ? " · CNPJ " + esc(presencialFormatarCnpjPortal(presencialCnpjUnidade(row))) : ""}</small></span>
-                  <span class="ead-pend-acoes">
-                    ${protocolosPendAba === "presencial" ? `<button type="button" class="ead-pend-ver" data-pend-ver="${i}">Ver unidade</button>` : ""}
-                    ${admin ? `<button type="button" class="ead-presencial-adicionar-protocolo" data-pend-add="${i}">+ Adicionar PDF</button>` : ""}
-                  </span></div>`;
-              }).join("")}</div>`;
-          }).join("")}
+                const cnpj = !ehEaD && row.cnpj ? presencialFormatarCnpjPortal(presencialCnpjUnidade(row)) : "";
+                return `<div class="ead-pend-card">
+                  <div><strong>${esc(row.curso || "Curso")}</strong><br>
+                  <small>${row.protocolo ? "Protocolo " + esc(row.protocolo) : "Sem número de protocolo"}${cnpj ? "<br>CNPJ " + esc(cnpj) : ""}</small></div>
+                  <div class="ead-pend-acoes">
+                    ${!ehEaD ? `<button type="button" class="ead-pend-ver" data-pend-ver="${i}">Ver unidade</button>` : ""}
+                    ${admin ? `<button type="button" class="ead-pend-add" data-pend-add="${i}">+ Adicionar PDF</button>` : ""}
+                  </div></div>`;
+              }).join("")}</div></details>`;
+          }).join("") || `<p class="ead-pend-vazio">Nada encontrado com essa busca.</p>`}
+          </div>
         </div>`;
       painel.querySelector("[data-pend-toggle]")?.addEventListener("click", () => { protocolosPendAberto = !protocolosPendAberto; protocolosRenderizarPendencias(); });
-      painel.querySelectorAll("[data-pend-aba]").forEach(b => b.addEventListener("click", () => { protocolosPendAba = b.dataset.pendAba; protocolosRenderizarPendencias(); }));
+      painel.querySelectorAll("[data-pend-aba]").forEach(b => b.addEventListener("click", () => { protocolosPendAba = b.dataset.pendAba; protocolosPendSubsede = ""; protocolosRenderizarPendencias(); }));
+      painel.querySelector("[data-pend-sub]")?.addEventListener("change", e => { protocolosPendSubsede = e.target.value; protocolosRenderizarPendencias(); });
+      const campo = painel.querySelector("[data-pend-busca]");
+      let t = null;
+      campo?.addEventListener("input", e => { clearTimeout(t); t = setTimeout(() => {
+        protocolosPendBusca = e.target.value; protocolosRenderizarPendencias();
+        const novo = $("ead-protocolos-pendentes")?.querySelector("[data-pend-busca]");
+        if (novo) { novo.focus(); novo.setSelectionRange(novo.value.length, novo.value.length); }
+      }, 250); });
+      painel.querySelectorAll("[data-pend-grupo]").forEach(d => d.addEventListener("toggle", () => {
+        if (d.open) protocolosPendAbertos.add(d.dataset.pendGrupo); else protocolosPendAbertos.delete(d.dataset.pendGrupo);
+      }));
       painel.querySelectorAll("[data-pend-add]").forEach(b => b.addEventListener("click", () => presencialAbrirModalProtocolo(window.__pendRows[Number(b.dataset.pendAdd)])));
       painel.querySelectorAll("[data-pend-ver]").forEach(b => b.addEventListener("click", () => {
         const row = window.__pendRows[Number(b.dataset.pendVer)];
