@@ -3953,3 +3953,24 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .ead-pres-txt strong { font-size: 13.5px; color: #17365d; }
 .ead-pres-txt small { font-size: 11.5px; color: #60758b; overflow-wrap: anywhere; }
 .ead-pres-vazio { color: #60758b; }
+/* Protocolos sem PDF */
+.ead-pend-painel { margin: 16px 0 0; }
+.ead-pend-ok { padding: 10px 14px; border-radius: 12px; background: #eaf7f0; color: #16835b; font-weight: 700; font-size: 13px; }
+.ead-pend-barra { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid #f1d39a; border-radius: 12px; background: #fff8ea; color: #7a4b00; font: inherit; font-size: 13.5px; cursor: pointer; text-align: left; }
+.ead-pend-barra strong { color: #6b3d00; }
+.ead-pend-seta { font-weight: 800; white-space: nowrap; }
+.ead-pend-corpo { margin-top: 8px; padding: 14px; border: 1px solid #f1e2c4; border-radius: 12px; background: #fff; max-height: 560px; overflow: auto; }
+.ead-pend-corpo[hidden] { display: none; }
+.ead-pend-abas { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.ead-pend-abas button { width: auto; padding: 7px 14px; border: 1px solid #d8e5f3; border-radius: 999px; background: #f4f8fc; color: #174a7e; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.ead-pend-abas button.ativo { background: #174a7e; border-color: #174a7e; color: #fff; }
+.ead-pend-abas small { color: #6b7a8f; }
+.ead-pend-grupo h5 { margin: 12px 0 6px; font-size: 13.5px; color: #17365d; }
+.ead-pend-grupo h5 small { font-weight: 600; color: #8a6a2f; margin-left: 6px; }
+.ead-pend-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #f1f4f8; }
+.ead-pend-item span:first-child { display: grid; gap: 2px; }
+.ead-pend-item strong { font-size: 13px; color: #17365d; }
+.ead-pend-item small { font-size: 11.5px; color: #6b7a8f; }
+.ead-pend-acoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ead-pend-ver { width: auto; padding: 6px 10px; border: 1px solid #cfe0f2; border-radius: 8px; background: #fff; color: #174a7e; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ead-pend-acoes .ead-presencial-adicionar-protocolo { width: auto; padding: 6px 10px; border: 0; border-radius: 8px; background: #174a7e; color: #fff; font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
