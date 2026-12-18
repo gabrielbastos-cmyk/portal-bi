@@ -3573,7 +3573,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         });
       }
 
-      ["ead-filtro-uf", "ead-filtro-distancia", "ead-filtro-potencial"].forEach(id => {
+      ["ead-filtro-uf", "ead-filtro-distancia", "ead-filtro-potencial", "ead-filtro-subsede-presencial", "ead-filtro-situacao-presencial"].forEach(id => {
         if ($(id)) $(id).addEventListener("change", () => {
           eadPaginaAtual = 1;
           renderizarAnaliseEaD();
@@ -3688,6 +3688,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         placeholder: "Todas as UFs"
       });
       preencherSelectDinamico({ id: "ead-filtro-distancia", values: eadRegistros.map(r => r.classificacao_distancia), placeholder: "Todas as classificações de distância" });
+      preencherSelectDinamico({ id: "ead-filtro-subsede-presencial", values: presencialGeoRegistros.map(r => r.subsede), placeholder: "Todas as subsedes" });
       preencherSelectDinamico({ id: "ead-filtro-potencial", values: eadRegistros.map(r => r.classificacao_potencial), placeholder: "Todas as classificações de potencial" });
     }
 
@@ -3709,12 +3710,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const municipio = normalize($("ead-filtro-municipio")?.value || "");
       const uf = $("ead-filtro-uf")?.value || "";
 
+      const subsedePres = $("ead-filtro-subsede-presencial")?.value || "";
+      const situacao = $("ead-filtro-situacao-presencial")?.value || "";
+      const ativa = row => row.unidade_ativa === true || normalize(row.situacao_unidade || "") === "ativa";
       return presencialGeoRegistros.filter(row =>
         (!municipio ||
           normalize(row.municipio).includes(municipio) ||
           normalize(row.nome_unidade).includes(municipio) ||
           normalize(row.subsede).includes(municipio)) &&
-        (!uf || String(row.uf || "") === uf)
+        (!uf || String(row.uf || "") === uf) &&
+        (!subsedePres || String(row.subsede || "") === subsedePres) &&
+        (situacao !== "ativas" || ativa(row)) &&
+        (situacao !== "fechadas" || !ativa(row))
       );
     }
 
@@ -6397,6 +6404,52 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     // EaD — ATUALIZAÇÃO DO MAPA
     // ==================================================
 
+    // Coordenada da unidade presencial: usa a da linha; se não tiver, usa a do município
+    // (pontos de atendimento GERAR ou a base EaD). Assim toda unidade aparece no mapa.
+    function presencialCoordenadas(row) {
+      const lat = numeroSeguro(row?.latitude), lng = numeroSeguro(row?.longitude);
+      if (lat !== null && lng !== null) return [lat, lng];
+      const mun = normalize(row?.municipio || ""), uf = String(row?.uf || "").toUpperCase();
+      if (!mun) return null;
+      const ponto = EAD_MAPA_PONTOS.find(p => normalize(p[1]) === mun && (!uf || p[2] === uf));
+      if (ponto) return [ponto[4], ponto[5]];
+      const ead = eadRegistros.find(r => normalize(r.municipio) === mun && (!uf || String(r.uf || "").toUpperCase() === uf));
+      const la = numeroSeguro(ead?.latitude_municipio), lo = numeroSeguro(ead?.longitude_municipio);
+      return la !== null && lo !== null ? [la, lo] : null;
+    }
+
+    // Agrupa as linhas presenciais por unidade física (mesma chave do mapa).
+    function presencialUnidadesAgrupadas(registrosPresenciais) {
+      const porUnidade = new Map();
+      (registrosPresenciais || []).forEach(row => {
+        const key = presencialChaveUnidade(row);
+        if (!key) return;
+        if (!porUnidade.has(key)) porUnidade.set(key, { key, row, cursos: new Set(), rows: [] });
+        const item = porUnidade.get(key);
+        if (row.curso) item.cursos.add(String(row.curso).trim());
+        item.rows.push(row);
+      });
+      porUnidade.forEach(item => {
+        // cursos aprovados DIFERENTES (o mesmo curso pode estar aprovado no CNPJ da unidade e no da sede)
+        item.aprovados = new Set(presencialRegistrosAprovados(item.rows).map(r => normalize(r.curso)).filter(Boolean)).size;
+        item.coord = presencialCoordenadas(item.row);
+        item.ativa = item.row.unidade_ativa === true || normalize(item.row.situacao_unidade || "") === "ativa";
+      });
+      const situacao = $("ead-filtro-situacao-presencial")?.value || "";
+      return [...porUnidade.values()].filter(u => situacao !== "aprovados" || u.aprovados > 0);
+    }
+
+    // Ícone da unidade presencial: bolinha com o número de cursos aprovados.
+    function presencialIconeUnidade(cor, numero) {
+      const t = 26;
+      return window.L.divIcon({
+        className: "ead-mapa-icone",
+        html: `<div style="width:${t}px;height:${t}px;border:2px solid #fff;border-radius:50%;background:${cor};box-shadow:0 2px 9px rgba(15,45,75,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:800 11px Manrope,Arial,sans-serif">${numero}</div>`,
+        iconSize: [t + 4, t + 4], iconAnchor: [(t + 4) / 2, (t + 4) / 2], popupAnchor: [0, -(t + 4) / 2]
+      });
+    }
+    const presencialMarcadoresPorChave = new Map();
+
     async function atualizarMapaEaD(registros, registrosPresenciais = presencialGeoRegistros) {
       const painel = eadMapaPrepararElemento();
       if (!painel) return;
@@ -6440,24 +6493,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const mostrarEaD = modoFonte === "ead" || modoFonte === "todos";
         const mostrarPresencial = modoFonte === "presencial" || modoFonte === "todos";
 
+        presencialMarcadoresPorChave.clear();
+        // No modo Presencial, os pontos de atendimento EaD saem do mapa (só ficam as unidades).
+        if (eadMapaMarcadoresAtendimento) {
+          if (modoFonte === "presencial") { if (eadMapa.hasLayer(eadMapaMarcadoresAtendimento)) eadMapa.removeLayer(eadMapaMarcadoresAtendimento); }
+          else if (!eadMapa.hasLayer(eadMapaMarcadoresAtendimento)) eadMapaMarcadoresAtendimento.addTo(eadMapa);
+        }
         if (mostrarPresencial && eadMapaMarcadoresPresencial) {
           const porUnidade = new Map();
-          (registrosPresenciais || []).forEach(row => {
-            const latitude = numeroSeguro(row.latitude);
-            const longitude = numeroSeguro(row.longitude);
-            if (latitude === null || longitude === null) return;
-            const nomeUnidadeNormalizado = normalize(row.nome_unidade || row.unidade || row.nome || "");
-            const municipioNormalizado = normalize(row.municipio || "");
-            const subsedeNormalizada = normalize(row.subsede || "");
-
-            // Usa a mesma chave do restante do painel: Centro e Sede de Curitiba
-            // permanecem separados mesmo quando compartilham identificador/endereço.
-            const key = presencialChaveUnidade(row);
-            if (!key) return;
-            if (!porUnidade.has(key)) porUnidade.set(key, { row, cursos: new Set(), rows: [] });
-            const item = porUnidade.get(key);
-            if (row.curso) item.cursos.add(String(row.curso).trim());
-            item.rows.push(row);
+          presencialUnidadesAgrupadas(registrosPresenciais).forEach(item => {
+            if (!item.coord) return;
+            item.row = { ...item.row, latitude: item.coord[0], longitude: item.coord[1] };
+            porUnidade.set(item.key, item);
           });
 
           // Se Sede e Centro compartilharem a mesma coordenada municipal,
@@ -6483,7 +6530,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             const lng = baseLng + Math.cos(angulo) * deslocamento;
             const situacaoUnidade = normalize(row.situacao_unidade || "");
             const ativa = row.unidade_ativa === true || situacaoUnidade === "ativa";
-            const cor = ativa ? "#16835b" : "#c62828";
+            const itemUnidade = porUnidade.get(presencialChaveUnidade(row)) || {};
+            const qtdAprov = itemUnidade.aprovados || 0;
+            const cor = !ativa ? "#c62828" : qtdAprov > 0 ? "#16835b" : "#d48a1a";
             const nomeOriginalUnidade = row.nome_unidade || row.unidade || row.nome || "";
             const nomeNormalizadoUnidade = normalize(nomeOriginalUnidade);
             const nome = (normalize(row.municipio || "") === "curitiba" &&
@@ -6497,9 +6546,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               `<div class="ead-popup-linha"><strong>Município:</strong> ${escape(row.municipio)} - ${escape(row.uf)}</div>` +
               `<div class="ead-popup-linha"><strong>Endereço:</strong> ${escape(endereco)}</div>` +
               `<div class="ead-popup-linha"><strong>Sub-sede:</strong> ${escape(row.subsede || "Não informado")}</div>` +
-              `<div class="ead-popup-linha"><strong>Cursos vinculados:</strong> ${cursos.size || rows.length}</div>` +
+              `<div class="ead-popup-linha"><strong>Cursos aprovados:</strong> ${qtdAprov} de ${cursos.size || rows.length}</div>` +
               `<div class="ead-popup-linha" style="margin-top:7px;color:#60758b">Clique no marcador para consultar os cursos e protocolos.</div>`;
-            const marker = window.L.marker([lat, lng], { icon: eadMapaIcone(cor), title: `${nome} — ${ativa ? "Ativa" : "Fechada"}` });
+            const marker = window.L.marker([lat, lng], { icon: presencialIconeUnidade(cor, qtdAprov), title: `${nome} — ${qtdAprov} curso(s) aprovado(s) — ${ativa ? "Ativa" : "Fechada"}` });
+            presencialMarcadoresPorChave.set(presencialChaveUnidade(row), marker);
             marker.bindPopup(popup);
             marker.on("click", () => {
               const detalhes = $("ead-mapa-detalhes");
@@ -6739,6 +6789,53 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     // EaD — INDICADORES, MAPA E TABELA
     // ==================================================
 
+    // Lista "Minhas unidades presenciais", agrupada por subsede, logo abaixo do mapa.
+    function presencialRenderizarPainelUnidades(registrosPresenciais) {
+      let painel = $("ead-presencial-unidades");
+      const mapa = $("ead-mapa-painel");
+      if (!registrosPresenciais) { if (painel) painel.hidden = true; return; }
+      if (!painel) {
+        if (!mapa) return;
+        painel = document.createElement("section");
+        painel.id = "ead-presencial-unidades";
+        painel.className = "ead-pres-painel";
+        mapa.insertAdjacentElement("afterend", painel);
+      }
+      painel.hidden = false;
+      const unidades = presencialUnidadesAgrupadas(registrosPresenciais);
+      const porSub = new Map();
+      unidades.forEach(u => { const s = u.row.subsede || "Sem subsede"; if (!porSub.has(s)) porSub.set(s, []); porSub.get(s).push(u); });
+      const subs = [...porSub.keys()].sort((a, b) => a.localeCompare(b, "pt-BR"));
+      const totAprov = unidades.reduce((t, u) => t + u.aprovados, 0);
+      const semMapa = unidades.filter(u => !u.coord).length;
+      const esc = v => escaparHTML(String(v ?? ""));
+      painel.innerHTML = `
+        <div class="ead-pres-topo">
+          <div><h3>Minhas unidades presenciais</h3>
+          <p>${unidades.length} unidade(s) em ${subs.length} subsede(s) · ${totAprov.toLocaleString("pt-BR")} curso(s) aprovado(s)${semMapa ? ` · ⚠️ ${semMapa} sem localização no mapa` : ""}. Clique numa unidade para ver no mapa e abrir os cursos.</p></div>
+          <div class="ead-pres-legenda"><span><i style="background:#16835b"></i>Ativa com curso aprovado</span><span><i style="background:#d48a1a"></i>Ativa sem aprovado</span><span><i style="background:#c62828"></i>Fechada</span><span class="ead-pres-num">12</span> = cursos aprovados</div>
+        </div>
+        ${subs.map(s => {
+          const us = porSub.get(s).sort((a, b) => b.aprovados - a.aprovados || String(a.row.municipio).localeCompare(String(b.row.municipio), "pt-BR"));
+          return `<div class="ead-pres-grupo"><h4>${esc(s)} <small>${us.length} unidade(s) · ${us.reduce((t, u) => t + u.aprovados, 0)} aprovado(s)</small></h4>
+            <div class="ead-pres-lista">${us.map(u => {
+              const cor = !u.ativa ? "#c62828" : u.aprovados > 0 ? "#16835b" : "#d48a1a";
+              const nome = u.row.nome_unidade || u.row.municipio || "Unidade";
+              return `<button type="button" class="ead-pres-item" data-pres-chave="${esc(u.key)}" ${u.coord ? "" : "disabled title=\"Sem localização no mapa\""}>
+                <span class="ead-pres-num" style="background:${cor}">${u.aprovados}</span>
+                <span class="ead-pres-txt"><strong>${esc(nome)}</strong><small>${esc(u.row.municipio || "")}${u.row.uf ? " - " + esc(u.row.uf) : ""} · ${esc(u.row.endereco || "Endereço não informado")}</small>
+                <small>${u.aprovados} aprovado(s) de ${u.cursos.size || u.rows.length} curso(s)${u.ativa ? "" : " · UNIDADE FECHADA"}</small></span></button>`;
+            }).join("")}</div></div>`;
+        }).join("") || `<p class="ead-pres-vazio">Nenhuma unidade presencial com estes filtros.</p>`}`;
+      painel.querySelectorAll("[data-pres-chave]").forEach(b => b.addEventListener("click", () => {
+        const m = presencialMarcadoresPorChave.get(b.dataset.presChave);
+        if (!m || !eadMapa) return;
+        eadMapa.setView(m.getLatLng(), Math.max(eadMapa.getZoom(), 11), { animate: true });
+        m.openPopup(); m.fire("click");
+        $("ead-mapa-canvas")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }));
+    }
+
     function renderizarAnaliseEaD() {
       const modoFonte = $("ead-filtro-fonte")?.value || "ead";
       const registrosEaD = obterRegistrosEaDFiltrados();
@@ -6803,6 +6900,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       const apenasPresencial = modoFonte === "presencial";
       if ($("ead-filtro-distancia")) $("ead-filtro-distancia").disabled = apenasPresencial;
       if ($("ead-filtro-potencial")) $("ead-filtro-potencial").disabled = apenasPresencial;
+      document.querySelectorAll("#ead-section .ead-so-presencial").forEach(e => { e.hidden = modoFonte === "ead"; });
+      document.querySelectorAll("#ead-section .ead-so-ead").forEach(e => { e.hidden = apenasPresencial; });
+      presencialRenderizarPainelUnidades(modoFonte === "ead" ? null : registrosPresenciais);
 
       const tabela = document.querySelector("#ead-section .ead-tabela");
       if (tabela) tabela.hidden = apenasPresencial;
