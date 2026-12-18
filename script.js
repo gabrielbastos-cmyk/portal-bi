@@ -5242,11 +5242,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       presencialTurmasCache = new Map();
       if (!sb || !currentUser) return;
       try {
-        const { data, error } = await sb.from(PRESENCIAL_TURMAS_TABLE)
-          .select("unidade_key, curso_chave, status_turma, atualizado_em, atualizado_por")
-          .limit(10000);
-        if (error) throw error;
-        (data || []).forEach(item => {
+        // Lê de 1.000 em 1.000 (limite do Supabase por busca).
+        const data = [];
+        for (let inicio = 0; inicio < 100000; inicio += 1000) {
+          const { data: pagina, error } = await sb.from(PRESENCIAL_TURMAS_TABLE)
+            .select("unidade_key, curso_chave, status_turma, atualizado_em, atualizado_por")
+            .order("unidade_key").order("curso_chave")
+            .range(inicio, inicio + 999);
+          if (error) throw error;
+          data.push(...(pagina || []));
+          if (!pagina || pagina.length < 1000) break;
+        }
+        data.forEach(item => {
           presencialTurmasCache.set(`${item.unidade_key}::${item.curso_chave}`, item);
         });
       } catch (error) {
@@ -5347,11 +5354,21 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       presencialProtocolosTabelaDisponivel = false;
       if (!sb || !currentUser) return;
       try {
-        const { data, error } = await sb
-          .from(PRESENCIAL_PROTOCOLOS_TABLE)
-          .select("id, registro_id, origem, unidade_id, municipio, uf, subsede, curso, protocolo, nome_arquivo, storage_path, created_at")
-          .order("created_at", { ascending: false });
-        if (error) throw error;
+        // O Supabase devolve no máximo 1.000 linhas por busca: lê de 1.000 em 1.000.
+        // (Sem isso, cada PDF novo "empurrava" um antigo para fora da lista e o
+        // total de pendentes não diminuía.)
+        const data = [];
+        for (let inicio = 0; inicio < 100000; inicio += 1000) {
+          const { data: pagina, error } = await sb
+            .from(PRESENCIAL_PROTOCOLOS_TABLE)
+            .select("id, registro_id, origem, unidade_id, municipio, uf, subsede, curso, protocolo, nome_arquivo, storage_path, created_at")
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(inicio, inicio + 999);
+          if (error) throw error;
+          data.push(...(pagina || []));
+          if (!pagina || pagina.length < 1000) break;
+        }
         presencialProtocolosTabelaDisponivel = true;
         // Os protocolos também ficam disponíveis para todas as subsedes
         // aos usuários que receberam acesso à Análise Geográfica EaD.
