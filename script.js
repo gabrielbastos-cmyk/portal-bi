@@ -11635,10 +11635,22 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const pctTxt = a => `${a < 1 ? Math.min(99, Math.round(a * 100)) : Math.round(a * 100)}%`;
         const mesesMeta = [...new Set(series.flatMap(([, mo]) => [...mo.keys()].filter(m => mo.get(m) > 0)))].filter(m => m <= b.mes).sort().slice(-3);
         const bolinhas = mesesMeta.map(m => { const [r, mt] = par(m), a = r / mt; return `<i class="pj-bola ${nivel(a)}" title="${rotuloMes(m)}: ${fmt(r)} de ${fmt(mt)} (${pctTxt(a)})"></i>`; }).join("");
-        const [real, meta] = par(b.mes);
-        if (!(meta > 0)) return bolinhas ? `<span class="pj-meta-hist" title="Últimos 3 meses">${bolinhas}</span>` : "";
-        const a = real / meta;
-        return `<span class="pj-selo-meta ${nivel(a)}" title="Meta oficial de ${rotuloMes(b.mes)}: ${fmt(meta)} · realizado ${fmt(real)}">${a >= 1 ? "✓" : "✗"} ${pctTxt(a)} da meta <em>${a >= 1 ? "bateu" : "abaixo"}</em></span>${bolinhas ? `<span class="pj-meta-hist" title="Últimos 3 meses">${bolinhas}</span>` : ""}`;
+        const hist = bolinhas ? `<span class="pj-meta-hist" title="Meta oficial nos últimos 3 meses (passe o mouse em cada bolinha)">${bolinhas}</span>` : "";
+        return seloCrescQuadri(k, b) + hist;
+      }
+      // Quanto CRESCEU no quadrimestre do último mês fechado: do mês antes do quadrimestre até o último mês.
+      // Ex.: último mês nov/26 → 3º quadrimestre (set–dez): compara ago/26 → nov/26.
+      function seloCrescQuadri(k, b) {
+        if (!b) return "";
+        const [ano, mes] = b.mes.split("-").map(Number);
+        const q = Math.ceil(mes / 4), inicio = (q - 1) * 4 + 1;
+        const antes = inicio === 1 ? `${ano - 1}-12` : `${ano}-${String(inicio - 1).padStart(2, "0")}`;
+        const s = serie(k), vIni = s.get(antes), vFim = s.get(b.mes) ?? b.valor;
+        if (!(vIni > 0) || vFim == null) return "";
+        const c = vFim / vIni - 1, dif = vFim - vIni;
+        const cls = c > 0.0005 ? "ok" : c < -0.0005 ? "abaixo" : "quase";
+        const difTxt = info().ticket ? "" : ` · ${dif >= 0 ? "+" : "−"}${fmt(Math.abs(dif))}${info().dinheiro ? "" : (info().fonte === "estagio" ? (Math.abs(dif) === 1 ? " estagiário" : " estagiários") : (Math.abs(dif) === 1 ? " jovem" : " jovens"))}`;
+        return `<span class="pj-selo-meta ${cls}" title="${q}º quadrimestre de ${ano}: ${rotuloMes(antes)} ${fmt(vIni)} → ${rotuloMes(b.mes)} ${fmt(vFim)}">${c >= 0 ? "▲" : "▼"} ${pct(c)} no ${q}º quadr.<em>${rotuloMes(antes)}→${rotuloMes(b.mes)}${difTxt}</em></span>`;
       }
 
       function renderizarGrade() {
