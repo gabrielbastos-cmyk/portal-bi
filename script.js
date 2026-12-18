@@ -5492,6 +5492,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         }
         if (mensagem) mensagem.textContent = "Protocolo salvo! Atualizando a consulta...";
         $("presencial-protocolo-modal").hidden = true;
+        try { protocolosRenderizarPendencias(); } catch (_) { /* painel ainda não existe */ }
         if (origem === "ead") {
           eadVincularGerenciadorProtocolos();
           if (presencialUltimaConsulta) {
@@ -6551,87 +6552,13 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             const marker = window.L.marker([lat, lng], { icon: presencialIconeUnidade(cor, qtdAprov), title: `${nome} — ${qtdAprov} curso(s) aprovado(s) — ${ativa ? "Ativa" : "Fechada"}` });
             presencialMarcadoresPorChave.set(presencialChaveUnidade(row), marker);
             marker.bindPopup(popup);
+            // Clique na unidade: abre a visualização "clássica" dos cursos aprovados
+            // (cartões com CNPJ da aprovação, turma, protocolo e botão de PDF).
             marker.on("click", () => {
-              const detalhes = $("ead-mapa-detalhes");
-              if (detalhes) {
-                const safe = value => escaparHTML(String(value ?? ""));
-                const valor = value => value !== null && value !== undefined && String(value).trim() !== "" ? safe(value) : "Não informado";
-                const statusTexto = item => presencialStatusExibicao(item);
-                const statusClasse = item => {
-                  const st = normalize(statusTexto(item));
-                  if (st.includes("aprovado") || st.includes("validado") || st.includes("deferido")) return "ead-status-aprovado";
-                  if (st.includes("pendente") || st.includes("aguardando")) return "ead-status-pendente";
-                  return "ead-status-outro";
-                };
-                const aprovados = rows.filter(item => presencialStatusAprovado(item)).length;
-                const cnpj = row.cnpj ? safe(row.cnpj) : "Não informado";
-                const cursosHtml = rows.map((item, index) => {
-                  const campos = [
-                    ["Protocolo", item.protocolo],
-                    ["Data de aprovação / protocolo", item.data_aprovacao || item.data_protocolo],
-                    ["Validade", item.validade],
-                    ["CBO", item.cbo],
-                    ["Portaria", item.portaria],
-                    ["Status original", item.status_original],
-                    ["Status normalizado", item.status_normalizado],
-                    ["Status no mapa", item.status_mapa]
-                  ].filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "");
-                  const dados = campos.length
-                    ? campos.map(([label, value]) => `<div class="ead-curso-dado"><small>${safe(label)}</small><strong>${safe(value)}</strong></div>`).join("")
-                    : `<div class="ead-curso-dado"><small>Detalhes</small><strong>Não há protocolo ou validação informado para este registro.</strong></div>`;
-                  const avisoCaptacaoProducao = normalize(item.curso || "").includes("producao")
-                    ? `<div class="ead-curso-dado ead-curso-dado-captacao"><small>ABERTURA DA TURMA</small><strong>Necessário captar 15 jovens para abertura</strong></div>`
-                    : "";
-                  const documento = presencialStatusAprovado(item)
-                    ? presencialDocumentoDoRegistro(item)
-                    : null;
-                  const linkProtocolo = presencialStatusAprovado(item) ? presencialLinkProtocolo(item) : "";
-                  const acaoProtocolo = documento?.storage_path
-                    ? `<button type="button" class="ead-presencial-baixar-protocolo" data-presencial-doc-index="${index}"><span aria-hidden="true">↓</span> Baixar protocolo validado</button>`
-                    : linkProtocolo
-                      ? `<a class="ead-presencial-baixar-protocolo" href="${safe(linkProtocolo)}" target="_blank" rel="noopener noreferrer" download><span aria-hidden="true">↓</span> Baixar protocolo validado</a>`
-                      : `<span class="ead-presencial-link-indisponivel">Link do PDF ainda não cadastrado</span>`;
-                  return `<details class="ead-curso-card" ${index === 0 ? "open" : ""}>
-                    <summary class="ead-curso-resumo">
-                      <span class="ead-curso-nome">${safe(item.curso || "Curso não informado")}</span>
-                      <span class="ead-status ${statusClasse(item)}">${safe(statusTexto(item))}</span>
-                    </summary>
-                    <div class="ead-curso-dados">${dados}${avisoCaptacaoProducao}</div>
-                    <div class="ead-presencial-protocolo-link">${acaoProtocolo}</div>
-                  </details>`;
-                }).join("");
-
-                detalhes.innerHTML = `
-                  <div class="ead-detalhe-cabecalho">
-                    <div>
-                      <h4 class="ead-detalhe-titulo">${safe(nome)}</h4>
-                      <p class="ead-detalhe-endereco">${safe(row.municipio)} - ${safe(row.uf)} · ${safe(endereco)}</p>
-                    </div>
-                    <span class="ead-status ${ativa ? "ead-status-aprovado" : "ead-status-outro"}">${ativa ? "UNIDADE ATIVA" : "UNIDADE INATIVA"}</span>
-                  </div>
-                  <div class="ead-detalhe-grade">
-                    <div class="ead-detalhe-item"><span class="ead-detalhe-label">Subsede</span><span class="ead-detalhe-valor">${valor(row.subsede)}</span></div>
-                    <div class="ead-detalhe-item"><span class="ead-detalhe-label">Situação da unidade</span><span class="ead-detalhe-valor">${valor(row.situacao_unidade || (ativa ? "ATIVA" : "INATIVA"))}</span></div>
-                    <div class="ead-detalhe-item"><span class="ead-detalhe-label">CNPJ</span><span class="ead-detalhe-valor">${cnpj}</span></div>
-                    <div class="ead-detalhe-item"><span class="ead-detalhe-label">Cursos cadastrados</span><span class="ead-detalhe-valor">${rows.length}</span></div>
-                    <div class="ead-detalhe-item"><span class="ead-detalhe-label">Cursos aprovados</span><span class="ead-detalhe-valor">${aprovados}</span></div>
-                  </div>
-                  <div class="ead-detalhe-secao">
-                    <h5>Cursos e validações</h5>
-                    <span class="ead-detalhe-contador">${rows.length} registro(s) · ${aprovados} aprovado(s)</span>
-                  </div>
-                  <div class="ead-curso-lista">
-                    ${cursosHtml || `<p style="color:#60758b">Nenhum curso vinculado encontrado para esta unidade.</p>`}
-                  </div>
-                `;
-                detalhes.querySelectorAll("[data-presencial-doc-index]").forEach(botao => {
-                  const indice = Number(botao.dataset.presencialDocIndex);
-                  const registroDocumento = rows[indice];
-                  if (!registroDocumento) return;
-                  botao.addEventListener("click", () => presencialBaixarProtocolo(registroDocumento));
-                });
-                detalhes.scrollIntoView({ behavior: "smooth", block: "nearest" });
-              }
+              presencialUltimaBusca = "";
+              presencialRenderizarCursosDoMunicipio(row.municipio, row.uf, row.subsede,
+                presencialIdentificadorUnidadeCuritiba(row), presencialIdentificadorAgrupamento(row));
+              $("ead-mapa-detalhes")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
             });
             marker.addTo(eadMapaMarcadoresPresencial);
           });
@@ -6789,10 +6716,114 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     // EaD — INDICADORES, MAPA E TABELA
     // ==================================================
 
+    // ==================================================
+    // PROTOCOLOS SEM PDF — aviso para Presencial e EaD
+    // ==================================================
+    let protocolosPendAba = "presencial";
+    let protocolosPendAberto = false;
+
+    function protocoloTemPdf(row) {
+      return Boolean(presencialDocumentoDoRegistro(row)?.storage_path || presencialLinkProtocolo(row));
+    }
+
+    function protocolosPendentes() {
+      // Presencial: cada curso aprovado (por unidade e CNPJ da aprovação) sem PDF
+      const unicos = new Map();
+      presencialRegistrosAprovados().forEach(row => {
+        const k = presencialChaveCursoUnico(row);
+        if (!unicos.has(k)) unicos.set(k, row);
+      });
+      const presencial = [...unicos.values()].filter(row => !protocoloTemPdf(row));
+      // EaD: cursos validados de cada município sem PDF
+      const ead = [];
+      eadRegistros.forEach(r => {
+        const vistos = new Set();
+        eadConverterLista(r.cursos_validados).filter(eadRegistroTemInformacao).forEach((item, i) => {
+          const key = eadChaveDocumento(item, r.municipio, r.uf, i);
+          if (vistos.has(key)) return;
+          vistos.add(key);
+          const obj = item && typeof item === "object" ? item : { curso: String(item) };
+          const row = { ...obj, curso: obj.curso || obj.nome_curso || obj.curso_nome || String(item),
+            protocolo: obj.protocolo || obj.numero_protocolo || obj.numero || "",
+            _protocolo_key: key, _document_origin: "ead", municipio: r.municipio, uf: r.uf,
+            subsede: r.subsede_responsavel || "", subsede_responsavel: r.subsede_responsavel || "" };
+          if (!protocoloTemPdf(row)) ead.push(row);
+        });
+      });
+      return { presencial, ead };
+    }
+
+    function protocolosRenderizarPendencias() {
+      const mapa = eadMapaPrepararElemento();
+      if (!mapa) return;
+      let painel = $("ead-protocolos-pendentes");
+      if (!painel) {
+        painel = document.createElement("section");
+        painel.id = "ead-protocolos-pendentes";
+        painel.className = "ead-pend-painel";
+        mapa.insertAdjacentElement("beforebegin", painel);
+      }
+      const { presencial, ead } = protocolosPendentes();
+      const total = presencial.length + ead.length;
+      const badge = $("ead-badge");
+      if (badge) { badge.hidden = !total; badge.textContent = total > 99 ? "99+" : String(total); badge.title = `${total} curso(s) aprovado(s) sem PDF do protocolo`; }
+      if (!total) { painel.innerHTML = `<div class="ead-pend-ok">✅ Todos os cursos aprovados (Presencial e EaD) já têm o PDF do protocolo.</div>`; return; }
+
+      const admin = currentProfile?.role === "admin";
+      const lista = protocolosPendAba === "ead" ? ead : presencial;
+      const esc = v => escaparHTML(String(v ?? ""));
+      const grupos = new Map();
+      lista.forEach(row => {
+        const g = protocolosPendAba === "ead"
+          ? `${row.subsede || "Sem subsede"}|||${row.municipio} - ${row.uf}`
+          : `${row.subsede || "Sem subsede"}|||${row.nome_unidade || row.municipio} (${row.municipio} - ${row.uf})`;
+        if (!grupos.has(g)) grupos.set(g, []);
+        grupos.get(g).push(row);
+      });
+      const chaves = [...grupos.keys()].sort((a, b) => a.localeCompare(b, "pt-BR"));
+      window.__pendRows = [];
+      painel.innerHTML = `
+        <button type="button" class="ead-pend-barra" data-pend-toggle>
+          <span>🔔 <strong>${total.toLocaleString("pt-BR")} curso(s) aprovado(s) sem o PDF do protocolo</strong>
+          · Presencial ${presencial.length.toLocaleString("pt-BR")} · EaD ${ead.length.toLocaleString("pt-BR")}</span>
+          <span class="ead-pend-seta">${protocolosPendAberto ? "Fechar ▲" : "Ver lista ▼"}</span>
+        </button>
+        <div class="ead-pend-corpo" ${protocolosPendAberto ? "" : "hidden"}>
+          <div class="ead-pend-abas">
+            <button type="button" data-pend-aba="presencial" class="${protocolosPendAba === "presencial" ? "ativo" : ""}">Presencial (${presencial.length})</button>
+            <button type="button" data-pend-aba="ead" class="${protocolosPendAba === "ead" ? "ativo" : ""}">EaD (${ead.length})</button>
+            ${admin ? "" : `<small>Só administradores adicionam o PDF. Avise a GERAR.</small>`}
+          </div>
+          ${chaves.map(g => {
+            const [sub, onde] = g.split("|||");
+            return `<div class="ead-pend-grupo"><h5>${esc(onde)} <small>${esc(sub)} · ${grupos.get(g).length} sem PDF</small></h5>
+              ${grupos.get(g).sort((a, b) => String(a.curso).localeCompare(String(b.curso), "pt-BR")).map(row => {
+                const i = window.__pendRows.push(row) - 1;
+                return `<div class="ead-pend-item"><span><strong>${esc(row.curso || "Curso")}</strong>
+                  <small>${row.protocolo ? "Protocolo " + esc(row.protocolo) : "Sem número de protocolo"}${row.cnpj ? " · CNPJ " + esc(presencialFormatarCnpjPortal(presencialCnpjUnidade(row))) : ""}</small></span>
+                  <span class="ead-pend-acoes">
+                    ${protocolosPendAba === "presencial" ? `<button type="button" class="ead-pend-ver" data-pend-ver="${i}">Ver unidade</button>` : ""}
+                    ${admin ? `<button type="button" class="ead-presencial-adicionar-protocolo" data-pend-add="${i}">+ Adicionar PDF</button>` : ""}
+                  </span></div>`;
+              }).join("")}</div>`;
+          }).join("")}
+        </div>`;
+      painel.querySelector("[data-pend-toggle]")?.addEventListener("click", () => { protocolosPendAberto = !protocolosPendAberto; protocolosRenderizarPendencias(); });
+      painel.querySelectorAll("[data-pend-aba]").forEach(b => b.addEventListener("click", () => { protocolosPendAba = b.dataset.pendAba; protocolosRenderizarPendencias(); }));
+      painel.querySelectorAll("[data-pend-add]").forEach(b => b.addEventListener("click", () => presencialAbrirModalProtocolo(window.__pendRows[Number(b.dataset.pendAdd)])));
+      painel.querySelectorAll("[data-pend-ver]").forEach(b => b.addEventListener("click", () => {
+        const row = window.__pendRows[Number(b.dataset.pendVer)];
+        presencialUltimaBusca = "";
+        presencialRenderizarCursosDoMunicipio(row.municipio, row.uf, row.subsede,
+          presencialIdentificadorUnidadeCuritiba(row), presencialIdentificadorAgrupamento(row));
+        $("ead-mapa-detalhes")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }));
+    }
+
     // Lista "Minhas unidades presenciais", agrupada por subsede, logo abaixo do mapa.
     function presencialRenderizarPainelUnidades(registrosPresenciais) {
       let painel = $("ead-presencial-unidades");
-      const mapa = $("ead-mapa-painel");
+      const mapa = registrosPresenciais ? eadMapaPrepararElemento() : $("ead-mapa-painel");
       if (!registrosPresenciais) { if (painel) painel.hidden = true; return; }
       if (!painel) {
         if (!mapa) return;
@@ -6903,6 +6934,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       document.querySelectorAll("#ead-section .ead-so-presencial").forEach(e => { e.hidden = modoFonte === "ead"; });
       document.querySelectorAll("#ead-section .ead-so-ead").forEach(e => { e.hidden = apenasPresencial; });
       presencialRenderizarPainelUnidades(modoFonte === "ead" ? null : registrosPresenciais);
+      protocolosRenderizarPendencias();
 
       const tabela = document.querySelector("#ead-section .ead-tabela");
       if (tabela) tabela.hidden = apenasPresencial;
