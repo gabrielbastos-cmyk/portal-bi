@@ -11638,16 +11638,16 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const hist = bolinhas ? `<span class="pj-meta-hist" title="Meta oficial nos últimos 3 meses (passe o mouse em cada bolinha)">${bolinhas}</span>` : "";
         return seloCrescQuadri(k, b) + hist;
       }
-      // Quanto CRESCEU no ÚLTIMO QUADRIMESTRE COMPLETO (jan–abr, mai–ago, set–dez):
-      // do fim do quadrimestre anterior até o fim dele. Ex.: último mês nov/26 → 2º quadrimestre
-      // (mai–ago/26): compara abr/26 → ago/26. Quando dez/26 fechar, passa para o 3º (ago → dez).
+      // Quanto CRESCEU no quadrimestre do último mês fechado (jan–abr, mai–ago, set–dez).
       function seloCrescQuadri(k, b) {
         if (!b) return "";
-        let [ano, mes] = b.mes.split("-").map(Number);
-        let q = Math.floor(mes / 4);
-        if (q === 0) { q = 3; ano -= 1; }
+        // Quadrimestre do último mês fechado (o atual): do mês antes dele começar até o último mês fechado.
+        // Ex.: nov/26 → 3º quadrimestre (set–dez): ago/26 → nov/26. Quando dez/26 entrar: ago/26 → dez/26.
+        const [ano, mes] = b.mes.split("-").map(Number);
+        const q = Math.ceil(mes / 4);
         const mm = n => String(n).padStart(2, "0");
-        const fim = `${ano}-${mm(q * 4)}`;
+        const fim = b.mes;
+        const parcial = mes !== q * 4;
         const antes = q === 1 ? `${ano - 1}-12` : `${ano}-${mm((q - 1) * 4)}`;
         const NOMES = ["", "jan–abr", "mai–ago", "set–dez"];
         const s = serie(k), vIni = s.get(antes), vFim = s.get(fim);
@@ -11656,7 +11656,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const cls = c > 0.0005 ? "ok" : c < -0.0005 ? "abaixo" : "quase";
         const um = Math.abs(Math.round(dif)) === 1;
         const difTxt = info().ticket ? "" : ` · ${dif >= 0 ? "+" : "−"}${fmt(Math.abs(dif))}${info().dinheiro ? "" : (info().fonte === "estagio" ? (um ? " estagiário" : " estagiários") : (um ? " jovem" : " jovens"))}`;
-        return `<span class="pj-selo-meta pj-selo-quadri ${cls}" title="${q}º quadrimestre de ${ano} (${NOMES[q]}): ${rotuloMes(antes)} ${fmt(vIni)} → ${rotuloMes(fim)} ${fmt(vFim)}">${c >= 0 ? "▲" : "▼"} ${pct(c)} <small>no ${q}º quadr. (${NOMES[q]})</small><em>${rotuloMes(antes)} → ${rotuloMes(fim)}${difTxt}</em></span>`;
+        return `<span class="pj-selo-meta pj-selo-quadri ${cls}" title="${q}º quadrimestre de ${ano} (${NOMES[q]}): ${rotuloMes(antes)} ${fmt(vIni)} → ${rotuloMes(fim)} ${fmt(vFim)}">${c >= 0 ? "▲" : "▼"} ${pct(c)} <small>no ${q}º quadr. (${NOMES[q]})</small><em>${rotuloMes(antes)} → ${rotuloMes(fim)}${difTxt}${parcial ? " · parcial" : ""}</em></span>`;
       }
 
       function renderizarGrade() {
