@@ -601,7 +601,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     if ($("logout-btn")) {
       $("logout-btn").addEventListener("click", async () => {
         try {
-          const { error } = await sb.auth.signOut();
+          const { error } = await sb.auth.signOut({ scope: "local" });
           if (error) throw error;
           mostrarLogin();
         } catch (error) {
@@ -12358,7 +12358,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         if (!currentUser || $("portal-section")?.hidden) { ultimoUso = Date.now(); return; }
         const parado = Date.now() - ultimoUso;
         if (parado >= LIMITE) {
-          try { await sb.auth.signOut(); } catch (_) { /* a página recarrega de qualquer jeito */ }
+          try { await sb.auth.signOut({ scope: "local" }); } catch (_) { /* a página recarrega de qualquer jeito */ }
           try { sessionStorage.setItem("portal-saiu-inatividade", "1"); } catch (_) { /* sem armazenamento */ }
           window.location.reload();
         } else if (parado >= LIMITE - AVISO && aviso && aviso.hidden) {
