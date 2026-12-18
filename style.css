@@ -3931,3 +3931,25 @@ td > .pj-selo-meta { display: flex; width: max-content; margin-left: auto; }
 .perm-termos-cons small { font-size: 11.5px; color: #6b7a8f; }
 .perm-termos-cons[hidden] { display: none; }
 .pj-indicadores button[hidden] { display: none !important; }
+/* Análise geográfica — Presencial: minhas unidades */
+#ead-section label[hidden] { display: none !important; }
+.ead-pres-painel { margin: 20px 0; padding: 20px; border: 1px solid #d8e5f3; border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgba(20,65,110,.07); }
+.ead-pres-painel[hidden] { display: none; }
+.ead-pres-topo { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; }
+.ead-pres-topo h3 { margin: 0 0 4px; font-size: 20px; color: #174a7e; }
+.ead-pres-topo p { margin: 0; color: #60758b; font-size: 13px; }
+.ead-pres-legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12px; color: #4a5e74; font-weight: 700; }
+.ead-pres-legenda i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.ead-pres-legenda .ead-pres-num { background: #16835b; }
+.ead-pres-grupo { margin-top: 14px; }
+.ead-pres-grupo h4 { margin: 0 0 8px; font-size: 15px; color: #17365d; border-bottom: 1px solid #e6edf5; padding-bottom: 6px; }
+.ead-pres-grupo h4 small { font-weight: 600; color: #6b7a8f; font-size: 12px; margin-left: 6px; }
+.ead-pres-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
+.ead-pres-item { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; padding: 10px 12px; border: 1px solid #e1e9f3; border-radius: 12px; background: #f8fbff; cursor: pointer; font: inherit; color: inherit; }
+.ead-pres-item:hover { border-color: #2474c7; background: #eef5fd; }
+.ead-pres-item:disabled { cursor: default; opacity: .65; }
+.ead-pres-num { flex: 0 0 auto; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 11.5px; }
+.ead-pres-txt { display: grid; gap: 2px; min-width: 0; }
+.ead-pres-txt strong { font-size: 13.5px; color: #17365d; }
+.ead-pres-txt small { font-size: 11.5px; color: #60758b; overflow-wrap: anywhere; }
+.ead-pres-vazio { color: #60758b; }
