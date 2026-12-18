@@ -5457,12 +5457,18 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       let novoCaminho = "";
       try {
         const documentoCorrespondente = presencialDocumentoDoRegistro(row);
-        const documentoEaD = documentoCorrespondente && normalize(documentoCorrespondente.origem) === "ead"
+        // Só reaproveita o registro de um documento EaD quando o próprio curso é do EaD.
+        // (Antes, um PDF enviado para um curso PRESENCIAL podia ir parar no registro de um
+        // curso EaD da mesma cidade e apagar o arquivo dele.)
+        const documentoEaD = protocoloOrigem(row) === "ead" && documentoCorrespondente &&
+          normalize(documentoCorrespondente.origem) === "ead"
           ? documentoCorrespondente
           : null;
         const registroKey = String(documentoEaD?.registro_id || protocoloRegistroKey(row));
         const origem = documentoEaD ? "ead" : protocoloOrigem(row);
-        const antigo = presencialProtocolosCache.get(registroKey) || documentoCorrespondente;
+        // O arquivo antigo só é apagado se for DESTE MESMO curso (mesmo registro).
+        const antigo = presencialProtocolosCache.get(registroKey) ||
+          (documentoCorrespondente && String(documentoCorrespondente.registro_id) === registroKey ? documentoCorrespondente : null);
         const nomeSeguro = arquivo.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(-100) || "protocolo.pdf";
         novoCaminho = `${origem}/protocolos/${encodeURIComponent(registroKey).replace(/%/g, "_")}/${Date.now()}-${nomeSeguro}`;
         const { error: uploadError } = await sb.storage.from(PRESENCIAL_PROTOCOLOS_BUCKET)
