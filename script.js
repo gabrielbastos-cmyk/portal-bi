@@ -11444,7 +11444,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         : ehTotal(k) ? locaisDe(subsedeDe(k), ind) : [k];
       function unidadesDoGrupo(uf, ind = indicador) { return unidadesPermitidas(ind).filter(u => !uf || estadoDe(u) === uf); }
       const info = (ind = indicador) => INDICADORES[ind];
-      const arred = (v, ind = indicador) => v == null ? null : info(ind).ticket ? Math.round(v) : info(ind).dinheiro ? Math.round(v / 100) * 100 : Math.round(v);
+      const digitadoGrade = new Map(); // o % / quantidade que a pessoa digitou (não recalcula de volta e "some" com o arredondamento)
+      const arred = (v, ind = indicador) => v == null ? null : info(ind).ticket ? Math.round(v) : Math.round(v); // R$ arredonda no real (antes era de 100 em 100 e "comia" % pequenos nos polos menores)
       const fmt = (v, ind = indicador) => v == null || Number.isNaN(v) ? "—" : info(ind).dinheiro
         ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(v)
         : Math.round(v).toLocaleString("pt-BR");
@@ -11691,8 +11692,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const passo = modoDig === "pct" ? "0.1" : d.dinheiro ? "100" : "1";
         const celulaEdit = (k, m, i, b) => {
           const v = valorMeta(m, k, indicador, origemGrade);
+          const dig = digitadoGrade.get(chaveMeta(m, k, indicador, origemGrade));
           const antes = i === 0 ? b?.valor : valorMeta(meses[i - 1], k, indicador, origemGrade);
-          const mostrado = v == null ? "" : modoDig === "pct" ? (antes > 0 ? Math.round((v / antes - 1) * 1000) / 10 : "")
+          const mostrado = v == null ? "" : dig && dig.modo === modoDig && dig.v === v ? dig.n : modoDig === "pct" ? (antes > 0 ? Math.round((v / antes - 1) * 1000) / 10 : "")
             : modoDig === "qtd" ? (antes != null ? arred(v - antes) : "") : v;
           const res = modoDig === "valor" ? "" : `<small class="pj-res" data-pj-res>${v == null ? "" : "= " + fmt(v)}</small>`;
           return `<td class="pj-editavel"><input type="number" ${modoDig === "valor" ? 'min="0"' : ""} step="${passo}" inputmode="decimal" data-pj-chave="${esc(chaveMeta(m, k, indicador, origemGrade))}" data-pj-i="${i}" value="${mostrado}" placeholder="${modoDig === "pct" ? "%" : modoDig === "qtd" ? "+/-" : ""}" aria-label="${esc(nomeCurto(k))} ${rotuloMes(m)}">${res}</td>`;
@@ -11736,7 +11738,11 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         linhas.forEach(k => {
           const vals = valoresComMeses(k, modo, n, marcados, origemGrade);
           if (!vals) { semBase.push(k === unidade() ? "matriz" : nomeCurto(k)); return; }
-          meses.forEach((m, i) => { if (marcados[i] && vals[i] != null) edicoes.set(chaveMeta(m, k, indicador, origemGrade), vals[i]); });
+          meses.forEach((m, i) => { if (marcados[i] && vals[i] != null) {
+            const ch = chaveMeta(m, k, indicador, origemGrade);
+            edicoes.set(ch, vals[i]);
+            if (modo === "pct" || modo === "qtd") digitadoGrade.set(ch, { modo, n, v: vals[i] }); else digitadoGrade.delete(ch);
+          } });
         });
         renderizar();
         mensagem(semBase.length ? `Sem resultado anterior para: ${semBase.join(", ")} — digite esses valores direto.` : "Preenchido. Confira e clique em Salvar.", semBase.length ? "error" : "info");
@@ -12174,6 +12180,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               const n = inp.value === "" ? null : Number(inp.value);
               const v = n == null || antes == null || !Number.isFinite(n) ? null : arred(modoDig === "pct" ? antes * (1 + n / 100) : antes + n);
               edicoes.set(inp.dataset.pjChave, v == null ? "" : Math.max(0, v));
+              if (v == null) digitadoGrade.delete(inp.dataset.pjChave); else digitadoGrade.set(inp.dataset.pjChave, { modo: modoDig, n, v: Math.max(0, v) });
               const res = inp.parentElement.querySelector("[data-pj-res]");
               if (res) res.textContent = v == null ? "" : "= " + fmt(Math.max(0, v));
               if (v != null) antes = Math.max(0, v);
