@@ -11704,7 +11704,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             <td>${b ? `${fmt(b.valor)} <small>${rotuloMes(b.mes)}</small>${seloMeta(k, b)}` : "—"}</td>
             ${meses.map((m, i) => edita ? celulaEdit(k, m, i, b) : `<td>${fmt(valorMeta(m, k, indicador, origemGrade))}</td>`).join("")}
             <td class="pj-polos-g ${g > 0 ? "pj-sobe" : g < 0 ? "pj-cai" : ""}">${v4 == null ? "—" : pct(g)}</td>
-            ${edita ? `<td class="pj-polos-linha"><input type="number" step="0.1" data-pj-rapido placeholder="${el("pj-polos-modo").value === "pct" ? "%" : "valor"}" aria-label="Preencher ${esc(nomeCurto(k))}"><button type="button" class="pj-secundario" data-pj-aplicar-linha>OK</button></td>` : ""}</tr>`;
+            ${edita ? `<td class="pj-polos-linha"><input type="number" step="0.1" data-pj-rapido placeholder="${el("pj-polos-modo").value === "pct" ? "%" : el("pj-polos-modo").value === "qtd" ? "qtd" : "valor"}" aria-label="Preencher ${esc(nomeCurto(k))}"><button type="button" class="pj-secundario" data-pj-aplicar-linha>OK</button></td>` : ""}</tr>`;
           // As outras colunas que esta pessoa pode ver, logo embaixo, só para comparar.
           const comparar = outras.map(o => {
             const vals = meses.map(m => valorMeta(m, k, indicador, o)), go = noPeriodo(vals[3], b);
@@ -12118,14 +12118,37 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         el("pj-unidade").addEventListener("change", renderizar);
         el("pj-estado")?.addEventListener("change", () => { preencherUnidades(); renderizar(); });
         el("pj-polos-origem").addEventListener("change", e => { origemGrade = e.target.value; renderizarGrade(); });
-        el("pj-polos-digitar").addEventListener("change", renderizarGrade);
+        el("pj-polos-digitar").addEventListener("change", () => {
+          // O "Preencher rápido" acompanha o jeito de digitar: % → crescer %, quantidade → crescer quantidade.
+          const dig = el("pj-polos-digitar").value, modo = el("pj-polos-modo");
+          if (dig === "pct" || dig === "qtd") {
+            modo.value = dig;
+            if (dig === "qtd" && Number(el("pj-polos-valor").value) === 2) el("pj-polos-valor").value = info().dinheiro ? 500 : 5;
+            if (dig === "pct" && Number(el("pj-polos-valor").value) >= 50) el("pj-polos-valor").value = 2;
+            modo.dispatchEvent(new Event("change"));
+          }
+          renderizarGrade();
+        });
+        // Limpar tudo: apaga os valores desta tabela (matriz e polos, os 4 meses, nesta coluna)
+        // e volta a marcar todos os meses. Só vale de verdade depois de clicar em Salvar.
+        el("pj-polos-limpar").addEventListener("click", () => {
+          const un = unidade();
+          if (!un) return;
+          if (!window.confirm(`Limpar todos os valores de ${un} (matriz e polos, ${mesesCiclo().map(rotuloMes).join(", ")})?\n\nNada é apagado de verdade até você clicar em Salvar.`)) return;
+          locaisDe(un).forEach(k => mesesCiclo().forEach(m => edicoes.set(chaveMeta(m, k, indicador, origemGrade), "")));
+          mesesEscolhidos.polos = [true, true, true, true];
+          renderizarEscolhaMeses("polos");
+          el("pj-polos-corpo").querySelectorAll("[data-pj-rapido]").forEach(i => { i.value = ""; });
+          renderizar();
+          mensagem("Tabela limpa. Preencha de novo e clique em Salvar (se sair sem salvar, os valores antigos continuam).", "info");
+        });
         el("pj-polos-comparar").addEventListener("change", renderizarGrade);
         el("pj-polos-unidade").addEventListener("change", e => { el("pj-unidade").value = e.target.value; renderizar(); });
         el("pj-polos-modo").addEventListener("change", () => {
           const modo = el("pj-polos-modo").value, d = info();
           el("pj-polos-valor-wrap").hidden = modo === "projecao";
           el("pj-polos-rotulo").textContent = modo === "pct" ? "% ao mês" : modo === "qtd" ? (d.dinheiro ? "R$ a mais por mês" : "Jovens a mais por mês") : `Valor em ${rotuloMes(mesesCiclo()[3])}`;
-          el("pj-polos-corpo").querySelectorAll("[data-pj-rapido]").forEach(i => { i.placeholder = modo === "pct" ? "%" : "valor"; });
+          el("pj-polos-corpo").querySelectorAll("[data-pj-rapido]").forEach(i => { i.placeholder = modo === "pct" ? "%" : modo === "qtd" ? "qtd" : "valor"; });
         });
         el("pj-polos-aplicar").addEventListener("click", () => aplicarGrade(locaisDe(unidade()), Number(el("pj-polos-valor").value)));
         el("pj-polos-corpo").addEventListener("click", e => {
