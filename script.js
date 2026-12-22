@@ -12123,7 +12123,6 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           const dig = el("pj-polos-digitar").value, modo = el("pj-polos-modo");
           if (dig === "pct" || dig === "qtd") {
             modo.value = dig;
-            if (dig === "qtd" && Number(el("pj-polos-valor").value) === 2) el("pj-polos-valor").value = info().dinheiro ? 500 : 5;
             if (dig === "pct" && Number(el("pj-polos-valor").value) >= 50) el("pj-polos-valor").value = 2;
             modo.dispatchEvent(new Event("change"));
           }
@@ -12149,6 +12148,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           el("pj-polos-valor-wrap").hidden = modo === "projecao";
           el("pj-polos-rotulo").textContent = modo === "pct" ? "% ao mês" : modo === "qtd" ? (d.dinheiro ? "R$ a mais por mês" : "Jovens a mais por mês") : `Valor em ${rotuloMes(mesesCiclo()[3])}`;
           el("pj-polos-corpo").querySelectorAll("[data-pj-rapido]").forEach(i => { i.placeholder = modo === "pct" ? "%" : modo === "qtd" ? "qtd" : "valor"; });
+          // E o contrário: escolheu "Crescer uma quantidade" (ou %) aqui → a tabela também passa a mostrar assim.
+          const dig = el("pj-polos-digitar");
+          if (dig && (modo === "pct" || modo === "qtd") && dig.value !== modo && !el("pj-polos-digitar-wrap").hidden) { dig.value = modo; renderizarGrade(); }
         });
         el("pj-polos-aplicar").addEventListener("click", () => aplicarGrade(locaisDe(unidade()), Number(el("pj-polos-valor").value)));
         el("pj-polos-corpo").addEventListener("click", e => {
