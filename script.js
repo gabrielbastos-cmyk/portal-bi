@@ -11805,6 +11805,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         renderizarAnalise(un);
         renderizarGrafico(un, mapa, oficial, meses, proj);
         renderizarGeral();
+        renderizarCobranca();
         // preencher rápido
         const sel = el("pj-preencher-coluna"), atual = sel.value;
         sel.replaceChildren(...pode.map(o => new Option(NOME_ORIGEM[o], o)));
@@ -11824,10 +11825,24 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           linha("Média ao mês", v => pct(aoMes(v, r.base)));
       }
 
+      // Acha a justificativa mesmo se a unidade foi salva com outro nome
+      // (ex.: "Joinville e Itajaí" x "Joinville" / "Itajaí" / "Joinville + Itajai").
+      const partesUnidade = n => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+        .split(/\s*(?:\+|\/|&|,|\be\b|\bfoz do\b)\s*/).map(x => x.trim()).filter(Boolean);
+      function obsParecida(cic, un, origem) {
+        const minhas = partesUnidade(un);
+        if (!minhas.length) return null;
+        const achadas = [...observacoes.values()].filter(r => r.ciclo === cic && r.origem === origem && String(r.texto || "").trim()
+          && partesUnidade(r.unidade).some(x => minhas.includes(x)));
+        if (!achadas.length) return null;
+        achadas.sort((a, b) => String(b.atualizado_em).localeCompare(String(a.atualizado_em)));
+        return achadas.length === 1 ? achadas[0]
+          : { ...achadas[0], texto: achadas.map(r => `${r.unidade}: ${r.texto}`).join("\n\n") };
+      }
       function renderizarObservacoes(un, pode) {
         ORIGENS.forEach(o => { const caixa = el(`pj-obs-${o}`)?.closest(".pj-obs"); if (caixa) caixa.hidden = !visiveis().includes(o); });
         visiveis().forEach(o => {
-          const k = chaveObs(ciclo(), un, o), salvo = observacoes.get(k);
+          const k = chaveObs(ciclo(), un, o), salvo = observacoes.get(k) || obsParecida(ciclo(), un, o);
           const t = el(`pj-obs-${o}`);
           t.value = edicoesObs.has(k) ? edicoesObs.get(k) : (salvo?.texto || "");
           t.readOnly = !pode.includes(o);
@@ -11973,6 +11988,69 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         const valores = opcoes.map(o => o.value);
         sel.value = valores.includes(atual) ? atual : (uns[0] || "");
         return uns;
+      }
+
+      // ===== Alerta: quem ainda não preencheu (para cobrar) =====
+      const IND_COBRANCA = ["aprendiz_jovens", "aprendiz_faturamento", "estagio_jovens", "estagio_faturamento"];
+      const origensCobranca = () => papel === "superintendencia" ? ["coordenador"]
+        : papel === "admin" || papel === "francisco" ? ["coordenador", "superintendencia"] : [];
+      const origemCobranca = () => { const v = el("pj-cobranca-origem")?.value; return origensCobranca().includes(v) ? v : origensCobranca()[0]; };
+      const nomeCiclo = () => el("pj-ciclo")?.selectedOptions?.[0]?.textContent || rotuloMes(ciclo());
+      function pendenciasCobranca(origem) {
+        const meses = mesesCiclo(), porSub = new Map();
+        IND_COBRANCA.forEach(ind => unidadesDoGrupo(estado(), ind).forEach(u => {
+          const locais = locaisDe(u, ind);
+          let total = 0, feitos = 0; const faltas = [];
+          locais.forEach(k => {
+            const vazios = meses.filter(m => valorMeta(m, k, ind, origem) == null);
+            total += meses.length; feitos += meses.length - vazios.length;
+            if (vazios.length) faltas.push({ local: locais.length > 1 ? (k.includes(SEP) ? `polo ${k.split(SEP)[1]}` : "matriz") : "", meses: vazios.length === meses.length ? "todos os meses" : vazios.map(rotuloMes).join(", ") });
+          });
+          if (!porSub.has(u)) porSub.set(u, { u, total: 0, feitos: 0, itens: [] });
+          const r = porSub.get(u); r.total += total; r.feitos += feitos;
+          if (faltas.length) r.itens.push({ ind, faltas });
+        }));
+        return [...porSub.values()].map(r => {
+          const obs = observacoes.get(chaveObs(ciclo(), r.u, origem)) || obsParecida(ciclo(), r.u, origem);
+          const semTexto = !String(obs?.texto || "").trim();
+          let quem = null;
+          metas.forEach(x => { if (x.origem === origem && subsedeDe(x.unidade) === r.u && meses.includes(String(x.mes).slice(0, 7)) && (!quem || String(x.atualizado_em) > String(quem.atualizado_em))) quem = x; });
+          const situacao = !r.itens.length && !semTexto ? "ok" : r.feitos === 0 ? "nada" : "parcial";
+          return { ...r, semTexto, quem, situacao };
+        }).sort((a, b) => ({ nada: 0, parcial: 1, ok: 2 })[a.situacao] - ({ nada: 0, parcial: 1, ok: 2 })[b.situacao] || a.u.localeCompare(b.u, "pt-BR"));
+      }
+      const textoPendencia = r => r.situacao === "nada" ? "ainda não começou"
+        : [...r.itens.map(i => `${info(i.ind).nome} (${i.faltas.map(f => (f.local ? f.local + ": " : "") + f.meses).join("; ")})`), r.semTexto ? "falta a justificativa (Por que essa meta?)" : ""].filter(Boolean).join(" · ");
+      const mensagemCobranca = (lista, origem) => `Olá! Projeção de meta — ${nomeCiclo()} (${rotuloMes(mesesCiclo()[0])} a ${rotuloMes(mesesCiclo()[3])}), coluna ${NOME_ORIGEM[origem]}.\nAinda falta preencher:\n` +
+        lista.map(r => `• ${r.u}: ${textoPendencia(r)}`).join("\n") +
+        `\n\nÉ só entrar no Portal BI → Projeção de meta, escolher a subsede, preencher os 4 meses e a justificativa e clicar em Salvar. Obrigado!`;
+      async function copiarTexto(t) {
+        try { await navigator.clipboard.writeText(t); mensagem("Mensagem copiada! É só colar no WhatsApp.", "success"); }
+        catch { window.prompt("Copie o texto abaixo:", t); }
+      }
+      function renderizarCobranca() {
+        const art = el("pj-cobranca"); if (!art) return;
+        const origens = origensCobranca();
+        if (!origens.length || unidadesPermitidas().length < 2) { art.hidden = true; return; }
+        const sel = el("pj-cobranca-origem"), atual = origemCobranca();
+        if (sel.options.length !== origens.length) sel.replaceChildren(...origens.map(o => new Option(NOME_ORIGEM[o], o)));
+        sel.value = atual; sel.closest("label").hidden = origens.length < 2;
+        const origem = atual, lista = pendenciasCobranca(origem), faltam = lista.filter(r => r.situacao !== "ok"), ok = lista.length - faltam.length;
+        art.hidden = false;
+        art.classList.toggle("pj-cobranca-ok", !faltam.length);
+        el("pj-cobranca-titulo").textContent = faltam.length ? `🔔 ${faltam.length} subsede${faltam.length > 1 ? "s" : ""} ainda não ${faltam.length > 1 ? "preencheram" : "preencheu"}` : "✅ Todas as subsedes preencheram";
+        el("pj-cobranca-legenda").textContent = `${nomeCiclo()} · coluna ${NOME_ORIGEM[origem]} · ${ok} de ${lista.length} completas (4 meses de todos os indicadores + justificativa). Conta só o que já foi salvo.`;
+        el("pj-cobranca-copiar").hidden = !faltam.length;
+        const quando = q => q ? `${q.autor_email || ""}${q.atualizado_em ? " · " + new Date(q.atualizado_em).toLocaleDateString("pt-BR") : ""}` : "";
+        const card = r => `<li class="pj-cob-item ${r.situacao}">
+            <div class="pj-cob-cab"><button type="button" class="pj-cob-nome" data-pj-cob-abrir="${esc(r.u)}" title="Abrir esta subsede">${esc(r.u)}</button>
+              <span class="pj-situacao ${r.situacao === "ok" ? "ok" : r.situacao === "parcial" ? "aguardando" : ""}">${r.situacao === "ok" ? "Completa" : r.situacao === "nada" ? "Não começou" : `${Math.round(r.feitos / Math.max(1, r.total) * 100)}% preenchido`}</span>
+              ${r.situacao !== "ok" ? `<button type="button" class="pj-cob-copiar" data-pj-cob-copiar="${esc(r.u)}" title="Copiar cobrança só desta subsede">📋</button>` : ""}</div>
+            ${r.situacao === "parcial" ? `<p>${esc(textoPendencia(r))}</p>` : ""}
+            ${r.quem && quando(r.quem) ? `<small>Último a salvar: ${esc(quando(r.quem))}</small>` : r.situacao === "nada" ? "<small>Ninguém salvou nada ainda.</small>" : ""}</li>`;
+        el("pj-cobranca-lista").innerHTML = (faltam.length ? `<ul class="pj-cob-lista">${faltam.map(card).join("")}</ul>` : "") +
+          (ok ? `<details class="pj-cob-ok"><summary>Ver as ${ok} completa${ok > 1 ? "s" : ""}</summary><ul class="pj-cob-lista">${lista.filter(r => r.situacao === "ok").map(card).join("")}</ul></details>` : "");
+        art._lista = lista; art._origem = origem;
       }
 
       function renderizarGeral() {
@@ -12232,6 +12310,22 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
           if (c.dataset.pjQual === "principal") atualizarPreencher();
         });
         el("pj-exportar").addEventListener("click", exportar);
+        el("pj-cobranca-origem")?.addEventListener("change", renderizarCobranca);
+        el("pj-cobranca-copiar")?.addEventListener("click", () => {
+          const art = el("pj-cobranca"), faltam = (art._lista || []).filter(r => r.situacao !== "ok");
+          if (faltam.length) copiarTexto(mensagemCobranca(faltam, art._origem));
+        });
+        el("pj-cobranca-lista")?.addEventListener("click", e => {
+          const art = el("pj-cobranca"), c = e.target.closest("[data-pj-cob-copiar]"), ab = e.target.closest("[data-pj-cob-abrir]");
+          if (c) { const r = (art._lista || []).find(x => x.u === c.dataset.pjCobCopiar); if (r) copiarTexto(mensagemCobranca([r], art._origem)); return; }
+          if (ab) {
+            const u = ab.dataset.pjCobAbrir;
+            el("pj-unidade").value = u;
+            if (el("pj-unidade").value !== u) { el("pj-estado").value = ""; preencherUnidades(); el("pj-unidade").value = u; }
+            renderizar();
+            el("pj-grafico")?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        });
         el("pj-geral-corpo").addEventListener("click", e => {
           const tr = e.target.closest("tr[data-pj-unidade]");
           if (!tr) return;
