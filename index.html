@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261222-pj13">
+      <link rel="stylesheet" href="./style.css?v=20261228-pj15">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261222-pj13" defer></script>
+      <script src="./script.js?v=20261228-pj15" defer></script>
 
       <style>
 
@@ -829,6 +829,17 @@
               </div>
             </div>
             <p class="pj-mensagem" id="pj-mensagem" role="status" aria-live="polite"></p>
+
+            <article class="pj-painel pj-cobranca" id="pj-cobranca" hidden>
+              <div class="pj-painel-topo">
+                <div><h3 id="pj-cobranca-titulo">🔔 Quem ainda não preencheu</h3><p class="muted" id="pj-cobranca-legenda"></p></div>
+                <div class="pj-cobranca-acoes">
+                  <label>Coluna<select id="pj-cobranca-origem"></select></label>
+                  <button type="button" class="pj-secundario" id="pj-cobranca-copiar" title="Copia um texto pronto para mandar no WhatsApp">📋 Copiar cobrança de todos</button>
+                </div>
+              </div>
+              <div id="pj-cobranca-lista"></div>
+            </article>
 
             <div class="pj-grid">
               <article class="pj-painel pj-wide">
