@@ -1084,7 +1084,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     // PROJEÇÃO DE META — QUEM É SUPERINTENDÊNCIA E QUEM É O SR. FRANCISCO (admin)
     // ==================================================
     let papeisProjecaoIniciado = false;
-    const NOME_PAPEL_PROJECAO = { coordenador: "Coordenador", superintendencia: "Superintendência", francisco: "Sr. Francisco (meta final)" };
+    const NOME_PAPEL_PROJECAO = { coordenador: "Coordenador", captacao: "Coordenação Captação", superintendencia: "Superintendência", francisco: "Sr. Francisco (meta final)" };
     let papeisProjecao = [];
 
     function desenharUnidadesPapel(marcadas = []) {
@@ -1113,7 +1113,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       }
       papeisProjecao = data || [];
       const emailDe = new Map(adminUsers.map(u => [u.id, u.email]));
-      const ordem = { coordenador: 0, superintendencia: 1, francisco: 2 };
+      const ordem = { coordenador: 0, captacao: 1, superintendencia: 2, francisco: 3 };
       $("pj-papeis-lista").innerHTML = papeisProjecao.length ? [...papeisProjecao].sort((a, b) => ordem[a.papel] - ordem[b.papel]).map(p => `<tr><td>${escaparHTML(emailDe.get(p.user_id) || p.user_id)}</td>
           <td>${NOME_PAPEL_PROJECAO[p.papel] || p.papel}</td>
           <td>${p.papel === "coordenador" ? escaparHTML((p.unidades || []).join(", ") || "nenhuma marcada") : "Todas"}</td>
@@ -11346,9 +11346,9 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
     (() => {
       const el = id => document.getElementById(id);
       const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-      const ORIGENS = ["coordenador", "superintendencia", "final"];
-      const NOME_ORIGEM = { coordenador: "Coordenador", superintendencia: "Superintendência", final: "Presidência" };
-      const TITULO_ORIGEM = { coordenador: "Coordenador", superintendencia: "Superintendência", final: "Presidência — Sr. Francisco (meta final)" };
+      const ORIGENS = ["coordenador", "captacao", "superintendencia", "final"];
+      const NOME_ORIGEM = { coordenador: "Coordenador", captacao: "Coord. Captação", superintendencia: "Superintendência", final: "Presidência" };
+      const TITULO_ORIGEM = { coordenador: "Coordenador", captacao: "Coord. Captação (Flávia)", superintendencia: "Superintendência", final: "Presidência — Sr. Francisco (meta final)" };
       const INDICADORES = {
         aprendiz_jovens: { nome: "Aprendiz · jovens", fonte: "aprendiz", campo: "jovens", dinheiro: false },
         aprendiz_faturamento: { nome: "Aprendiz · faturamento", fonte: "aprendiz", campo: "faturamento", dinheiro: true },
@@ -11394,9 +11394,10 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       // Quem vê o quê: Presidência e administrador veem as 3 colunas; Superintendência vê
       // Coordenador e Superintendência; Coordenador vê só a dele (o banco também garante isso).
       const visiveis = () => papel === "admin" || papel === "francisco" ? ORIGENS
-        : papel === "superintendencia" ? ["coordenador", "superintendencia"] : ["coordenador"];
+        : papel === "superintendencia" ? ["coordenador", "captacao", "superintendencia"]
+        : papel === "captacao" ? ["coordenador", "captacao"] : ["coordenador"];
       const editaveis = () => papel === "admin" ? ORIGENS
-        : papel === "superintendencia" ? ["superintendencia"] : papel === "francisco" ? ["final"] : papel === "coordenador" ? ["coordenador"] : [];
+        : papel === "superintendencia" ? ["superintendencia"] : papel === "captacao" ? ["captacao"] : papel === "francisco" ? ["final"] : papel === "coordenador" ? ["coordenador"] : [];
       const ciclo = () => el("pj-ciclo")?.value || addMes(mesHoje(), 1);
       const mesesCiclo = () => [0, 1, 2, 3].map(i => addMes(ciclo(), i));
       const unidade = () => el("pj-unidade")?.value || "";
@@ -11936,6 +11937,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
               datalabels: { display: ctx => ctx.dataset.data[ctx.dataIndex] != null ? "auto" : false, align: "bottom", anchor: "start", offset: 6, clamp: true, color: "#c2413b", font: { weight: "700", size: 9.5 }, formatter: v => curto(v) } },
             { label: "Projeção do portal", data: ponte(proj), borderColor: "#8a97a8", borderWidth: 2, borderDash: [2, 4], pointRadius: 3, pointBackgroundColor: "#8a97a8", tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, datalabels: rotulo("#5b6b80", "bottom", true) },
             { label: "Coordenador", data: futuro("coordenador"), borderColor: "#245b91", borderWidth: 2.5, pointRadius: 4, pointBackgroundColor: "#fff", pointBorderWidth: 2, tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, datalabels: { ...rotulo("#245b91", "top", true), ...pill("#245b91") }, origem: "coordenador" },
+            { label: "Coord. Captação", data: futuro("captacao"), borderColor: "#7c3aed", borderWidth: 2.5, pointRadius: 4, pointBackgroundColor: "#fff", pointBorderWidth: 2, tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, datalabels: { ...rotulo("#5b21b6", "top", true), ...pill("#7c3aed") }, origem: "captacao" },
             { label: "Superintendência", data: futuro("superintendencia"), borderColor: "#d97706", borderWidth: 2.5, pointRadius: 4, pointBackgroundColor: "#fff", pointBorderWidth: 2, tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, datalabels: { ...rotulo("#b45309", "top", true), ...pill("#d97706") }, origem: "superintendencia" },
             { label: "Presidência (final)", data: futuro("final"), borderColor: "#16835b", borderWidth: 3.5, pointRadius: 5, pointBackgroundColor: "#fff", pointBorderWidth: 2.5, tension: .35, cubicInterpolationMode: "monotone", spanGaps: true, datalabels: { ...rotulo("#16835b", "top", true), ...pill("#16835b") }, origem: "final" }
           ].filter(x => !x.origem || visiveis().includes(x.origem)) },
@@ -11992,8 +11994,8 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
 
       // ===== Alerta: quem ainda não preencheu (para cobrar) =====
       const IND_COBRANCA = ["aprendiz_jovens", "aprendiz_faturamento", "estagio_jovens", "estagio_faturamento"];
-      const origensCobranca = () => papel === "superintendencia" ? ["coordenador"]
-        : papel === "admin" || papel === "francisco" ? ["coordenador", "superintendencia"] : [];
+      const origensCobranca = () => papel === "superintendencia" ? ["coordenador", "captacao"]
+        : papel === "admin" || papel === "francisco" ? ["coordenador", "captacao", "superintendencia"] : [];
       const origemCobranca = () => { const v = el("pj-cobranca-origem")?.value; return origensCobranca().includes(v) ? v : origensCobranca()[0]; };
       const nomeCiclo = () => el("pj-ciclo")?.selectedOptions?.[0]?.textContent || rotuloMes(ciclo());
       function pendenciasCobranca(origem) {
@@ -12066,6 +12068,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
             situacao = ok === us.length ? "Definida" : `${ok} de ${us.length} definidas`;
           }
           if (papel === "coordenador" || !papel) situacao = r.coordenador ? "Preenchida" : "Falta preencher";
+          else if (papel === "captacao") situacao = r.captacao ? "Preenchida" : "Falta preencher";
           else if (papel === "superintendencia") situacao = r.coordenador && r.superintendencia ? "Preenchida" : `Falta ${[!r.coordenador ? "coordenador" : "", !r.superintendencia ? "superintendência" : ""].filter(Boolean).join(" e ")}`;
           const g = noPeriodo(r[ultima + "Fim"], r.base);
           return `<tr data-pj-unidade="${esc(un)}" data-pj-local="${esc(k)}" class="${k === alvo() ? "pj-selecionada" : ""} ${filho ? "pj-linha-polo" : ""}">
@@ -12195,7 +12198,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         section.hidden = !papel;
         nav.hidden = !papel;
         if (!papel) return;
-        el("pj-papel").textContent = { admin: "Você: administrador (pode preencher tudo)", superintendencia: "Você: superintendência — vê também a coluna do coordenador", francisco: "Você: Sr. Francisco — meta final",
+        el("pj-papel").textContent = { admin: "Você: administrador (pode preencher tudo)", superintendencia: "Você: superintendência — vê também as colunas do coordenador e da captação", francisco: "Você: Sr. Francisco — meta final", captacao: "Você: Coordenação Captação — preenche a sua coluna e vê a do coordenador",
           coordenador: "Você: coordenador — preenche a sua coluna" }[papel];
         if (iniciado) return;
         iniciado = true;
