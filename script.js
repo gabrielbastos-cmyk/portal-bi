@@ -11395,7 +11395,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
       // Coordenador e Superintendência; Coordenador vê só a dele (o banco também garante isso).
       const visiveis = () => papel === "admin" || papel === "francisco" ? ORIGENS
         : papel === "superintendencia" ? ["coordenador", "captacao", "superintendencia"]
-        : papel === "captacao" ? ["coordenador", "captacao"] : ["coordenador"];
+        : papel === "captacao" ? ["coordenador", "captacao", "superintendencia"] : ["coordenador"];
       const editaveis = () => papel === "admin" ? ORIGENS
         : papel === "superintendencia" ? ["superintendencia"] : papel === "captacao" ? ["captacao"] : papel === "francisco" ? ["final"] : papel === "coordenador" ? ["coordenador"] : [];
       const ciclo = () => el("pj-ciclo")?.value || addMes(mesHoje(), 1);
@@ -12198,7 +12198,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         section.hidden = !papel;
         nav.hidden = !papel;
         if (!papel) return;
-        el("pj-papel").textContent = { admin: "Você: administrador (pode preencher tudo)", superintendencia: "Você: superintendência — vê também as colunas do coordenador e da captação", francisco: "Você: Sr. Francisco — meta final", captacao: "Você: Coordenação Captação — preenche a sua coluna e vê a do coordenador",
+        el("pj-papel").textContent = { admin: "Você: administrador (pode preencher tudo)", superintendencia: "Você: superintendência — vê também as colunas do coordenador e da captação", francisco: "Você: Sr. Francisco — meta final", captacao: "Você: Coordenação Captação — preenche a sua coluna e vê as do coordenador e da superintendência",
           coordenador: "Você: coordenador — preenche a sua coluna" }[papel];
         if (iniciado) return;
         iniciado = true;
