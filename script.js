@@ -10525,6 +10525,42 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         if(el("cc-proxima")) el("cc-proxima").disabled=p>=totalPaginas;
       }
       // Excel com três abas: metas por consultor, ranking e os contratos filtrados.
+      // Relatório Cartão Futuro: empresas com jovens no Cartão Futuro, uma aba por subsede.
+      // Usa o período escolhido no filtro (ou o mais recente) e o filtro de subsede, só contratos ativos.
+      function exportarCartaoFuturo() {
+        const subF=el("cc-filtro-subsede")?.value||"";
+        const base=dados.filter(r=>!subF || chaveSubsede(r.subsede)===chaveSubsede(subF));
+        const periodo=periodoSelecionado() || [...new Set(base.map(r=>periodoKey(r.periodo_referencia)).filter(Boolean))].sort().at(-1);
+        if(!periodo){ alert("Ainda não há dados da Carteira para gerar o relatório."); return; }
+        const doMes=base.filter(r=>periodoKey(r.periodo_referencia)===periodo && ativo(r));
+        const so=v=>String(v||"").replace(/\D/g,"");
+        const grupos=new Map();
+        doMes.forEach(r=>{
+          const sub=txt(r.subsede)||"Sem subsede", k=`${sub}|${so(r.cnpj)||txt(r.empresa)}`;
+          if(!grupos.has(k)) grupos.set(k,{sub,empresa:txt(r.empresa),cnpj:r.cnpj,cidades:new Set(),consultores:new Set(),cf:0,total:0,contrib:0});
+          const g=grupos.get(k); g.total++;
+          if(classificarCartaoFuturo(r.cartao_futuro)==="com"){ g.cf++; g.contrib+=Number(r.contribuicao_mensal)||0; if(r.cidade) g.cidades.add(txt(r.cidade)); if(r.consultor) g.consultores.add(txt(r.consultor).replace(/\.$/,"")); }
+        });
+        const empresas=[...grupos.values()].filter(g=>g.cf>0);
+        if(!empresas.length){ alert(`Nenhuma empresa com jovem no Cartão Futuro em ${periodoLabel(periodo)}${subF?` (${subF})`:""}.`); return; }
+        const subs=[...new Set(empresas.map(g=>g.sub))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+        const rot=periodoLabel(periodo);
+        const resumo=subs.map(s=>{ const l=empresas.filter(g=>g.sub===s); const cf=l.reduce((a,g)=>a+g.cf,0), t=l.reduce((a,g)=>a+g.total,0);
+          return [s,l.length,cf,t,t?cf/t:null,l.reduce((a,g)=>a+g.contrib,0)]; });
+        const tot=resumo.reduce((a,r)=>[a[0],a[1]+r[1],a[2]+r[2],a[3]+r[3],null,a[5]+r[5]],["TOTAL",0,0,0,null,0]); tot[4]=tot[3]?tot[2]/tot[3]:null;
+        const abas=[{ nome:"Resumo", titulo:`Cartão Futuro — empresas e jovens por subsede · ${rot} (contratos ativos)`,
+          colunas:[{titulo:"Subsede"},{titulo:"Empresas (CNPJs)",tipo:"inteiro"},{titulo:"Jovens com Cartão Futuro",tipo:"inteiro"},{titulo:"Jovens ativos nessas empresas",tipo:"inteiro"},{titulo:"% com Cartão Futuro",tipo:"pct"},{titulo:"Contribuição mensal (Cartão Futuro)",tipo:"moeda"}],
+          linhas:[...resumo,tot] }];
+        subs.forEach(s=>{
+          const l=empresas.filter(g=>g.sub===s).sort((a,b)=>b.cf-a.cf || a.empresa.localeCompare(b.empresa,"pt-BR"));
+          const cf=l.reduce((a,g)=>a+g.cf,0), t=l.reduce((a,g)=>a+g.total,0);
+          abas.push({ nome:s, titulo:`Empresas com jovens no Cartão Futuro — ${s} · ${rot}`,
+            colunas:[{titulo:"Empresa"},{titulo:"CNPJ"},{titulo:"Cidade"},{titulo:"Consultor"},{titulo:"Jovens com Cartão Futuro",tipo:"inteiro"},{titulo:"Jovens ativos na empresa",tipo:"inteiro"},{titulo:"% com Cartão Futuro",tipo:"pct"},{titulo:"Contribuição mensal (Cartão Futuro)",tipo:"moeda"}],
+            linhas:[...l.map(g=>[g.empresa,formatarCnpj(g.cnpj),[...g.cidades].join(", "),[...g.consultores].join(", "),g.cf,g.total,g.total?g.cf/g.total:null,g.contrib]),
+              [`TOTAL (${l.length} CNPJs)`,"","","",cf,t,t?cf/t:null,l.reduce((a,g)=>a+g.contrib,0)]] });
+        });
+        baixarExcel(`cartao-futuro-por-subsede-${periodo}${subF?"-"+subF:""}.xlsx`,abas);
+      }
       function exportarExcel() {
         const lista=filtros();
         const r=calcularMetasConsultores(lista);
@@ -10734,6 +10770,7 @@ ${linhas.length ? `<autoFilter ref="A${desloc + 1}:${ultima}"/>` : ""}</workshee
         el("cc-anterior")?.addEventListener("click",()=>{if(el("cc-pagina"))el("cc-pagina").value=String(Math.max(1,Number(el("cc-pagina").value)-1));atualizarTabela(filtros());});
         el("cc-proxima")?.addEventListener("click",()=>{if(el("cc-pagina"))el("cc-pagina").value=String((Number(el("cc-pagina").value)||1)+1);atualizarTabela(filtros());});
         el("cc-exportar")?.addEventListener("click",exportarExcel);
+        el("cc-exportar-cf")?.addEventListener("click",exportarCartaoFuturo);
         el("cc-metas-exportar")?.addEventListener("click",exportarExcel);
         el("cc-ranking-exportar")?.addEventListener("click",exportarExcel);
         el("cc-ranking-criterio")?.addEventListener("change",renderizarRanking);
