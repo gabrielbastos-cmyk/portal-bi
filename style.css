@@ -3128,9 +3128,10 @@
 .pj-sobe, .pj-tabela small.pj-sobe { color: #16835b !important; }
 .pj-cai, .pj-tabela small.pj-cai { color: #c2413b !important; }
 .pj-dica { margin: 10px 0 0; font-size: 11px; color: #7b899c; }
-.pj-obs-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.pj-obs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .pj-obs { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 11px; background: #fbfdff; }
 .pj-obs[data-origem="coordenador"] { border-top: 3px solid #245b91; }
+.pj-obs[data-origem="captacao"] { border-top: 3px solid #7c3aed; }
 .pj-obs[data-origem="superintendencia"] { border-top: 3px solid #d97706; }
 .pj-obs[data-origem="final"] { border-top: 3px solid #16835b; }
 .pj-obs strong { color: var(--navy); font-size: 13px; }
