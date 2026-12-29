@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261228-pj15">
+      <link rel="stylesheet" href="./style.css?v=20261229-pj16">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261228-pj15" defer></script>
+      <script src="./script.js?v=20261229-pj16" defer></script>
 
       <style>
 
@@ -811,7 +811,7 @@
               <div>
                 <p class="section-kicker">PLANEJAMENTO</p>
                 <h2>Projeção de meta por quadrimestre</h2>
-                <p class="muted">Quadrimestres: 1º (jan a abr), 2º (mai a ago) e 3º (set a dez). O coordenador e a superintendência sugerem a meta de cada unidade, explicando o porquê. O Sr. Francisco compara as duas sugestões com o histórico e define a meta final.</p>
+                <p class="muted">Quadrimestres: 1º (jan a abr), 2º (mai a ago) e 3º (set a dez). O coordenador, a coordenação de captação e a superintendência sugerem a meta de cada unidade, explicando o porquê. O Sr. Francisco compara as duas sugestões com o histórico e define a meta final.</p>
               </div>
               <span class="pj-papel" id="pj-papel">—</span>
             </div>
@@ -942,6 +942,7 @@
                 <p class="muted">Cada um explica a sua sugestão. Vale para os 4 meses e todos os indicadores desta unidade.</p>
                 <div class="pj-obs-grid">
                   <div class="pj-obs" data-origem="coordenador"><strong>Coordenador</strong><textarea id="pj-obs-coordenador" rows="5" placeholder="Ex.: duas empresas grandes devem contratar em fevereiro…"></textarea><small id="pj-obs-coordenador-autor"></small></div>
+                  <div class="pj-obs" data-origem="captacao"><strong>Coord. Captação</strong><textarea id="pj-obs-captacao" rows="5" placeholder="Justificativa da coordenação de captação"></textarea><small id="pj-obs-captacao-autor"></small></div>
                   <div class="pj-obs" data-origem="superintendencia"><strong>Superintendência</strong><textarea id="pj-obs-superintendencia" rows="5" placeholder="Justificativa da superintendência"></textarea><small id="pj-obs-superintendencia-autor"></small></div>
                   <div class="pj-obs" data-origem="final"><strong>Sr. Francisco</strong><textarea id="pj-obs-final" rows="5" placeholder="Decisão e motivo da meta final"></textarea><small id="pj-obs-final-autor"></small></div>
                 </div>
@@ -2366,7 +2367,7 @@
                 <p class="muted">Aqui você libera quem participa da Projeção de meta. <strong>Coordenador:</strong> vê só as unidades marcadas, preenche só a coluna dele e apenas visualiza as sugestões da superintendência e do Sr. Francisco. <strong>Superintendência:</strong> sugere para todas as unidades. <strong>Sr. Francisco:</strong> vê tudo e define a meta final.</p>
                 <div class="ca-form pj-papeis-form">
                   <label>Login<select id="pj-papel-usuario"><option value="">Escolha o login</option></select></label>
-                  <label>Papel<select id="pj-papel-tipo"><option value="coordenador">Coordenador (sugere para as unidades dele)</option><option value="superintendencia">Superintendência</option><option value="francisco">Sr. Francisco (meta final)</option></select></label>
+                  <label>Papel<select id="pj-papel-tipo"><option value="coordenador">Coordenador (sugere para as unidades dele)</option><option value="captacao">Coordenação Captação (todas as subsedes)</option><option value="superintendencia">Superintendência</option><option value="francisco">Sr. Francisco (meta final)</option></select></label>
                   <button type="button" id="pj-papel-salvar">Salvar</button>
                 </div>
                 <div class="pj-papel-unidades" id="pj-papel-unidades-wrap">
