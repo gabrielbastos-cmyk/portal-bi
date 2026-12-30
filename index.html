@@ -9,7 +9,7 @@
       <!-- Logo oficial GERAR incorporada neste arquivo para não depender de imagem externa -->
 
       <!-- CSS principal -->
-      <link rel="stylesheet" href="./style.css?v=20261229-cf1">
+      <link rel="stylesheet" href="./style.css?v=20261229-cf2">
 
       <!-- Bibliotecas e configurações existentes -->
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -17,7 +17,7 @@
       <!-- Chart.js travado na versão 4: sem número, uma versão 5 futura poderia quebrar os gráficos -->
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-      <script src="./script.js?v=20261229-cf1" defer></script>
+      <script src="./script.js?v=20261229-cf2" defer></script>
 
       <style>
 
@@ -1390,6 +1390,11 @@
               <article class="cc-painel cc-painel-wide"><h3>Todos os consultores — ranking completo</h3><p class="muted">O gráfico aumenta de altura para mostrar todos os consultores.</p><div class="cc-grafico-area"><canvas id="cc-grafico-consultores-todos"></canvas></div></article>
               <article class="cc-painel cc-painel-wide"><h3>Contratos por todas as sub sedes</h3><p class="muted">Todas as subsedes são exibidas, ordenadas da maior para a menor carteira.</p><div class="cc-grafico-area"><canvas id="cc-grafico-subsede"></canvas></div></article>
             </div>
+            <article class="cc-painel cc-cf-painel" id="cc-cf-painel">
+              <div class="cc-tabela-topo"><div><h3>💳 Empresas com jovens no Cartão Futuro</h3><p id="cc-cf-legenda">Carregando…</p></div><div class="cc-botoes"><input id="cc-cf-busca" type="search" placeholder="Buscar empresa, CNPJ ou consultor…" aria-label="Buscar empresa no Cartão Futuro"><button id="cc-cf-baixar" type="button">⤓ Baixar Excel (uma aba por subsede)</button></div></div>
+              <div class="cc-cf-abas" id="cc-cf-abas" role="tablist" aria-label="Subsedes"></div>
+              <div class="cc-tabela-scroll"><table class="cc-cf-tabela"><thead id="cc-cf-cabeca"></thead><tbody id="cc-cf-corpo"></tbody><tfoot id="cc-cf-total"></tfoot></table></div>
+            </article>
             <article class="cc-painel">
               <div class="cc-tabela-topo"><div><h3>Detalhamento dos contratos</h3><p id="cc-contador">Carregando…</p></div><div class="cc-botoes"><input id="cc-busca" type="search" placeholder="Pesquisar na tabela…" aria-label="Pesquisar na tabela"><button id="cc-exportar" type="button">⤓ Exportar Excel</button><button id="cc-exportar-cf" type="button" class="cc-botao-cf" title="Excel com as empresas que têm jovens no Cartão Futuro, uma aba por subsede">⤓ Relatório Cartão Futuro</button></div></div>
               <input id="cc-pagina" type="hidden" value="1">
@@ -1704,7 +1709,10 @@
                   </p>
                 </div>
 
-                <span id="ead-tabela-contagem">0 registros</span>
+                <div class="ead-tabela-acoes">
+                  <span id="ead-tabela-contagem">0 registros</span>
+                  <button type="button" id="ead-exportar" class="ead-exportar" title="Baixa em Excel os municípios dos filtros escolhidos (ex.: UF = SC)">⤓ Exportar Excel</button>
+                </div>
               </div>
 
               <div class="ead-tabela-scroll">
